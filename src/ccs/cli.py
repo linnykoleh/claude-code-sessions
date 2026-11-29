@@ -38,9 +38,14 @@ BOLD, DIM, RESET = "\033[1m", "\033[2m", "\033[0m"
 TIME_WIDTH, TITLE_WIDTH = 19, 60  # the date is 16 wide; 3 more keep it apart from PROJECT
 # PROJECT fits the names of PROJECT_SHARE of the sessions, within these bounds, so a few sessions of a project with a
 # long name do not push COST away for all the others; a narrow terminal takes it down to PROJECT_MIN so that TITLE
-# keeps TITLE_MIN. COST is as wide as the largest cost, with COST_GAP in front of it.
+# keeps TITLE_MIN. COST is as wide as the largest cost, or as its title with the triangle when that is wider, with
+# COST_GAP in front of it.
 PROJECT_MIN, PROJECT_MAX, TITLE_MIN, COST_GAP = 12, 28, 20, 0
 PROJECT_SHARE = 0.95
+UP, DOWN = "▲", "▼"  # after the title of the column the list is sorted by: ascending, descending
+HOLLOW_UP, HOLLOW_DOWN = "△", "▽"  # after every other sortable title: the way a first click sorts by it
+# TIME and CTX keep room for the triangle after their titles, as COST does, so each title fits over its column
+TIME_CELLS, CTX_CELLS = len(f"TIME {DOWN}"), len(f"CTX {DOWN}")
 HIT = "\033[1;33m"  # search words in the preview
 GREEN, YELLOW, RED = "\033[32m", "\033[33m", "\033[31m"
 BRIGHT_GREEN, LIGHT_BLUE, PINK = "\033[38;5;41m", "\033[38;5;75m", "\033[1;38;5;213m"
@@ -83,8 +88,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--preview", metavar="FILE", help=argparse.SUPPRESS)
     parser.add_argument("--find", metavar="QUERY", help=argparse.SUPPRESS)  # with --preview: show the hits
     parser.add_argument("--rows", metavar="QUERY", help=argparse.SUPPRESS)  # fzf reload on every keystroke
-    parser.add_argument("--state", metavar="DIR", help=argparse.SUPPRESS)  # with --rows: what the open list shows
+    parser.add_argument("--state", metavar="DIR", help=argparse.SUPPRESS)  # with --rows or --click: what the list shows
     parser.add_argument("--tick", action="store_true", help=argparse.SUPPRESS)  # with --rows: a reload on fzf's timer
+    parser.add_argument("--click", type=int, metavar="LINE", help=argparse.SUPPRESS)  # fzf click-header, with --state
     parser.add_argument("--rename", nargs=2, metavar=("ID", "FILE"), help=argparse.SUPPRESS)  # fzf Ctrl-R
     args = parser.parse_args(argv)
 
@@ -94,15 +100,25 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.rename:
         session_id, path = args.rename
         return rename(Path(path), session_id, live_status(LIVE_DIR).get(session_id))
+    if args.click is not None:
+        actions = click(Path(args.state), args.click, os.environ) if args.state else ""
+        if actions:  # none: fzf does nothing, and the timer goes on
+            print(actions)
+        return 0
 
     max_age = REREAD_SECONDS if args.tick else 0.0
     sessions = load_sessions(PROJECTS_DIR, CACHE_DIR, max_age)
     prices = load_prices(CACHE_DIR, download=args.rows is None)  # a reload never waits for the network
     live = live_status(LIVE_DIR)
     if args.rows is not None:
-        shown = listed(sessions, args.rows, Path(args.state) if args.state else None, args.tick, max_age)
+        state = Path(args.state) if args.state else None
+        shown = listed(sessions, args.rows, state, args.tick, max_age)
         cols = columns(sessions, prices, list_width(os.environ))
-        print("\n".join(fzf_lines(shown, prices, live, cols, spinner_frame())))
+        sort = read_sort(state / "sort") if state is not None else None
+        lines = fzf_lines(shown, prices, live, cols, spinner_frame(), sort)
+        if state is not None:
+            write_ids(state / "titles", [lines[FZF_HEADER_LINES - 1]])  # where the next click finds its title
+        print("\n".join(lines))
         return 0
     query = search_query(args.search)
     if args.list:
@@ -117,9 +133,10 @@ def main(argv: Optional[List[str]] = None) -> int:
 def listed(sessions: List[Session], query: str, state: Optional[Path], tick: bool, max_age: float) -> List[Session]:
     """The sessions a reload of the open list shows. fzf keeps the cursor on a row number across reloads, so a row
     added, removed or moved above the cursor would put another session under it, and Enter would open that one.
-    Typing lists the sessions that match in the order the list opened with, sessions started since then first, and
-    keeps their ids in `state`; a reload on the timer shows those same sessions in the same rows, with what they
-    are doing now. A session that is new, or has come to match the query, shows up with the next key you press."""
+    Typing lists the sessions that match in the list's order, the one it opened with or the one the last click on
+    a column's title chose (see click), sessions started since then first, and keeps their ids in `state`; a reload
+    on the timer shows those same sessions in the same rows, with what they are doing now. A session that is new,
+    or has come to match the query, shows up with the next key you press."""
     if state is not None and tick:
         ids = read_ids(state / "shown")
         if ids is not None:
@@ -127,10 +144,59 @@ def listed(sessions: List[Session], query: str, state: Optional[Path], tick: boo
             return [by_id[sid] for sid in ids if sid in by_id]
     shown = search(sessions, query, CACHE_DIR, max_age)
     if state is not None:
-        place = {sid: i for i, sid in enumerate(read_ids(state / "order") or [])}
-        shown = sorted(shown, key=lambda s: place.get(s.id, -1))  # a stable sort keeps new sessions newest first
+        shown = in_order(shown, read_ids(state / "order") or [], key=lambda s: s.id)  # new ones stay newest first
         write_ids(state / "shown", [s.id for s in shown])
     return shown
+
+
+def in_order(items: list, order: List[str], key=lambda sid: sid) -> list:
+    """`items`, session ids or whatever `key` gets one from, in the list's `order`. Those it does not have, sessions
+    started since it was made, go first and keep the order they came in: sorted() is stable."""
+    place = {sid: i for i, sid in enumerate(order)}
+    return sorted(items, key=lambda item: place.get(key(item), -1))
+
+
+def click(state: Path, titles_line: int, env) -> str:
+    """fzf's actions for a click in its header, which fzf describes in `env`. A click on a sortable title, on the
+    header's line `titles_line`, sorts all the sessions by it (see clicked) into the list's order in `state`, and
+    puts the cursor on the first row, as a sorted list is read from the top: fzf keeps the cursor's row number
+    across the reload, so that row shows the first session of the new order. The sessions the list shows take the
+    new order at once, as the timer reloads show them (see listed): a timer reload that ends while ccs works out
+    the click turns the timer back on, and its next tick can cut the click's own reload short. A click anywhere
+    else gives no actions, so the timer goes on. The title is looked up by the clicked cell in the titles the list
+    showed last: fzf also hands over the word under the click (FZF_CLICK_HEADER_WORD), but it finds the word by
+    bytes, and each triangle, one cell but three bytes, would move every title right of it two cells to the left."""
+    try:
+        if int(env["FZF_CLICK_HEADER_LINE"]) != titles_line:
+            return ""  # the stats, the keys or the legend
+        title = title_at((state / "titles").read_text(), int(env["FZF_CLICK_HEADER_COLUMN"]))
+    except (KeyError, ValueError, OSError):
+        return ""
+    sort = clicked(read_sort(state / "sort") or Sort(), title)
+    if sort is None:
+        return ""
+    sessions = load_sessions(PROJECTS_DIR, CACHE_DIR)
+    prices = load_prices(CACHE_DIR, download=False)
+    write_sort(state / "sort", sort)
+    order = [s.id for s in sort_sessions(sessions, prices, sort)]
+    write_ids(state / "order", order)
+    shown = read_ids(state / "shown")
+    if shown is not None:  # without one a timer reload searches afresh; an empty one would list nothing
+        write_ids(state / "shown", in_order(shown, order))
+    return f"unbind(every({FRAME_SECONDS}))+reload-sync({rows_command(state)})+first"
+
+
+def title_at(titles: str, column: int) -> str:
+    """The field of the titles line that takes cell `column`, as it is: with its padding and its triangle. Cells count
+    from 1, as FZF_CLICK_HEADER_COLUMN does, and a tab takes one (--tabstop=1); "" for a tab, and before the first
+    cell or past the last."""
+    start = 1
+    for field in titles.split("\t"):
+        end = start + cells(field)
+        if start <= column < end:
+            return field
+        start = end + 1  # past the tab
+    return ""
 
 
 def read_ids(path: Path) -> Optional[List[str]]:
@@ -146,11 +212,66 @@ def write_ids(path: Path, ids: List[str]) -> None:
     tmp.replace(path)
 
 
+def read_sort(path: Path) -> Optional[Sort]:
+    """The sort write_sort saved; None without one, or when the file holds anything but a column and a direction,
+    so that a damaged file cannot break the reloads that read it."""
+    try:
+        column, direction = path.read_text().splitlines()
+    except (OSError, ValueError):
+        return None
+    if column not in SORTABLE or direction not in ("desc", "asc"):
+        return None
+    return Sort(column, direction == "desc")
+
+
+def write_sort(path: Path, sort: Sort) -> None:
+    write_ids(path, [sort.column, "desc" if sort.descending else "asc"])
+
+
 def search_query(words: Optional[List[str]]) -> Optional[str]:
     """`ccs -s "retry policy" refund` -> '"retry policy" refund': an argument with spaces stays a phrase."""
     if not words:
         return None
     return " ".join(f'"{w}"' if " " in w.strip() else w for w in words)
+
+
+# --- sorting ---
+
+# The columns a click on their title sorts by, and whether the first click sorts descending: newest, most expensive,
+# longest and fullest first, projects A to Z. A click on the title of the sorted column turns its order around.
+SORTABLE: Dict[str, bool] = {"LAST ACTIVITY": True, "PROJECT": False, "COST": True, "TIME": True, "CTX": True}
+
+
+class Sort(NamedTuple):
+    """The column the list is sorted by, and which way: the list opens newest first."""
+    column: str = "LAST ACTIVITY"
+    descending: bool = True
+
+
+def clicked(current: Sort, word: str) -> Optional[Sort]:
+    """The sort after a click on `word`, the field of the titles line under the click (see title_at): a column's
+    title, maybe with its triangle, solid or hollow, and spaces around it. A click on another column's title sorts
+    by it the usual way (SORTABLE), a click on the sorted column's title the other way; None for anything else, such
+    as TITLE."""
+    name = word.strip().rstrip(UP + DOWN + HOLLOW_UP + HOLLOW_DOWN).rstrip()
+    if name not in SORTABLE:
+        return None
+    return Sort(name, not current.descending if name == current.column else SORTABLE[name])
+
+
+def sort_sessions(sessions: List[Session], prices, sort: Sort) -> List[Session]:
+    """The sessions in the order of `sort`. Sessions with the same value, such as those of one project, stay newest
+    first both ways; those without a value go last: COST of a model with no known price, CTX before the first
+    response."""
+    newest = sorted(sessions, key=lambda s: s.last_ts or 0, reverse=True)
+    if sort.column == "LAST ACTIVITY":
+        return newest if sort.descending else newest[::-1]
+    value = {"PROJECT": lambda s: s.project.casefold(), "COST": lambda s: s.usage.cost(prices), "TIME": span,
+             "CTX": lambda s: context_share(s, prices)}[sort.column]
+    known = [s for s in newest if value(s) is not None]
+    unknown = [s for s in newest if value(s) is None]
+    # sorted() is stable, with reverse too, so sessions with the same value stay newest first
+    return sorted(known, key=value, reverse=sort.descending) + unknown
 
 
 # --- list rows ---
@@ -163,13 +284,14 @@ class Columns(NamedTuple):
 
 # What a row takes besides PROJECT, COST and TITLE: the date, the tabs (one cell each with --tabstop=1), TIME, CTX
 # and the status mark.
-ROW_FRAME = TIME_WIDTH + 1 + 1 + COST_GAP + 1 + 4 + 1 + 4 + 1 + 1 + 1
+ROW_FRAME = TIME_WIDTH + 1 + 1 + COST_GAP + 1 + TIME_CELLS + 1 + CTX_CELLS + 1 + 1 + 1
 
 
 def columns(sessions: List[Session], prices, width: Optional[int] = None) -> Columns:
-    """PROJECT as wide as the names of nearly all sessions and COST as the largest cost. A name is cut when it is
-    longer than that, beyond PROJECT_MAX, or when a list `width` cells wide would leave TITLE less than TITLE_MIN."""
-    cost = max([len("COST")] + [len(cost_text(s, prices)) for s in sessions])
+    """PROJECT as wide as the names of nearly all sessions and COST as the largest cost, but never narrower than its
+    title with the triangle. A name is cut when it is longer than that, beyond PROJECT_MAX, or when a list `width` cells
+    wide would leave TITLE less than TITLE_MIN."""
+    cost = max([len(f"COST {DOWN}")] + [len(cost_text(s, prices)) for s in sessions])
     names = sorted(len(s.project) for s in sessions)
     most = names[max(0, math.ceil(len(names) * PROJECT_SHARE) - 1)] if names else 0
     project = min(max(len("PROJECT"), most), PROJECT_MAX)
@@ -189,9 +311,22 @@ def list_width(env) -> int:
     return total - preview - 7
 
 
-def header_row(cols: Columns = Columns()) -> str:
-    return "\t".join([pad("LAST ACTIVITY", TIME_WIDTH), pad("PROJECT", cols.project),
-                      "COST".rjust(COST_GAP + cols.cost), "TIME", " CTX", " ", "TITLE"])
+def header_row(cols: Columns = Columns(), sort: Optional[Sort] = None) -> str:
+    """The column titles. With the live list's `sort`, a triangle after every sortable title shows that a click
+    sorts by it: solid on the column the list is sorted by, pointing the way it is sorted, and hollow on the others,
+    pointing the way a first click sorts them. --list and an older fzf, which do not sort, give no `sort` and show
+    no triangles."""
+
+    def title(name: str) -> str:
+        if sort is None:
+            return name
+        if name == sort.column:
+            return f"{name} {DOWN if sort.descending else UP}"
+        return f"{name} {HOLLOW_DOWN if SORTABLE[name] else HOLLOW_UP}"
+
+    return "\t".join([pad(title("LAST ACTIVITY"), TIME_WIDTH), pad(title("PROJECT"), cols.project),
+                      title("COST").rjust(COST_GAP + cols.cost), title("TIME").rjust(TIME_CELLS),
+                      title("CTX").rjust(CTX_CELLS), " ", "TITLE"])
 
 
 def cost_text(s: Session, prices) -> str:
@@ -205,7 +340,7 @@ def row(s: Session, prices, live: Dict[str, Live], cols: Columns = Columns(), co
         pad(fmt_time(s.last_ts), TIME_WIDTH),
         pad(s.project, cols.project),
         cost_text(s, prices).rjust(COST_GAP + cols.cost),
-        fmt_duration(span(s)).rjust(4),
+        fmt_duration(span(s)).rjust(TIME_CELLS),
         ctx_cell(s, prices, color),
         status_mark(status(s, live), frame, color),
         cut(s.title or "(untitled)", TITLE_WIDTH),
@@ -222,8 +357,8 @@ def context_share(s: Session, prices) -> Optional[float]:
 def ctx_cell(s: Session, prices, color: bool) -> str:
     share = context_share(s, prices)
     if share is None:
-        return "    "
-    text = f"{share:4.0%}"
+        return " " * CTX_CELLS
+    text = f"{share:.0%}".rjust(CTX_CELLS)
     return f"{fill_color(share)}{text}{RESET}" if color else text
 
 
@@ -438,6 +573,11 @@ def me_command() -> str:
     return f"{shlex.quote(sys.executable)} -m ccs"
 
 
+def rows_command(state: Path) -> str:
+    """fzf's reload of the open list: the rows of the sessions that match what is typed, in the list's order."""
+    return f"{me_command()} --rows {{q}} --state {shlex.quote(str(state))}"
+
+
 def fzf_version(fzf: str) -> Tuple[int, ...]:
     """(0, 74, 5) for fzf 0.74.5; () when it cannot tell."""
     try:
@@ -452,14 +592,14 @@ FZF_HEADER_LINES = 3  # the legend, a blank line, the column titles: fzf reads t
 
 
 def fzf_lines(sessions: List[Session], prices, live: Dict[str, Live], cols: Columns = Columns(),
-              frame: int = 0) -> List[str]:
-    return [legend(sessions, live, frame, color=True), "", header_row(cols)] + [
+              frame: int = 0, sort: Optional[Sort] = None) -> List[str]:
+    return [legend(sessions, live, frame, color=True), "", header_row(cols, sort)] + [
         f"{row(s, prices, live, cols, color=True, frame=frame)}\t{s.file}\t{s.cwd}\t{s.id}" for s in sessions]
 
 
 def fzf_command(fzf: str, header: str, state: Path, query: Optional[str], live_list: bool) -> List[str]:
     me = me_command()
-    rows_cmd = f"{me} --rows {{q}} --state {shlex.quote(str(state))}"
+    rows_cmd = rows_command(state)
     preview_cmd = f"{me} --preview {{{FILE_FIELD}}} --find {{q}}"
     rename_cmd = f"{me} --rename {{{ID_FIELD}}} {{{FILE_FIELD}}}"
     cmd = [
@@ -478,16 +618,22 @@ def fzf_command(fzf: str, header: str, state: Path, query: Optional[str], live_l
         # and pulls the cursor up into the rows read so far. --track would drop the keys typed during a reload, so
         # the cursor keeps its row number, and the rows stay where they are (see listed). With --id-nth, the same
         # session under the cursor after a reload is no new focus, so the preview runs when the session or the
-        # query changes, not with every frame as --preview would. FZF_DEFAULT_OPTS comes before these options:
-        # --no-preview and --no-track keep a --preview or --track from it off.
+        # query changes, not with every frame as --preview would. A click on a column's title (click-header) sorts
+        # the rows by it and puts the cursor on the first one (see click), as a sorted list is read from the top.
+        # FZF_DEFAULT_OPTS comes before these options: --no-preview and --no-track keep a --preview or --track from
+        # it off.
         timer = f"every({FRAME_SECONDS})"
         pause, preview = f"unbind({timer})", f"preview({preview_cmd})"
+        # fzf numbers the lines of --header first, then the legend, a blank line and the column titles
+        titles_line = len(header.splitlines()) + FZF_HEADER_LINES
+        click_cmd = f"{me} --click {titles_line} --state {shlex.quote(str(state))}"
         cmd += [
             "--no-preview", "--no-track",
             f"--bind={timer}:{pause}+reload-sync({rows_cmd} --tick)", f"--bind=load:rebind({timer})",
             f"--id-nth={ID_FIELD}", f"--bind=focus:{preview}",
             f"--bind=change:{pause}+reload({rows_cmd})+{preview}",
             f"--bind=ctrl-r:{pause}+execute({rename_cmd})+reload-sync({rows_cmd})+{preview}",
+            f"--bind=click-header:transform({click_cmd})",
             # The row under the cursor, as macOS selects a row: a band of the system blue (#0a84ff, 33 here, which
             # every 256-colour terminal shows) across the whole line, all its text white; strip drops the row's own
             # colours there, which would not read on the blue. The pointer takes the band's colour, so it does not
@@ -524,13 +670,17 @@ def pick(sessions: List[Session], prices, live: Dict[str, Live], query: Optional
     keys = "Type to search · Enter: resume · Ctrl-R: rename · Esc: quit"
     header = f"{stats}\n\n{keys}"  # a blank line sets the parts apart
     shown = search(sessions, query or "", CACHE_DIR)
-    lines = fzf_lines(shown, prices, live, columns(sessions, prices, list_width({})), spinner_frame())
     live_list = fzf_version(fzf) >= LIVE_FZF
+    sort = Sort() if live_list else None  # a click sorts only the live list: an older fzf shows no triangles
+    lines = fzf_lines(shown, prices, live, columns(sessions, prices, list_width({})), spinner_frame(), sort)
     state = Path(tempfile.mkdtemp(prefix="ccs-"))  # what the open list shows, for its reloads (see listed)
     hang_up = signal.signal(signal.SIGHUP, _hang_up)  # a closed terminal tab still removes the state
     try:
         write_ids(state / "order", [s.id for s in sessions])
         write_ids(state / "shown", [s.id for s in shown])
+        if live_list:
+            write_sort(state / "sort", sort)
+            write_ids(state / "titles", [lines[FZF_HEADER_LINES - 1]])  # where the first click finds its title
         result = subprocess.run(fzf_command(fzf, header, state, query, live_list), input="\n".join(lines),
                                 stdout=subprocess.PIPE, text=True)
     finally:

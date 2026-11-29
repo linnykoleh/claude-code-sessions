@@ -2,7 +2,7 @@
 
 `ccs` lists every [Claude Code](https://docs.anthropic.com/en/docs/claude-code) session you have run, across all your projects, newest first. Search it, preview what you asked, and press Enter to jump back into a session in the right folder.
 
-![ccs: statistics on top, sessions of all projects below with cost, time and context fill, the selected session's lines added and removed, context and cache bars and prompts on the right; then search and renaming](demo/ccs.svg)
+![ccs: statistics on top, sessions of all projects below with cost, time and context fill, the selected session's lines added and removed, context and cache bars and prompts on the right; then search, renaming and sorting by a column](demo/ccs.svg)
 
 ## Install
 
@@ -47,7 +47,7 @@ curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-sessions/mai
 # or, in a clone: git pull && ./install.sh
 ```
 
-The script prints the version change, for example `Upgraded ccs 0.3.0 -> 0.4.0`. `ccs --version` shows the version you have.
+The script prints the version change, for example `Upgraded ccs 0.4.0 -> 0.5.0`. `ccs --version` shows the version you have.
 
 ## Why not `claude --resume`?
 
@@ -67,6 +67,7 @@ ccs --help
 |---|---|
 | type | search titles, projects, branches, dates and conversations ([Search](#search)) |
 | ↑ ↓ | move; the preview follows |
+| click a column title | sort the list by it; click it again for the other way ([Sorting](#sorting)) |
 | Enter | resume the session in its folder (`cd <folder> && claude --resume <id>`) |
 | Ctrl-R | rename the session; Claude Code's own `/resume` shows the new name too |
 | Esc | quit |
@@ -113,6 +114,30 @@ ccs --list | grep payments-api                    # all sessions of one project
 ccs -s "retry policy" --list                      # sessions that mention the phrase
 ccs --list | awk -F'\t' '$1 >= "2026-11-20"'         # sessions since 20 November
 ```
+
+### Sorting
+
+Click LAST ACTIVITY, PROJECT, COST, TIME or CTX at the top of the list to sort by that column, and click it again
+to sort the other way. Every column you can sort by has a triangle after its title: the solid one (▲ or ▼)
+marks the column that sorts the list and its direction, a hollow one (△ or ▽) shows which way a first click sorts.
+
+| Column | First click | Second click |
+|---|---|---|
+| LAST ACTIVITY | newest first, as the list opens | oldest first |
+| PROJECT | A to Z | Z to A |
+| COST, TIME, CTX | largest first | smallest first |
+
+A click on the column the list is already sorted by turns the order around: right after the list opens, a click on
+LAST ACTIVITY shows the oldest first.
+
+- PROJECT keeps the sessions of each project together, newest first, so everything you did in a project is in one
+  place. Upper and lower case sort together.
+- Equal values go newest first. Sessions without a price (`—`) or without a context go last either way.
+- After a sort the list starts from the top, with the cursor on the first row; what you type is searched within
+  the order you chose.
+- A session started while the list is open shows up at the top, whatever the sort; the next click on a column title
+  puts it in its place.
+- Every `ccs` opens newest first. Sorting needs fzf 0.74.5 or later, as the [live list](#live-list) does.
 
 ### Statistics
 

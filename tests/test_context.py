@@ -52,11 +52,11 @@ def session(context, model="claude-opus-5-5"):
 
 def test_ctx_column_is_coloured_by_how_full_the_window_is():
     cells = {pct: row(session(pct * 10_000), PRICES, {}, color=True).split("\t")[4] for pct in (12, 50, 79, 80, 96)}
-    assert ANSI.sub("", cells[12]) == " 12%" and "\033[32m" in cells[12]   # green
+    assert ANSI.sub("", cells[12]) == "  12%" and "\033[32m" in cells[12]  # green
     assert "\033[33m" in cells[50] and "\033[33m" in cells[79]            # yellow
     assert "\033[31m" in cells[80] and "\033[31m" in cells[96]            # red
     plain = row(session(120_000), PRICES, {}).split("\t")[4]
-    assert plain == " 12%"                                                 # --list stays plain
+    assert plain == "  12%"                                                # --list stays plain
 
 
 def test_preview_shows_context_and_cache_bars():

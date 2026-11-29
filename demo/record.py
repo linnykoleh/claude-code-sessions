@@ -3,7 +3,7 @@
     python demo/record.py            # writes demo/ccs.svg
 
 Needs tmux and fzf. The sessions come from make_demo.py, so nothing of yours ends up in the picture.
-Each step sends keys to ccs, waits, and captures the screen with its colors (tmux capture-pane -e);
+Each step sends keys or a mouse click to ccs, waits, and captures the screen with its colors (tmux capture-pane -e);
 the SVG then shows the frames one after another with a CSS animation, which GitHub plays in a README.
 """
 
@@ -25,7 +25,8 @@ CELL_W, CELL_H, FONT = 8.4, 18, 14
 PAD, BAR = 16, 30
 BG, FG = "#1e1f29", "#d6d6d6"
 
-# (keys to send, seconds to show the frame); "" keys = just capture. Keys are tmux key names or literal text.
+# (keys to send, seconds to show the frame); "" keys = just capture. Keys are tmux key names or literal text;
+# "click:TITLE" clicks that column's title with the mouse.
 STEPS = [
     ("", 3.0),                                                  # stats, the list, CTX, the preview bars
     ("Down", 1.2), ("Down", 1.2), ("Down", 2.5),                # down to a red CTX
@@ -34,6 +35,8 @@ STEPS = [
     ("C-u", 1.0),                                               # all sessions again
     ("Down", 0.8), ("Down", 1.2),                               # a closed session
     ("C-r", 1.5), ("settings-dark-mode", 1.5), ("Enter", 3.0),  # rename it
+    ("click:PROJECT", 3.0), ("click:COST", 2.5),                # sort by a column
+    ("click:LAST ACTIVITY", 2.0),                               # back to newest first
 ]
 
 ANSI16 = ["#1e1f29", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#d6d6d6",
@@ -59,9 +62,11 @@ def capture(data: Path) -> list:
                            "-e", "TERM=xterm-256color", command], check=True)
     try:
         time.sleep(2)  # first run reads the sessions and starts fzf
-        frames = []
+        frames, screen = [], ""
         for keys, seconds in STEPS:
-            if keys:
+            if keys.startswith("click:"):
+                click(tmux, screen, keys[len("click:"):])
+            elif keys:
                 subprocess.run(tmux + ["send-keys", "-t", "demo", keys], check=True)
             time.sleep(0.8)  # let fzf filter and the preview load
             screen = subprocess.run(tmux + ["capture-pane", "-e", "-p", "-t", "demo"],
@@ -70,6 +75,16 @@ def capture(data: Path) -> list:
         return frames
     finally:
         subprocess.run(tmux + ["kill-server"], check=False)
+
+
+def click(tmux: list, screen: str, title: str) -> None:
+    """Click a column's title on `screen` with the mouse: press and release, as a terminal reports them to fzf
+    (SGR mouse mode, x and y counted from 1)."""
+    lines = SGR.sub("", screen).split("\n")
+    y = next(i for i, line in enumerate(lines) if "LAST ACTIVITY" in line)  # the stats above say PROJECTS and COST too
+    x = lines[y].index(title)  # every character before the title takes one cell
+    for end in "Mm":
+        subprocess.run(tmux + ["send-keys", "-t", "demo", "-l", f"\x1b[<0;{x + 1};{y + 1}{end}"], check=True)
 
 
 # --- ANSI screen -> styled cells ---

@@ -2,6 +2,7 @@
 
 import json
 import re
+import shlex
 
 import pytest
 
@@ -9,10 +10,10 @@ from ccs import cli
 from ccs.sessions import parse_ts
 
 
-def transcript(projects, sid, ts, prompt="hello"):
+def transcript(projects, sid, ts, prompt="hello", cwd="/code/api"):
     path = projects / "-code-api" / f"{sid}.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"type": "user", "sessionId": sid, "timestamp": ts, "cwd": "/code/api",
+    path.write_text(json.dumps({"type": "user", "sessionId": sid, "timestamp": ts, "cwd": cwd,
                                 "message": {"content": prompt}}) + "\n")
     return path
 
@@ -81,12 +82,17 @@ def test_the_list_keeps_its_state_for_the_reloads_and_removes_it_after(ccs_dirs,
         seen["dir"] = cli.Path(dirs.pop())
         seen["order"] = (seen["dir"] / "order").read_text().split()
         seen["shown"] = (seen["dir"] / "shown").read_text().split()
+        seen["sort"] = cli.read_sort(seen["dir"] / "sort")
+        seen["titles"] = (seen["dir"] / "titles").read_text()
+        seen["input"] = input
         return cli.subprocess.CompletedProcess(cmd, 130, stdout="")
 
     monkeypatch.setenv("FZF", "fzf")
     monkeypatch.setattr(cli.subprocess, "run", fake_fzf)
     assert cli.pick(sessions, {}, {}) == 0
     assert seen["order"] == seen["shown"] == ["new", "mid", "old"]
+    assert seen["sort"] == cli.Sort()
+    assert seen["titles"] == seen["input"].splitlines()[cli.FZF_HEADER_LINES - 1]  # the titles line fzf got
     assert not seen["dir"].exists()
 
 
@@ -213,13 +219,15 @@ def test_a_timer_reload_reads_cached_rows_while_typing_reads_fresh_ones(ccs_dirs
 
 @pytest.fixture
 def fzf(monkeypatch):
-    """pick() against a fake fzf of a given version; returns {"version": ..., "cmd": [...]} once pick() ran it."""
+    """pick() against a fake fzf of a given version; returns {"version": ..., "cmd": [...], "input": "..."} once
+    pick() ran it."""
     seen = {"version": "0.75.0 (c7bf2b8e)\n"}
 
     def run(cmd, input=None, **kwargs):
         if cmd[1:] == ["--version"]:
             return cli.subprocess.CompletedProcess(cmd, 0, stdout=seen["version"])
         seen["cmd"] = cmd
+        seen["input"] = input
         return cli.subprocess.CompletedProcess(cmd, 130, stdout="")  # Esc
 
     monkeypatch.setenv("FZF", "fzf")
@@ -266,6 +274,7 @@ def test_with_fzf_0_74_5_or_later_the_list_reloads_itself_on_a_timer(ccs_dirs, f
     # --track would drop the keys you type while a reload runs; the cursor keeps its row instead.
     # FZF_DEFAULT_OPTS comes first: its --track or --preview must not stay on
     assert "--track" not in cmd and "--no-track" in cmd and "--no-preview" in cmd
+    assert not [a for a in cmd if "track-current" in a]  # no binding tracks the cursor either
 
 
 def test_the_preview_runs_when_the_session_or_the_query_changes_not_on_every_frame(ccs_dirs, fzf):
@@ -297,5 +306,132 @@ def test_an_older_fzf_gets_the_list_it_understands(ccs_dirs, fzf, version):
     cmd = fzf["cmd"]
     assert any(a.startswith("--preview=") for a in cmd)
     new_options = ("--id-nth", "--highlight-line", "--gutter", "--header-lines-border", "--bind=every(", "--scrollbar",
-                   "--bind=load:", "--bind=focus:")
+                   "--bind=load:", "--bind=focus:", "--bind=click-header:")
     assert not [a for a in cmd if a.startswith(new_options)]
+    assert "▲" not in fzf["input"] and "▼" not in fzf["input"]  # no click sorts this list
+
+
+TITLES_LINE = 11  # as in the live list: 8 lines of --header, then the legend, a blank line and the titles
+
+
+def three_projects(projects):
+    for sid, ts, cwd, said in [("a", "2026-11-20T12:00:00Z", "/code/worklog", "kafka lag"),
+                               ("b", "2026-11-20T11:00:00Z", "/code/ai-hub", "kafka"),
+                               ("c", "2026-11-20T10:00:00Z", "/code/AICI", "redis")]:
+        transcript(projects, sid, ts, said, cwd)
+
+
+def sorted_state(path, order):
+    state = state_dir(path, order=order, shown=order)
+    cli.write_sort(state / "sort", cli.Sort())
+    cli.write_ids(state / "titles", [cli.header_row(cli.Columns(), cli.Sort())])
+    return state
+
+
+def cell_of(state, title):
+    """The cell fzf reports for a click on the first letter of `title`: everything before it takes one cell each."""
+    return (state / "titles").read_text().index(title) + 1
+
+
+def click(state, cell, monkeypatch, capsys, line=TITLES_LINE):
+    monkeypatch.setenv("FZF_CLICK_HEADER_LINE", str(line))
+    monkeypatch.setenv("FZF_CLICK_HEADER_COLUMN", str(cell))
+    assert cli.main(["--click", str(TITLES_LINE), "--state", str(state)]) == 0
+    return capsys.readouterr().out
+
+
+def test_a_click_on_a_title_sorts_the_whole_list_and_puts_the_cursor_on_the_first_row(ccs_dirs, monkeypatch, capsys):
+    three_projects(ccs_dirs / "projects")
+    state = sorted_state(ccs_dirs / "state", ["a", "b", "c"])
+    # fzf keeps the cursor's row number across a reload, so first leaves it on the first session of the new order: a
+    # sorted list is read from the top
+    assert click(state, cell_of(state, "PROJECT"), monkeypatch, capsys) == (
+        f"unbind(every({cli.FRAME_SECONDS}))+reload-sync({cli.rows_command(state)})+first\n")
+    assert cli.read_sort(state / "sort") == cli.Sort("PROJECT", False)
+    assert (state / "order").read_text().split() == ["b", "c", "a"]  # ai-hub, AICI, worklog
+    assert cli.main(["--rows", "", "--state", str(state)]) == 0      # the reload the click asked for
+    lines = capsys.readouterr().out.splitlines()
+    assert "PROJECT ▲" in lines[cli.FZF_HEADER_LINES - 1]
+    assert (state / "titles").read_text() == lines[cli.FZF_HEADER_LINES - 1]  # the next click reads what is shown
+    assert [line.split("\t")[cli.ID_FIELD - 1] for line in lines[cli.FZF_HEADER_LINES:]] == ["b", "c", "a"]
+
+
+def test_a_timer_reload_that_cuts_the_clicks_reload_short_shows_the_new_order(ccs_dirs, monkeypatch, capsys):
+    """fzf goes on while ccs works out a click, and a timer reload that ends meanwhile turns the timer back on: its
+    next tick can cut the click's own reload short. The timer reloads show the sessions in `shown`, so those must be
+    in the new order already, or the rows would stay in the old one under the new triangle."""
+    three_projects(ccs_dirs / "projects")
+    state = sorted_state(ccs_dirs / "state", ["a", "b", "c"])
+    click(state, cell_of(state, "PROJECT"), monkeypatch, capsys)
+    assert cli.main(["--rows", "", "--state", str(state), "--tick"]) == 0  # in place of the reload the click asked for
+    lines = capsys.readouterr().out.splitlines()
+    assert "PROJECT ▲" in lines[cli.FZF_HEADER_LINES - 1]
+    assert [line.split("\t")[cli.ID_FIELD - 1] for line in lines[cli.FZF_HEADER_LINES:]] == ["b", "c", "a"]
+
+
+def test_every_cell_of_a_title_sorts_by_it_even_right_of_the_triangles():
+    """fzf 0.75 finds the clicked word by bytes: each triangle, one cell but three bytes, would shift every title right
+    of it two cells further to the left, and the shifts add up. The cell fzf reports is right, so ccs looks the title
+    up by it."""
+    titles = cli.header_row(cli.Columns(), cli.Sort())
+    for title in ("LAST ACTIVITY", "PROJECT", "COST", "TIME", "CTX"):
+        first = titles.index(title) + 1
+        found = {cli.title_at(titles, cell) for cell in range(first, first + len(title))}
+        assert {f.strip().rstrip("▲▼△▽").strip() for f in found} == {title}
+    assert cli.title_at(titles, titles.index("PROJECT")) == ""  # the tab in front of PROJECT
+    assert cli.title_at(titles, 0) == "" and cli.title_at(titles, len(titles) + 3) == ""
+
+
+def test_a_click_anywhere_else_in_the_header_changes_nothing(ccs_dirs, monkeypatch, capsys):
+    three_projects(ccs_dirs / "projects")
+    state = sorted_state(ccs_dirs / "state", ["a", "b", "c"])
+    titles = (state / "titles").read_text()
+    for line, cell in [(TITLES_LINE, cell_of(state, "TITLE")), (TITLES_LINE, cell_of(state, "PROJECT") - 1),
+                       (TITLES_LINE, len(titles) + 5),
+                       (1, cell_of(state, "COST")),                 # the stats table, which says COST too
+                       (TITLES_LINE - 2, cell_of(state, "PROJECT"))]:  # the legend
+        assert click(state, cell, monkeypatch, capsys, line) == ""  # no actions: the timer goes on, the rows stay
+    assert cli.read_sort(state / "sort") == cli.Sort()
+    assert (state / "order").read_text().split() == ["a", "b", "c"]
+
+
+def test_typing_after_a_sort_lists_the_matches_in_that_order(ccs_dirs, monkeypatch, capsys):
+    three_projects(ccs_dirs / "projects")
+    state = sorted_state(ccs_dirs / "state", ["a", "b", "c"])
+    click(state, cell_of(state, "PROJECT"), monkeypatch, capsys)
+    assert cli.main(["--rows", "kafka", "--state", str(state)]) == 0
+    assert listed_ids(capsys) == ["b", "a"]
+
+
+def test_a_session_started_while_the_list_is_open_finds_its_place_with_the_next_click(ccs_dirs, monkeypatch,
+                                                                                         capsys):
+    projects = ccs_dirs / "projects"
+    transcript(projects, "a", "2026-11-20T12:00:00Z", cwd="/code/worklog")
+    transcript(projects, "b", "2026-11-20T11:00:00Z", cwd="/code/ai-hub")
+    state = sorted_state(ccs_dirs / "state", ["a", "b"])
+    transcript(projects, "c", "2026-11-20T13:00:00Z", cwd="/code/AICI")  # started since the list opened
+    assert cli.main(["--rows", "", "--state", str(state)]) == 0
+    assert listed_ids(capsys) == ["c", "a", "b"]                          # new sessions come first, as before
+    click(state, cell_of(state, "PROJECT"), monkeypatch, capsys)
+    assert (state / "order").read_text().split() == ["b", "c", "a"]
+
+
+def test_a_damaged_sort_file_reads_as_no_sort(tmp_path):
+    """Every reload reads the sort back: anything but a column and a direction must read as no sort, not break it."""
+    for text in ("", "PROJECT", "TITLE\nasc", "PROJECT\nsideways", "COST\ndesc\nextra"):
+        (tmp_path / "sort").write_text(text)
+        assert cli.read_sort(tmp_path / "sort") is None, text
+    assert cli.read_sort(tmp_path / "missing") is None
+    cli.write_sort(tmp_path / "sort", cli.Sort("CTX", False))
+    assert cli.read_sort(tmp_path / "sort") == cli.Sort("CTX", False)
+
+
+def test_the_live_list_sorts_on_a_click_on_its_titles_line(ccs_dirs, fzf):
+    cli.pick([], {}, {})
+    cmd = fzf["cmd"]
+    state = re.search(r"--state '?([^')\s]+)", next(a for a in cmd if "--rows {q}" in a)).group(1)
+    header = next(a for a in cmd if a.startswith("--header="))[len("--header="):]
+    titles_line = len(header.splitlines()) + cli.FZF_HEADER_LINES
+    assert bindings(cmd, "click-header") == [
+        f"transform({cli.me_command()} --click {titles_line} --state {shlex.quote(state)})"]
+    assert fzf["input"].splitlines()[cli.FZF_HEADER_LINES - 1].startswith("LAST ACTIVITY ▼")

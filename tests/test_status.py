@@ -127,13 +127,25 @@ def test_a_narrow_list_gives_title_its_room_first():
 
 
 def test_columns_stay_aligned_whatever_their_widths():
-    sessions = in_project("claude-code-sessions", 3)
-    cols = cli.columns(sessions, {})
-    header, line = cli.header_row(cols).replace("\t", " "), cli.row(sessions[0], {}, {}, cols).replace("\t", " ")
-    cost = cli.cost_text(sessions[0], {})
+    prices = {"claude-opus-5-5": {"input": 1.0, "output": 0.0, "cache_write": 0.0, "cache_write_1h": 0.0,
+                                  "cache_read": 0.0}}  # a dollar per input token
+
+    def laid_out(dollars):
+        sessions = in_project("claude-code-sessions", 3)
+        for s in sessions:
+            s.usage.add("claude-opus-5-5", {"input_tokens": dollars})
+        cols = cli.columns(sessions, prices)
+        line = cli.row(sessions[0], prices, {}, cols).replace("\t", " ")
+        return cols, cli.header_row(cols).replace("\t", " "), line, cli.cost_text(sessions[0], prices)
+
+    _, header, line, cost = laid_out(1234.56)  # $1,234.56: wider than the title with its triangle
     assert header.index("COST") + len("COST") == line.index(cost) + len(cost)
     # the largest cost is COST_GAP and the tab's cell away from the name
     assert line.index(cost) - line.index("claude-code-sessions") - len("claude-code-sessions") == cli.COST_GAP + 1
+    cols, header, line, cost = laid_out(0)  # $0.00: narrower than the title with its triangle
+    # COST keeps room for the triangle, so its title fits over its column
+    assert cols.cost == len(f"COST {cli.DOWN}")
+    assert header.index("COST") + len("COST") == line.index(cost) + len(cost)
 
 
 def test_list_width_matches_fzf_and_the_terminal(monkeypatch):
