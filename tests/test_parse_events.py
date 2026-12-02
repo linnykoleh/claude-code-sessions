@@ -94,6 +94,16 @@ def test_a_pull_request_linked_again_is_one_event(fake_claude):
         ("pr", "org/other#7", (T + 4 * MIN).timestamp())]
 
 
+def test_a_line_with_both_marks_of_an_interrupt_is_one_interrupt(fake_claude):
+    s = fake_claude.session()
+    stop = raw_user(s, T, [{"type": "text", "text": "[Request interrupted by user for tool use]"},
+                           {"type": "text", "text": "[Request interrupted by user]"}], interruptedMessageId="msg_1")
+
+    events = facts_of(fake_claude, s).events
+
+    assert [(e.id, e.kind, e.name) for e in events] == [(stop["uuid"], "interrupt", "tool")]
+
+
 def test_agent_events_belong_to_the_parent_session(fake_claude):
     s = fake_claude.session()
     agent = s.subagent()

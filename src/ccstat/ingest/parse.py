@@ -1,40 +1,32 @@
 """Turns one transcript into facts (spec §6.4). Every record goes through each function in EXTRACTORS, which add
 facts to the file's ParseState, and after the last record each function in FINISHERS closes what is still open.
-Other parts of the parser (tools.py, events.py) append their own functions to these lists when they are imported,
-which the end of this module does. Records are attributed by their own sessionId and agentId, never by the folder
-they sit in.
+Both lists are fixed here: this module's own extractors, then those of tool calls (tools.py) and of events
+(events.py), which read records with the helpers of fields.py and never import this module. Records are attributed
+by their own sessionId and agentId, never by the folder they sit in.
 
 Claude Code writes each content block of a response as its own line, and every line repeats the response's usage,
 so responses are deduplicated by message id, keeping the line with the most output tokens."""
 
 from __future__ import annotations
 
-import hashlib
 import json
 from collections.abc import Callable
-from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from dataclasses import dataclass, field, replace
 
 from .discover import TranscriptFile
+from .events import extract_events
 from .facts import CostStateFact, EventFact, FileFacts, MessageFact, PromptFact, SessionFacts
+from .fields import as_dict, as_int, as_number, as_text, parse_ts, record_id, session_of
 from .reader import iter_records
+from .tools import PendingToolUse, extract_tools, flush_pending
 
-PARSER_VERSION: int = 2  # bump when the facts change, so every file is read again
+PARSER_VERSION: int = 3  # bump when the facts change, so every file is read again
 
 SYNTHETIC = "<synthetic>"  # Claude Code's own placeholder responses: no tokens, never counted
 UNKNOWN_MODEL = "unknown"  # a response without a model id: its tokens count, its cost is unknown
 _CACHE_TTL = {"1h": 3600, "5m": 300}
 _LABELS = {"ai-title": "aiTitle", "custom-title": "customTitle", "agent-name": "agentName"}
 _NOT_TYPED = ("<", "[Request interrupted")  # string content that is not a prompt when a record has no origin
-
-
-@dataclass(slots=True)
-class PendingToolUse:
-    name: str
-    ts: float | None  # None when the record that made the call has no timestamp
-    agent_id: str | None
-    agent_kind: str
-    input: dict
 
 
 @dataclass
@@ -45,6 +37,7 @@ class ParseState:
     facts: FileFacts
     offset: int  # just after the current line
     pending: dict[str, PendingToolUse]  # tool_use id → the call, until its result shows up
+    linked_prs: set[tuple[str, str]] = field(default_factory=set)  # (session, 'repo#number') already counted
 
 
 Extractor = Callable[[dict, TranscriptFile, ParseState], None]
@@ -73,7 +66,7 @@ def extract_session(record: dict, tf: TranscriptFile, state: ParseState) -> None
     kind = record.get("type")
     label = _LABELS.get(kind) if type(kind) is str else None
     if label is not None:
-        value = _text(record.get(label))
+        value = as_text(record.get(label))
         if value is None:
             return
         session = _session(record, state)
@@ -93,17 +86,17 @@ def extract_session(record: dict, tf: TranscriptFile, state: ParseState) -> None
         session.first_ts = ts
     if session.last_ts is None or ts > session.last_ts:
         session.last_ts = ts
-    version = _text(record.get("version"))
+    version = as_text(record.get("version"))
     if version and (session.version_ts is None or ts >= session.version_ts):
         session.version, session.version_ts = version, ts
-    cwd = _text(record.get("cwd"))
+    cwd = as_text(record.get("cwd"))
     earliest = cwd is not None and (session.cwd_ts is None or ts < session.cwd_ts)
     if earliest:
         session.cwd, session.cwd_ts = cwd, ts
-    entrypoint = _text(record.get("entrypoint"))
+    entrypoint = as_text(record.get("entrypoint"))
     if entrypoint and (earliest or session.entrypoint is None):
         session.entrypoint = entrypoint
-    branch = _text(record.get("gitBranch"))
+    branch = as_text(record.get("gitBranch"))
     if branch:
         session.branches.add(branch)
 
@@ -118,12 +111,12 @@ def extract_response(record: dict, tf: TranscriptFile, state: ParseState) -> Non
     message = record.get("message")
     if not isinstance(message, dict):
         return
-    mid = _text(message.get("id"))
-    model = _text(message.get("model")) or UNKNOWN_MODEL
+    mid = as_text(message.get("id"))
+    model = as_text(message.get("model")) or UNKNOWN_MODEL
     if mid is None or model == SYNTHETIC:
         return
-    usage = _dict(message.get("usage"))
-    server = _dict(usage.get("server_tool_use"))
+    usage = as_dict(message.get("usage"))
+    server = as_dict(usage.get("server_tool_use"))
     iterations = usage.get("iterations")
     first = _first_message(iterations)
     counted = iterations[first] if first is not None else usage
@@ -132,9 +125,9 @@ def extract_response(record: dict, tf: TranscriptFile, state: ParseState) -> Non
     inp, out, write_5m, write_1h, read = _tokens(counted)
     main = MessageFact(
         id=mid,
-        request_id=_text(record.get("requestId")),
-        session_id=_text(record.get("sessionId")) or tf.session_id,
-        agent_id=_text(record.get("agentId")) or tf.agent_id,
+        request_id=as_text(record.get("requestId")),
+        session_id=session_of(record, tf),
+        agent_id=as_text(record.get("agentId")) or tf.agent_id,
         agent_kind=tf.kind,
         agent_type=tf.agent_type,
         run_id=tf.run_id,
@@ -148,13 +141,13 @@ def extract_response(record: dict, tf: TranscriptFile, state: ParseState) -> Non
         thinking=_thinking(counted if own_thinking else usage),
         web_search=_count(server, "web_search_requests"),
         web_fetch=_count(server, "web_fetch_requests"),
-        speed=_text(usage.get("speed")),
-        geo=_text(usage.get("inference_geo")),
-        effort=_text(record.get("effort")),
-        cache_ttl=_CACHE_TTL.get(_text(record.get("promptCacheRequested")) or ""),
+        speed=as_text(usage.get("speed")),
+        geo=as_text(usage.get("inference_geo")),
+        effort=as_text(record.get("effort")),
+        cache_ttl=_CACHE_TTL.get(as_text(record.get("promptCacheRequested")) or ""),
         context=inp + write_5m + write_1h + read,
         is_extra=0,
-        stop_reason=_text(message.get("stop_reason")),
+        stop_reason=as_text(message.get("stop_reason")),
     )
     state.facts.messages.append(main)
     if first is not None:
@@ -186,15 +179,15 @@ def extract_prompt(record: dict, tf: TranscriptFile, state: ParseState) -> None:
             return
     elif not isinstance(content, str) or content.startswith(_NOT_TYPED):  # versions that wrote no origin
         return
-    uuid = _text(record.get("uuid"))
+    uuid = as_text(record.get("uuid"))
     if uuid is None:
         return
     state.facts.prompts.append(PromptFact(
         uuid=uuid,
-        session_id=_text(record.get("sessionId")) or tf.session_id,
+        session_id=session_of(record, tf),
         ts=parse_ts(record.get("timestamp")),
-        source=_text(record.get("promptSource")) or "unknown",
-        permission_mode=_text(record.get("permissionMode")),
+        source=as_text(record.get("promptSource")) or "unknown",
+        permission_mode=as_text(record.get("permissionMode")),
         has_image=has_image,
     ))
 
@@ -203,52 +196,35 @@ def extract_cost_state(record: dict, tf: TranscriptFile, state: ParseState) -> N
     """Claude Code's own totals for a session; a later record in the file replaces an earlier one."""
     if record.get("type") != "cost-state":
         return
-    session_id = _text(record.get("sessionId")) or tf.session_id
-    start_ms = _number(record.get("startTime"))
+    session_id = session_of(record, tf)
+    start_ms = as_number(record.get("startTime"))
     state.facts.cost_states[session_id] = CostStateFact(
         session_id=session_id,
         start_time=None if start_ms is None else start_ms / 1000,
-        total_cost=_number(record.get("totalCostUSD")),
-        lines_added=_int(record.get("totalLinesAdded")),
-        lines_removed=_int(record.get("totalLinesRemoved")),
-        duration_ms=_number(record.get("totalDuration")),
-        api_duration_ms=_number(record.get("totalAPIDuration")),
+        total_cost=as_number(record.get("totalCostUSD")),
+        lines_added=as_int(record.get("totalLinesAdded")),
+        lines_removed=as_int(record.get("totalLinesRemoved")),
+        duration_ms=as_number(record.get("totalDuration")),
+        api_duration_ms=as_number(record.get("totalAPIDuration")),
         unknown_model_cost=bool(record.get("hasUnknownModelCost")),
         model_usage=json.dumps(_numbers_by_model(record.get("modelUsage")), sort_keys=True),
     )
 
 
-EXTRACTORS: list[Extractor] = [extract_session, extract_response, extract_prompt, extract_cost_state]
-FINISHERS: list[Finisher] = []  # run once after a file's last record
-
-
-def parse_ts(value: object) -> float | None:
-    """Claude Code's timestamp ('2026-11-20T10:00:00.000Z') as UTC epoch seconds; None when there is none."""
-    if type(value) is not str:
-        return None
-    try:
-        moment = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=UTC)
-    return moment.timestamp()
-
-
-def record_id(record: dict, state: ParseState) -> str:
-    """The record's uuid, else an id made from where the record sits in its file."""
-    return _text(record.get("uuid")) or hashlib.sha1(f"{state.tf.path}:{state.offset}".encode()).hexdigest()[:16]
+EXTRACTORS: list[Extractor] = [
+    extract_session, extract_response, extract_prompt, extract_cost_state, extract_tools, extract_events]
+FINISHERS: list[Finisher] = [flush_pending]  # run once after a file's last record
 
 
 def _api_error(record: dict, state: ParseState) -> EventFact:
-    status = _int(record.get("apiErrorStatus"))
-    error = _text(record.get("error"))
+    status = as_int(record.get("apiErrorStatus"))
+    error = as_text(record.get("error"))
     cause = status or error
-    window = (_text(_dict(record.get("quotaLimits")).get("rateLimitType"))
-              or _text(_dict(_dict(record.get("apiErrorParams")).get("rate_limit_info")).get("rateLimitType")))
+    window = (as_text(as_dict(record.get("quotaLimits")).get("rateLimitType"))
+              or as_text(as_dict(as_dict(record.get("apiErrorParams")).get("rate_limit_info")).get("rateLimitType")))
     return EventFact(
-        id=record_id(record, state),
-        session_id=_text(record.get("sessionId")) or state.tf.session_id,
+        id=record_id(record, state.tf.path, state.offset),
+        session_id=session_of(record, state.tf),
         agent_kind=state.tf.kind,
         ts=parse_ts(record.get("timestamp")),
         kind="api_error",
@@ -270,9 +246,9 @@ def _first_message(iterations: object) -> int | None:
 
 def _extra(main: MessageFact, n: int, iteration: dict, record: dict) -> MessageFact:
     """Iteration `n` other than the response's own: a row with its own tokens and model, and no context."""
-    model = _text(iteration.get("model"))
+    model = as_text(iteration.get("model"))
     if model is None and iteration.get("type") == "advisor_message":
-        model = _text(record.get("advisorModel"))
+        model = as_text(record.get("advisorModel"))
     inp, out, write_5m, write_1h, read = _tokens(iteration)
     return replace(main, id=f"{main.id}#{n}", model=model or main.model, input=inp, output=out,
                    cache_write_5m=write_5m, cache_write_1h=write_1h, cache_read=read, thinking=_thinking(iteration),
@@ -282,13 +258,13 @@ def _extra(main: MessageFact, n: int, iteration: dict, record: dict) -> MessageF
 def _tokens(usage: dict) -> tuple[int, int, int, int, int]:
     """Input, output, 5-minute and 1-hour cache writes, and cache reads of a usage or of one of its iterations."""
     written = _count(usage, "cache_creation_input_tokens")
-    one_hour = min(_count(_dict(usage.get("cache_creation")), "ephemeral_1h_input_tokens"), written)
+    one_hour = min(_count(as_dict(usage.get("cache_creation")), "ephemeral_1h_input_tokens"), written)
     return (_count(usage, "input_tokens"), _count(usage, "output_tokens"), written - one_hour, one_hour,
             _count(usage, "cache_read_input_tokens"))
 
 
 def _thinking(usage: dict) -> int:
-    return _count(_dict(usage.get("output_tokens_details")), "thinking_tokens")
+    return _count(as_dict(usage.get("output_tokens_details")), "thinking_tokens")
 
 
 def _keep_most_output(messages: list[MessageFact]) -> list[MessageFact]:
@@ -310,35 +286,13 @@ def _numbers_by_model(usage: object) -> dict[str, dict[str, int | float]]:
 
 
 def _session(record: dict, state: ParseState) -> SessionFacts:
-    session_id = _text(record.get("sessionId")) or state.tf.session_id
+    session_id = session_of(record, state.tf)
     session = state.facts.sessions.get(session_id)
     if session is None:
         session = state.facts.sessions[session_id] = SessionFacts(session_id)
     return session
 
 
-# Records come from many Claude Code versions, so every value is checked before it is used.
-def _text(value: object) -> str | None:
-    return value if type(value) is str and value else None
-
-
-def _int(value: object) -> int | None:
-    return value if type(value) is int else None
-
-
-def _number(value: object) -> int | float | None:
-    return value if type(value) in (int, float) else None
-
-
 def _count(obj: dict, key: str) -> int:
     value = obj.get(key)
     return value if type(value) is int else 0
-
-
-def _dict(value: object) -> dict:
-    return value if type(value) is dict else {}
-
-
-# Tool calls, edits and events: these modules use the helpers above and append their functions to EXTRACTORS and
-# FINISHERS when imported, so they are imported last.
-from . import events, tools  # noqa: E402, F401

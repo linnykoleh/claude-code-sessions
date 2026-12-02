@@ -1,5 +1,5 @@
-"""Counts the lines an edit added and removed (spec §6.4): from the structuredPatch of its result, from the text of
-a new file, or with a line diff of the old and new text when the result has no details. Only the counts leave this
+"""Counts the lines an edit added and removed (spec §6.4): from the structuredPatch of its result, from the text it
+wrote, or with a line diff of the old and new text when the result has no details. Only the counts leave this
 module; the text it reads is never kept."""
 
 from __future__ import annotations
@@ -25,8 +25,11 @@ def count_patch(structured_patch: list[dict]) -> tuple[int, int]:
 
 
 def count_text_lines(text: str) -> int:
-    """The lines of a text. '' has none, and a final newline ends the last line instead of starting a new one."""
-    return len(text.splitlines())
+    """The lines of a written text as Claude Code counts them in its own ledger (cost-state): '' has none, any other
+    text one more than its newlines, so a final newline adds an empty last line. Counting the same way makes ccstat's
+    totals agree with Claude Code's: on real data exactly in 242 of 252 sessions, against 150 when a final newline
+    added no line."""
+    return text.count("\n") + 1 if text else 0
 
 
 def diff_counts(old: str, new: str) -> tuple[int, int]:

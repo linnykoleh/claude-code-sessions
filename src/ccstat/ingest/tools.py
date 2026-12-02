@@ -1,29 +1,43 @@
 """Tool calls and file edits (spec §6.4). A call is a tool_use block of a response, and its outcome is the
-tool_result block with the same id on a later user line. Until the outcome shows up the call waits in
-ParseState.pending with only what its facts need: the path and text of an edit (until its lines are counted), the
-categories of a Bash command (never the command), the skill or the agent type. A call that has no result by the end
-of the file has an unknown outcome.
+tool_result block with the same id on a later user line of the same file. Until the outcome shows up the call waits in
+ParseState.pending as a PendingToolUse with only what its facts need: the path and text of an edit (until its lines are
+counted), the categories of a Bash command (never the command), the skill or the agent type. A call that has no
+result by the end of the file has an unknown outcome. A result whose call is not in the same file is dropped: each
+file is parsed on its own, so the call cannot be found.
 
 A Bash call's bash_category holds every category of its command line, in priority order and joined by commas, such
-as `test,git_commit,git_push`. Its first item is the call's one category, as bash.classify gives it; a commit or a push
-counts at any place in the list."""
+as `test,git_commit,git_push` (bash.bash_category). Its first item is the call's one category, as bash.classify gives
+it; readers test a category with bash.categories."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from .bash import categories
+from .bash import bash_category
 from .facts import EditFact, ToolCallFact
+from .fields import as_dict, as_text, parse_ts, session_of, text_of
 from .lines import count_patch, count_text_lines, diff_counts
-from .parse import EXTRACTORS, FINISHERS, ParseState, PendingToolUse, _dict, _text, parse_ts
 
 if TYPE_CHECKING:
     from .discover import TranscriptFile
+    from .parse import ParseState
 
 EDIT_TOOLS = frozenset({"Edit", "MultiEdit", "Write", "NotebookEdit"})
-_EDIT_INPUT = ("file_path", "notebook_path", "old_string", "new_string", "content", "edits")
+_EDIT_INPUT = ("file_path", "notebook_path", "old_string", "new_string", "content", "edits", "new_source")
 _DETAIL_INPUT = {"Skill": "skill", "Agent": "subagent_type", "Task": "subagent_type"}
 _PATCH_OP = {"Edit": "edit", "MultiEdit": "edit", "Write": "update", "NotebookEdit": "notebook"}
+
+
+@dataclass(slots=True)
+class PendingToolUse:
+    """A call that waits for its result."""
+
+    name: str
+    ts: float | None  # None when the record that made the call has no timestamp
+    agent_id: str | None
+    agent_kind: str
+    input: dict  # only what the facts need, see _needed
 
 
 def extract_tools(record: dict, tf: TranscriptFile, state: ParseState) -> None:
@@ -53,12 +67,12 @@ def _calls(record: dict, content: list, tf: TranscriptFile, state: ParseState) -
     for block in content:
         if not isinstance(block, dict) or block.get("type") != "tool_use":
             continue
-        tool_use_id, name = _text(block.get("id")), _text(block.get("name"))
+        tool_use_id, name = as_text(block.get("id")), as_text(block.get("name"))
         if tool_use_id is None or name is None:
             continue
         state.pending[tool_use_id] = PendingToolUse(
-            name=name, ts=parse_ts(record.get("timestamp")), agent_id=_text(record.get("agentId")) or tf.agent_id,
-            agent_kind=tf.kind, input=_needed(name, _dict(block.get("input"))))
+            name=name, ts=parse_ts(record.get("timestamp")), agent_id=as_text(record.get("agentId")) or tf.agent_id,
+            agent_kind=tf.kind, input=_needed(name, as_dict(block.get("input"))))
 
 
 def _needed(tool: str, given: dict) -> dict:
@@ -67,9 +81,9 @@ def _needed(tool: str, given: dict) -> dict:
         return {key: given[key] for key in _EDIT_INPUT if key in given}
     if tool == "Bash":
         command = given.get("command")
-        return {"bash_category": ",".join(categories(command)) if type(command) is str else None}
+        return {"bash_category": bash_category(command) if type(command) is str else None}
     key = _DETAIL_INPUT.get(tool)
-    return {"detail": _text(given.get(key))} if key else {}
+    return {"detail": as_text(given.get(key))} if key else {}
 
 
 def _results(record: dict, content: list, tf: TranscriptFile, state: ParseState) -> None:
@@ -79,11 +93,11 @@ def _results(record: dict, content: list, tf: TranscriptFile, state: ParseState)
     # The line's own fields describe its result; on a line with several results they cannot say whose they are.
     line = record if len(results) == 1 else {}
     result = line.get("toolUseResult")
-    decision = _dict(line.get("permissionDecision"))
-    session_id = _text(record.get("sessionId")) or tf.session_id
+    decision = as_dict(line.get("permissionDecision"))
+    session_id = session_of(record, tf)
     ts = parse_ts(record.get("timestamp"))
     for block in results:
-        tool_use_id = _text(block.get("tool_use_id"))
+        tool_use_id = as_text(block.get("tool_use_id"))
         call = state.pending.pop(tool_use_id, None) if tool_use_id is not None else None
         if call is None:  # the call is not in this file
             continue
@@ -91,10 +105,10 @@ def _results(record: dict, content: list, tf: TranscriptFile, state: ParseState)
         state.facts.tool_calls.append(_call_fact(
             tool_use_id, call, session_id, ts, is_error=is_error,
             error_kind=_error_kind(result, block) if is_error and call.name in EDIT_TOOLS else None,
-            denial_kind=_text(line.get("toolDenialKind")), decision=_text(decision.get("decision")),
-            decision_source=_text(decision.get("source"))))
+            denial_kind=as_text(line.get("toolDenialKind")), decision=as_text(decision.get("decision")),
+            decision_source=as_text(decision.get("source"))))
         if not is_error and call.name in EDIT_TOOLS:  # an edit that failed changed nothing
-            state.facts.edits.append(_edit(tool_use_id, call, _dict(result), session_id, ts))
+            state.facts.edits.append(_edit(tool_use_id, call, as_dict(result), session_id, ts))
 
 
 def _call_fact(tool_use_id: str, call: PendingToolUse, session_id: str, ts: float | None, *, is_error: bool | None,
@@ -116,12 +130,10 @@ def _mcp_server(tool: str) -> str | None:
 
 
 def _error_kind(result: object, block: dict) -> str:
-    """Why an edit failed, as a category only. The message is the line's toolUseResult, else the content of the
+    """Why an edit failed, as a category only. The message is the line's toolUseResult, else the text of the
     tool_result itself; only its first line is read, as the rest can quote the file."""
-    if type(result) is not str:
-        content = block.get("content")
-        result = content if type(content) is str else ""
-    first = result.split("\n", 1)[0].lower()
+    message = as_text(result) or text_of(block.get("content"))
+    first = message.split("\n", 1)[0].lower()
     if "has not been read" in first or "read it first" in first:
         return "not_read"
     if "not found" in first:
@@ -132,23 +144,25 @@ def _error_kind(result: object, block: dict) -> str:
 
 
 def _edit(tool_use_id: str, call: PendingToolUse, result: dict, session_id: str, ts: float | None) -> EditFact:
-    added, removed, method, op = _lines_changed(call.name, result, call.input)
-    path = _text(result.get("filePath")) or _text(call.input.get("file_path")) or _text(call.input.get("notebook_path"))
+    given = call.input
+    added, removed, method, op = _lines_changed(call.name, result, given)
+    path = as_text(result.get("filePath")) or as_text(given.get("file_path")) or as_text(given.get("notebook_path"))
     return EditFact(id=tool_use_id, session_id=session_id, agent_kind=call.agent_kind,
                     ts=call.ts if call.ts is not None else ts, tool=call.name, file_path=path, op=op, added=added,
                     removed=removed, method=method)
 
 
 def _lines_changed(tool: str, result: dict, given: dict) -> tuple[int, int, str, str]:
-    """(added, removed, method, op) of a successful edit: the text of a new file, else the result's
-    structuredPatch, else, when the result has no details (as in most workflow agents), the call's own input."""
-    if tool == "Write" and result.get("type") == "create":
-        return count_text_lines(_str(result.get("content")) or _str(given.get("content"))), 0, "content", "create"
-    patch = result.get("structuredPatch")
+    """(added, removed, method, op) of a successful edit: the text a Write wrote when it made a file or its result
+    has no patch, else the result's structuredPatch, else, when the result has no details (as in most workflow
+    agents), the call's own input."""
+    kind, patch = result.get("type"), result.get("structuredPatch")
+    if tool == "Write" and (kind == "create" or not isinstance(patch, list)):
+        # Every line written counts as added. Without a result a new file and a rewrite look the same: create.
+        written = _str(result.get("content")) or _str(given.get("content"))
+        return count_text_lines(written), 0, "content", "update" if kind == "update" else "create"
     if isinstance(patch, list):
         return (*count_patch(patch), "patch", _PATCH_OP[tool])
-    if tool == "Write":  # a new file and a rewrite look the same here: every line counts as added
-        return count_text_lines(_str(given.get("content"))), 0, "content", "create"
     if tool == "Edit":
         return (*diff_counts(_str(given.get("old_string")), _str(given.get("new_string"))), "difflib", "edit")
     if tool == "MultiEdit":
@@ -159,12 +173,8 @@ def _lines_changed(tool: str, result: dict, given: dict) -> tuple[int, int, str,
                 more, fewer = diff_counts(_str(edit.get("old_string")), _str(edit.get("new_string")))
                 added, removed = added + more, removed + fewer
         return added, removed, "difflib", "edit"
-    return 0, 0, "patch", "notebook"  # a notebook edit counts only the lines of a patch in its result
+    return count_text_lines(_str(given.get("new_source"))), 0, "content", "notebook"  # the cell's new source
 
 
 def _str(value: object) -> str:
     return value if type(value) is str else ""
-
-
-EXTRACTORS.append(extract_tools)
-FINISHERS.append(flush_pending)

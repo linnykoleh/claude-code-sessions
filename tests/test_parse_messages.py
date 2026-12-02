@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
 
 from builders import usage
@@ -336,3 +338,26 @@ def test_every_record_reaches_the_extractors_with_the_parse_state(fake_claude, m
     assert seen == [(u, s.path, end, {}, True) for u, end in zip(uuids, ends, strict=True)]
     assert len(facts.messages) == 1
     assert len(facts.prompts) == 1
+
+
+# Imports each module first in a clean interpreter, then prints the order of the parser's functions.
+_ORDER_PROBE = """
+import importlib, sys
+for first in sys.argv[1:]:
+    for name in [m for m in sys.modules if m.split(".")[0] == "ccstat"]:
+        del sys.modules[name]
+    importlib.import_module(first)
+    parse = importlib.import_module("ccstat.ingest.parse")
+    print(*(f"{f.__module__.rsplit('.', 1)[1]}.{f.__name__}" for f in (*parse.EXTRACTORS, *parse.FINISHERS)))
+"""
+
+
+def test_extractors_run_in_one_fixed_order_whichever_module_is_imported_first():
+    firsts = [f"ccstat.ingest.{name}" for name in ("tools", "events", "fields", "parse", "store", "sync")]
+
+    run = subprocess.run([sys.executable, "-c", _ORDER_PROBE, *firsts], capture_output=True, text=True, check=False)
+
+    assert run.returncode == 0, run.stderr
+    assert run.stdout.splitlines() == [
+        "parse.extract_session parse.extract_response parse.extract_prompt parse.extract_cost_state "
+        "tools.extract_tools events.extract_events tools.flush_pending"] * len(firsts)

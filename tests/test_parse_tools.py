@@ -26,8 +26,8 @@ def patch(*lines: str) -> list[dict]:
     return [{"oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 1, "lines": list(lines)}]
 
 
-def test_parser_version_is_2():
-    assert parse.PARSER_VERSION == 2
+def test_parser_version_is_3():
+    assert parse.PARSER_VERSION == 3
 
 
 def test_edit_lines_come_from_the_patch_of_its_result(fake_claude):
@@ -68,8 +68,9 @@ def test_write_create_counts_content_lines(fake_claude):
 
     facts = facts_of(fake_claude, s)
 
+    # Three lines and a final newline count as 4, as Claude Code counts them.
     assert [(e.id, e.file_path, e.op, e.added, e.removed, e.method) for e in facts.edits] == [
-        (new, "/work/alpha/new.py", "create", 3, 0, "content"),
+        (new, "/work/alpha/new.py", "create", 4, 0, "content"),
         (old, "/work/alpha/old.py", "update", 1, 1, "patch"),
     ]
 
@@ -82,7 +83,19 @@ def test_write_create_without_text_in_its_result_counts_the_input(fake_claude):
 
     [edit] = facts_of(fake_claude, s).edits
 
-    assert (edit.op, edit.added, edit.removed, edit.method) == ("create", 2, 0, "content")
+    assert (edit.op, edit.added, edit.removed, edit.method) == ("create", 3, 0, "content")
+
+
+def test_a_write_whose_result_says_update_is_an_update_without_a_patch_too(fake_claude):
+    s = fake_claude.session("/work/alpha")
+    [tid] = s.assistant(T, tool_uses=[("Write", {"file_path": "/work/alpha/old.py", "content": "one\ntwo"})])
+    s.tool_result(T + SEC, tid, tool_use_result={"type": "update", "filePath": "/work/alpha/old.py",
+                                                 "content": "one\ntwo"})
+
+    [edit] = facts_of(fake_claude, s).edits
+
+    # With no patch to count every line counts as added, but the result says the file was there before.
+    assert (edit.op, edit.added, edit.removed, edit.method) == ("update", 2, 0, "content")
 
 
 def test_edit_without_tool_use_result_uses_difflib_on_input(fake_claude):
@@ -117,7 +130,7 @@ def test_write_without_tool_use_result_counts_all_lines_added(fake_claude):
 
     # Without the result a new file and a rewrite look the same, so every line counts as added.
     assert (edit.file_path, edit.op, edit.added, edit.removed, edit.method) == (
-        "/work/alpha/b.py", "create", 4, 0, "content")
+        "/work/alpha/b.py", "create", 5, 0, "content")
 
 
 def test_failed_edit_is_not_counted_and_gets_error_kind(fake_claude):
@@ -147,6 +160,22 @@ def test_failed_edit_is_not_counted_and_gets_error_kind(fake_claude):
         ("Write", True, "other"), ("Edit", True, "not_found"), ("Bash", True, None)]
 
 
+def test_an_edit_error_given_as_text_blocks_is_read_from_their_text(fake_claude):
+    s = fake_claude.session()
+    ids = s.assistant(T, tool_uses=[("Edit", EDIT), ("Edit", EDIT)])
+    error = [{"type": "text", "text": "<tool_use_error>Found 2 matches of the string to replace."},
+             {"type": "text", "text": "String: x</tool_use_error>"}]
+    for tid, fields in zip(ids, ({}, {"toolUseResult": ""}), strict=True):  # an empty toolUseResult says nothing
+        record = s.base(T + SEC, "user")
+        record["message"] = {"role": "user", "content": [
+            {"tool_use_id": tid, "type": "tool_result", "content": error, "is_error": True}]}
+        s.raw({**record, **fields})
+
+    facts = facts_of(fake_claude, s)
+
+    assert [(c.tool, c.is_error, c.error_kind) for c in facts.tool_calls] == [("Edit", True, "multiple")] * 2
+
+
 def test_files_come_from_result_path_or_input_path(fake_claude):
     s = fake_claude.session("/work/alpha")
     edit, write, notebook = s.assistant(T, tool_uses=[
@@ -164,9 +193,25 @@ def test_files_come_from_result_path_or_input_path(fake_claude):
 
     assert [(e.tool, e.file_path, e.op, e.added, e.removed, e.method) for e in facts.edits] == [
         ("Edit", "/work/alpha/resolved.py", "edit", 1, 1, "patch"),
-        ("Write", "/work/alpha/w.py", "create", 1, 0, "content"),
-        ("NotebookEdit", "/work/alpha/n.ipynb", "notebook", 0, 0, "patch"),  # a notebook result has no patch
+        ("Write", "/work/alpha/w.py", "create", 2, 0, "content"),
+        ("NotebookEdit", "/work/alpha/n.ipynb", "notebook", 1, 0, "content"),
     ]
+
+
+def test_a_notebook_edit_without_a_patch_counts_the_lines_of_its_new_source(fake_claude):
+    s = fake_claude.session("/work/alpha")
+    cell = {"notebook_path": "/work/alpha/n.ipynb", "new_source": "a = 1\nprint(a)\n", "edit_mode": "insert"}
+    with_result, without = s.assistant(T, tool_uses=[("NotebookEdit", cell), ("NotebookEdit", cell)])
+    # A notebook result has no patch; a workflow agent's result has no details at all.
+    s.tool_result(T + SEC, with_result, tool_use_result={"new_source": "a = 1\nprint(a)\n", "cell_type": "code",
+                                                         "language": "python", "edit_mode": "insert"})
+    s.tool_result(T + SEC, without, decision=None)
+
+    facts = facts_of(fake_claude, s)
+
+    assert [(e.id, e.op, e.added, e.removed, e.method) for e in facts.edits] == [
+        (with_result, "notebook", 3, 0, "content"), (without, "notebook", 3, 0, "content")]
+    assert "print(a)" not in repr(facts)
 
 
 def test_mcp_server_is_taken_from_tool_name(fake_claude):
@@ -276,6 +321,20 @@ def test_a_line_with_several_results_gives_each_call_its_own_outcome(fake_claude
     assert [(c.id, c.is_error, c.denial_kind, c.decision) for c in facts.tool_calls] == [
         (edit, False, None, None), (bash, True, None, None)]
     assert [(e.id, e.added, e.removed, e.method) for e in facts.edits] == [(edit, 2, 1, "difflib")]
+
+
+def test_a_result_whose_call_is_in_another_file_is_dropped(fake_claude):
+    first = fake_claude.session()
+    [tid] = first.assistant(T, tool_uses=[("Edit", EDIT)])
+    second = fake_claude.session()
+    second.tool_result(T + SEC, tid, tool_use_result={"filePath": "/work/alpha/a.py",
+                                                      "structuredPatch": patch("-x", "+y")})
+
+    answered, asked = facts_of(fake_claude, second), facts_of(fake_claude, first)
+
+    # Each file is parsed on its own: the result finds no call, and the call never learns its outcome.
+    assert (answered.tool_calls, answered.edits) == ([], [])
+    assert [(c.id, c.is_error) for c in asked.tool_calls] == [(tid, None)]
 
 
 def test_a_call_still_running_gets_its_outcome_on_the_next_sync(fake_claude, tmp_path):

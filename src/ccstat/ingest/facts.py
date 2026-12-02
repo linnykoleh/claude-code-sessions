@@ -72,7 +72,7 @@ class ToolCallFact:
     tool: str
     mcp_server: str | None
     detail: str | None
-    bash_category: str | None
+    bash_category: str | None  # Bash: comma-joined categories, e.g. 'test,git_commit'; read it with bash.categories()
     is_error: bool | None
     error_kind: str | None
     denial_kind: str | None

@@ -5,7 +5,11 @@ Quoted strings and here-documents are dropped first, so a commit message that me
 What is left is split into commands at &&, ||, |, &, ; and line ends (a line ending in a backslash goes on). Each
 command gets the first category in priority order (test > lint > build > git_commit > git_push) whose rule matches
 it, so `make test` is a test and no build. A command line has the categories of all its commands, so
-`git commit && git push` counts as a commit and as a push; its one category is the first of them."""
+`git commit && git push` counts as a commit and as a push.
+
+A Bash call stores them as its bash_category (bash_category()): each once, in priority order and joined by commas,
+such as `test,git_commit`, so the first is the call's one category (classify()). Readers test a category with
+categories(), never by comparing the whole value."""
 
 from __future__ import annotations
 
@@ -19,7 +23,16 @@ def _names(names: str) -> str:
     return rf"(?<![\w.-])(?:{names})(?![\w.-])"
 
 
-_GIT = r"\bgit(?:\s+-\S+(?:\s+[^-\s]\S*)?)*\s+"  # git and its own options, such as -C <dir> or -c <key=value>
+def _command(names: str) -> str:
+    """Tools that count only as the command itself, so `make` builds and `brew install make` does not: at the start
+    of a command, after VAR=value settings, sudo, time, npx or uv run, with or without a path."""
+    return rf"^\s*(?:(?:\w+=\S*|sudo|time|npx|uv\s+run)\s+)*(?:[^\s=]*/)?(?:{names})(?![\w.-])"
+
+
+# git and its own options before the subcommand. Only -C, -c, --git-dir, --work-tree and --namespace take a value
+# after a space, so in `git --no-pager log commit` the subcommand is log.
+_GIT = r"\bgit(?:\s+(?:(?:-C|-c|--git-dir|--work-tree|--namespace)\s+[^-\s]\S*|-\S+))*\s+"
+_END = r"(?![\w-])"  # the subcommand ends here: `git commit-tree` is no commit
 
 _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("test", re.compile("|".join((
@@ -37,10 +50,10 @@ _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
         r"\bnpm\s+run\s+build\b",
         r"\b(?:cargo|go|gradle|uv|docker)\s+build\b",
         r"\bmvn\s+(?:package|install)\b",
-        _names("tsc|make"),
+        _command("tsc|make"),
     )))),
-    ("git_commit", re.compile(_GIT + r"commit\b")),
-    ("git_push", re.compile(_GIT + r"push\b")),
+    ("git_commit", re.compile(_GIT + "commit" + _END)),
+    ("git_push", re.compile(_GIT + "push" + _END)),
 )
 
 # A here-document from `<<EOF` (or <<'EOF', <<-EOF) to its closing line; the rest of the opening line is kept.
@@ -49,17 +62,29 @@ _QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", re.DOTALL)
 _SEPARATORS = re.compile(r"[\n;&|]+")
 
 
-def categories(command: str) -> tuple[str, ...]:
-    """The categories of the commands in a Bash command line, each once and in priority order; ('other',) when none
-    of its commands has one."""
-    bare = _QUOTED.sub(" ", _HEREDOC.sub(r" \3", command)).replace("\\\n", " ")
-    found = {_category(part) for part in _SEPARATORS.split(bare)}
-    return tuple(category for category, _ in _RULES if category in found) or ("other",)
+def bash_category(command: str) -> str:
+    """What a Bash call stores as its bash_category: the categories of the commands in its command line, each once,
+    in priority order and joined by commas, such as 'test,git_commit'; 'other' when none of its commands has one."""
+    return ",".join(_categories(command))
+
+
+def categories(value: str | None) -> frozenset[str]:
+    """The categories in a stored bash_category, for membership tests such as
+    `'git_commit' in categories(tool.bash_category)`. A call without a Bash command (None) has none."""
+    return frozenset(value.split(",")) if value else frozenset()
 
 
 def classify(command: str) -> str:
     """The one category of a Bash command line: the first of its categories."""
-    return categories(command)[0]
+    return _categories(command)[0]
+
+
+def _categories(command: str) -> tuple[str, ...]:
+    """The categories of the commands in a command line, each once and in priority order; ('other',) when none of
+    its commands has one."""
+    bare = _QUOTED.sub(" ", _HEREDOC.sub(r" \3", command)).replace("\\\n", " ")
+    found = {_category(part) for part in _SEPARATORS.split(bare)}
+    return tuple(category for category, _ in _RULES if category in found) or ("other",)
 
 
 def _category(command: str) -> str:

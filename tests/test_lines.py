@@ -22,13 +22,17 @@ def test_patch_with_odd_hunks_counts_what_it_can():
     assert count_patch([{"lines": None}, "not a hunk", {}, {"lines": ["+a", 5, None, "-b", ["+c"]]}]) == (1, 1)
 
 
-def test_text_lines_do_not_count_a_final_newline_as_a_line():
+def test_text_lines_count_a_final_newline_as_one_more_line_as_claude_code_does():
+    # Claude Code's own ledger (cost-state) counts the newlines of a written text plus one. Counting the same way
+    # makes ccstat's totals agree with it: on real data, exact in 242 of 252 sessions against 150 with splitlines().
     assert count_text_lines("") == 0
     assert count_text_lines("one") == 1
-    assert count_text_lines("one\n") == 1
-    assert count_text_lines("one\ntwo\n") == 2
+    assert count_text_lines("one\n") == 2
+    assert count_text_lines("a\nb") == 2
+    assert count_text_lines("a\nb\n") == 3
     assert count_text_lines("one\n\nthree") == 3
-    assert count_text_lines("\n") == 1  # one empty line
+    assert count_text_lines("\n") == 2
+    assert count_text_lines("one\r\ntwo\r\n") == 3  # a Windows line end is one line end
 
 
 def test_line_diff_counts_a_replaced_block_as_removed_and_added():

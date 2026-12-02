@@ -96,7 +96,7 @@ class Tool:
     tool: str
     mcp_server: str | None
     detail: str | None  # the skill or subagent type
-    bash_category: str | None
+    bash_category: str | None  # comma-joined categories, e.g. 'test,git_commit': test with ingest.bash.categories()
     is_error: bool | None  # None: no result was seen
     error_kind: str | None
     denial_kind: str | None
