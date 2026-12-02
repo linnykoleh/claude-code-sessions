@@ -12,19 +12,26 @@ One command, on macOS or Linux:
 curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-sessions/main/install.sh | bash
 ```
 
-The script installs what is missing and then the `ccs` command itself:
+The computer needs only `curl` and Claude Code: no Python, git, Homebrew or administrator rights. The script
+installs what is missing and then the `ccs` command itself:
 
 | What | Why | How |
 |---|---|---|
-| [uv](https://docs.astral.sh/uv/) | installs and runs `ccs` in its own environment | `mise use -g uv`, else Homebrew |
-| [fzf](https://github.com/junegunn/fzf) | the interactive list; 0.74.5 or later keeps it [live](#live-list) | `mise use -g fzf`, else Homebrew |
-| `ccs` | this tool (Python 3.9+, no other packages) | `uv tool install` |
+| [uv](https://docs.astral.sh/uv/) | installs and runs `ccs` in its own environment | `mise use -g uv`, else Homebrew, else uv's own installer into `~/.local/bin` |
+| [fzf](https://github.com/junegunn/fzf) | the interactive list; 0.74.5 or later keeps it [live](#live-list), so an older one is replaced | `mise use -g fzf`, else Homebrew, else its GitHub release into `~/.local/bin` |
+| Python | runs `ccs` (3.9 or later) | downloaded by uv for `ccs` alone; a Python already on the computer is not used |
+| `ccs` | this tool, no other packages | `uv tool install` |
+
+When `~/.local/bin` is not on your PATH yet, the script adds it in your shell's profile (`uv tool update-shell`)
+and asks you to open a new terminal.
+
+On Ubuntu and Debian `curl` may be missing: `sudo apt install curl`.
 
 Already have uv and fzf? Install directly:
 
 ```bash
-uv tool install git+https://github.com/linnykoleh/claude-code-sessions
-# or
+uv tool install https://github.com/linnykoleh/claude-code-sessions/archive/refs/heads/main.tar.gz
+# or, with git:
 pipx install git+https://github.com/linnykoleh/claude-code-sessions
 ```
 
@@ -201,7 +208,7 @@ uv and fzf stay installed.
 
 ## Troubleshooting
 
-- **`ccs: command not found` after installing.** uv puts commands in `~/.local/bin`. Run `uv tool update-shell` and open a new terminal.
+- **`ccs: command not found` after installing.** Open a new terminal: the script added `~/.local/bin` to PATH in your shell's profile, and a terminal opened before that does not see it. If it is still not found, run `uv tool update-shell` and open a new terminal.
 - **COST shows `—`.** The price table could not be downloaded (no internet, proxy) and none is cached yet, or the model is too new for the table. It fills in on a later run.
 - **Old sessions are missing.** Claude Code already deleted them; see [Keep more history](#keep-more-history).
 - **"Folder … no longer exists".** The project folder was moved or deleted. The message shows the session ID, so you can still run `claude --resume <id>` from the new location.
