@@ -49,7 +49,7 @@ Run the install command again, the same way you installed:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-sessions/main/install.sh | bash
-# or: uv tool upgrade claude-code-sessions-cli
+# or: uv tool upgrade --reinstall claude-code-sessions-cli
 # or: pipx reinstall claude-code-sessions-cli
 # or, in a clone: git pull && ./install.sh
 ```
