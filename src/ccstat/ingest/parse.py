@@ -1,6 +1,8 @@
 """Turns one transcript into facts (spec §6.4). Every record goes through each function in EXTRACTORS, which add
-facts to the file's ParseState; other parts of the parser append their own extractors to the list. Records are
-attributed by their own sessionId and agentId, never by the folder they sit in.
+facts to the file's ParseState, and after the last record each function in FINISHERS closes what is still open.
+Other parts of the parser (tools.py, events.py) append their own functions to these lists when they are imported,
+which the end of this module does. Records are attributed by their own sessionId and agentId, never by the folder
+they sit in.
 
 Claude Code writes each content block of a response as its own line, and every line repeats the response's usage,
 so responses are deduplicated by message id, keeping the line with the most output tokens."""
@@ -17,7 +19,7 @@ from .discover import TranscriptFile
 from .facts import CostStateFact, EventFact, FileFacts, MessageFact, PromptFact, SessionFacts
 from .reader import iter_records
 
-PARSER_VERSION: int = 1  # bump when the facts change, so every file is read again
+PARSER_VERSION: int = 2  # bump when the facts change, so every file is read again
 
 SYNTHETIC = "<synthetic>"  # Claude Code's own placeholder responses: no tokens, never counted
 UNKNOWN_MODEL = "unknown"  # a response without a model id: its tokens count, its cost is unknown
@@ -46,6 +48,7 @@ class ParseState:
 
 
 Extractor = Callable[[dict, TranscriptFile, ParseState], None]
+Finisher = Callable[[ParseState], None]
 
 
 def parse_file(tf: TranscriptFile) -> FileFacts:
@@ -57,6 +60,8 @@ def parse_file(tf: TranscriptFile) -> FileFacts:
         state.offset = offset
         for extract in extractors:
             extract(record, tf, state)
+    for finish in tuple(FINISHERS):
+        finish(state)
     facts.end_offset = state.offset
     facts.messages = _keep_most_output(facts.messages)
     return facts
@@ -214,6 +219,7 @@ def extract_cost_state(record: dict, tf: TranscriptFile, state: ParseState) -> N
 
 
 EXTRACTORS: list[Extractor] = [extract_session, extract_response, extract_prompt, extract_cost_state]
+FINISHERS: list[Finisher] = []  # run once after a file's last record
 
 
 def parse_ts(value: object) -> float | None:
@@ -331,3 +337,8 @@ def _count(obj: dict, key: str) -> int:
 
 def _dict(value: object) -> dict:
     return value if type(value) is dict else {}
+
+
+# Tool calls, edits and events: these modules use the helpers above and append their functions to EXTRACTORS and
+# FINISHERS when imported, so they are imported last.
+from . import events, tools  # noqa: E402, F401
