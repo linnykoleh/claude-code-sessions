@@ -68,7 +68,7 @@ def render_prices(table: PriceTable, width: int | None = None) -> Table:
     show_window = width is None or width >= _WIDTH_WITH_WINDOW
     out = Table(
         title="API-equivalent at list price, USD per million tokens",
-        caption=f"as of {table.as_of} · US inference geo x{_number(table.geo_us)} on models 4.6 and newer"
+        caption=f"as of {table.as_of} · US inference geo x{_number(table.geo_us)} where flagged"
         f" · web search ${_number(table.web_search_per_request)} per request",
         box=box.SIMPLE_HEAD,
         show_edge=False,

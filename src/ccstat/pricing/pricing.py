@@ -42,7 +42,7 @@ class ModelPrice:
     long_prompt: tuple[int, Rates] | None  # (prompt tokens above which the request pays these rates, rates)
     fast: Rates | None
     fast_until: str | None  # 'YYYY-MM-DD': the day the fast rates ended; older transcripts still carry them
-    geo_multiplier: bool  # US inference geo costs `geo_us` times more (models 4.6 and newer)
+    geo_multiplier: bool  # US inference geo costs `geo_us` times more (flagged per model in the data)
 
 
 def _rates(values: Sequence[float]) -> Rates:
@@ -148,7 +148,11 @@ class PriceTable:
     ) -> float | None:
         """List-price cost in USD of one request (one iteration), or None when the model is not in the table.
 
-        Thinking tokens are inside `output` already. `<synthetic>` costs nothing."""
+        Thinking tokens are inside `output` already. `<synthetic>` costs nothing.
+
+        `web_search` is a per-request charge, not a per-iteration one: pass it on exactly one row of a request.
+        The parser gives the extra iteration rows `web_search=0`, so summing `cost` over a request's rows counts
+        the charge once."""
         normalized, fast_suffix = _parse(model_id)
         if normalized == SYNTHETIC:
             return 0.0

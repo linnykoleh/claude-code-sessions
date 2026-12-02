@@ -8,16 +8,17 @@ import json
 import os
 import subprocess
 import sys
+from importlib.resources import files
 from pathlib import Path
 
 import pytest
-from rich.console import Console
 
 import ccstat
 from ccstat import commands
 from ccstat.commands import prices as prices_command
 from ccstat.context import AppContext
 from ccstat.pricing import PriceTable
+from ccstat.render.console import make_console
 
 MTOK = 1_000_000
 
@@ -182,13 +183,28 @@ def test_table_has_the_date_and_every_model_once(table):
         assert needed in ids
 
 
-def test_every_model_has_five_positive_rates_and_read_below_input(table):
+def test_every_rate_list_in_the_bundled_file_has_five_numbers():
+    raw = json.loads(files("ccstat.pricing").joinpath("prices.json").read_text(encoding="utf-8"))
+    assert raw["models"]
+    for entry in raw["models"]:
+        lists = [entry["rates"], entry.get("fast"), entry["long_prompt"][1] if "long_prompt" in entry else None]
+        for rates in (r for r in lists if r is not None):
+            assert len(rates) == 5, entry["id"]
+
+
+def test_a_rate_list_of_the_wrong_length_is_refused():
+    entry = {"id": "claude-test-1", "display": "Test 1", "family": "opus", "context_window": 200000,
+             "rates": [1, 2, 1.25, 2]}
+    with pytest.raises(ValueError, match="5 numbers"):
+        PriceTable.from_dict({"schema_version": 1, "as_of": "2030-01-01", "models": [entry]})
+
+
+def test_every_model_has_positive_rates_and_read_below_input(table):
     assert table.models()
     for model in table.models():
         tiers = [model.rates, model.fast, model.long_prompt[1] if model.long_prompt else None]
         for rates in (r for r in tiers if r is not None):
             values = [rates.input, rates.output, rates.cache_write_5m, rates.cache_write_1h, rates.cache_read]
-            assert len(values) == 5
             assert all(value > 0 for value in values), model.id
             assert rates.cache_read < rates.input, model.id
         assert model.context_window in (200_000, 1_000_000), model.id
@@ -235,7 +251,7 @@ def test_unsupported_schema_version_is_refused(tmp_path):
 
 
 def test_prices_command_lists_models_and_date(table):
-    console = Console(record=True, width=120, file=io.StringIO())
+    console = make_console(color="never", width=120, file=io.StringIO(), record=True)
     console.print(prices_command.render_prices(table))
     text = console.export_text()
     for display in ("Opus 5.5", "Fable 5.2", "Sonnet 5.5", "Haiku 5.5", "Opus 4.8", "Mythos Preview"):
@@ -249,7 +265,7 @@ def test_prices_command_lists_models_and_date(table):
 
 @pytest.mark.parametrize("width", [60, 68, 69, 84, 85, 110, 111, 120, 200])
 def test_prices_table_never_cuts_a_number_short_on_a_narrow_terminal(table, width):
-    console = Console(record=True, width=width, file=io.StringIO())
+    console = make_console(color="never", width=width, file=io.StringIO(), record=True)
     console.print(prices_command.render_prices(table, width))
     text = console.export_text()
     assert "…" not in text
@@ -260,7 +276,7 @@ def test_prices_table_never_cuts_a_number_short_on_a_narrow_terminal(table, widt
 
 def test_prices_table_shows_fewer_columns_on_a_narrow_terminal(table):
     def columns(width: int) -> str:
-        console = Console(record=True, width=width, file=io.StringIO())
+        console = make_console(color="never", width=width, file=io.StringIO(), record=True)
         console.print(prices_command.render_prices(table, width))
         return next(line for line in console.export_text().splitlines() if "Model" in line)
 
@@ -270,13 +286,29 @@ def test_prices_table_shows_fewer_columns_on_a_narrow_terminal(table):
     assert "Window" not in columns(60) and "Read" in columns(60)
 
 
-def test_prices_command_prints_the_table_on_the_context_console(table):
-    ctx = AppContext.from_args(argparse.Namespace(json=False))
-    out = io.StringIO()
-    ctx._console = Console(file=out, width=120, color_system=None)
-    assert prices_command.run(ctx, argparse.Namespace(json=False)) == 0
-    assert "Opus 5.5" in out.getvalue()
-    assert "as of 2026-12-02" in out.getvalue()
+def test_prices_command_prints_the_table_on_the_context_console(table, capsys):
+    args = argparse.Namespace(json=False, color="never", width=120)
+    ctx = AppContext.from_args(args)
+    assert prices_command.run(ctx, args) == 0
+    out = capsys.readouterr().out
+    assert "Opus 5.5" in out
+    assert "as of 2026-12-02" in out
+    assert "\x1b" not in out
+
+
+def test_prices_caption_does_not_name_the_models_that_have_the_geo_multiplier():
+    custom = PriceTable.from_dict({
+        "schema_version": 1,
+        "as_of": "2030-01-01",
+        "modifiers": {"geo_us": 1.5, "web_search_per_request": 0.02},
+        "models": [{"id": "claude-test-1", "display": "Test 1", "family": "opus", "context_window": 200000,
+                    "rates": [1, 2, 1.25, 2, 0.1], "geo_multiplier": True}],
+    })
+    console = make_console(color="never", width=120, file=io.StringIO(), record=True)
+    console.print(prices_command.render_prices(custom))
+    text = " ".join(console.export_text().split())  # the caption wraps under a narrow table
+    assert "US inference geo x1.5 where flagged" in text
+    assert "4.6" not in text
 
 
 def test_prices_command_json_has_every_model_and_the_modifiers(table, capsys):
