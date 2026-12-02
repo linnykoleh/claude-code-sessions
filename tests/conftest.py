@@ -21,3 +21,31 @@ def fake_claude(tmp_path):
     from builders import FakeClaude
 
     return FakeClaude(tmp_path / "claude")
+
+
+def pytest_addoption(parser):
+    parser.addoption("--update-golden", action="store_true", default=False,
+                     help="write the current output to tests/golden/ instead of comparing with it")
+
+
+@pytest.fixture
+def golden(request):
+    """check(name, text) compares text with tests/golden/<name>.txt, ignoring spaces at the ends of lines (an
+    editor may strip them). With --update-golden it writes the file instead; review the diff before committing."""
+    from pathlib import Path
+
+    folder = Path(__file__).parent / "golden"
+    update = request.config.getoption("--update-golden")
+
+    def normalized(text: str) -> str:
+        return "\n".join(line.rstrip() for line in text.rstrip().splitlines()) + "\n"
+
+    def check(name: str, text: str) -> None:
+        path = folder / f"{name}.txt"
+        if update:
+            path.write_text(normalized(text), encoding="utf-8")
+            return
+        assert path.exists(), f"no golden file {path.name}: run pytest with --update-golden and review it"
+        assert normalized(text) == normalized(path.read_text(encoding="utf-8"))
+
+    return check
