@@ -1,0 +1,272 @@
+"""The archive: one SQLite database per Claude Code folder. It holds the facts read from transcripts (never their
+text), an index of the files that were read, and the rows of ccstat's other sources. The rows of a transcript
+that disappears stay: once Claude Code cleans its transcripts up, the archive is the only copy."""
+
+from __future__ import annotations
+
+import itertools
+import json
+import sqlite3
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, fields
+from operator import attrgetter
+from pathlib import Path
+from typing import Any
+
+from . import parse
+from .discover import TranscriptFile
+from .facts import CostStateFact, EditFact, EventFact, FileFacts, MessageFact, PromptFact, SessionFacts, ToolCallFact
+
+SCHEMA_VERSION: int = 1
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS files (
+    id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, kind TEXT, session_id TEXT, agent_id TEXT, agent_type TEXT,
+    run_id TEXT, inode INTEGER, size INTEGER, mtime_ns INTEGER, head_hash TEXT, parser_version INTEGER,
+    gone INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS sessions (
+    session_id TEXT PRIMARY KEY, project TEXT, cwd TEXT, title TEXT, title_source TEXT, agent_name TEXT,
+    first_ts REAL, last_ts REAL, version TEXT, branches TEXT, entrypoint TEXT);
+CREATE TABLE IF NOT EXISTS messages (
+    id TEXT PRIMARY KEY, request_id TEXT, file_id INTEGER, session_id TEXT, agent_id TEXT, agent_kind TEXT,
+    agent_type TEXT, run_id TEXT, model TEXT, ts REAL, input INTEGER, output INTEGER, cache_write_5m INTEGER,
+    cache_write_1h INTEGER, cache_read INTEGER, thinking INTEGER, web_search INTEGER, web_fetch INTEGER,
+    speed TEXT, geo TEXT, effort TEXT, cache_ttl INTEGER, context INTEGER, is_extra INTEGER, stop_reason TEXT);
+CREATE TABLE IF NOT EXISTS prompts (
+    uuid TEXT PRIMARY KEY, file_id INTEGER, session_id TEXT, ts REAL, source TEXT, permission_mode TEXT,
+    has_image INTEGER);
+CREATE TABLE IF NOT EXISTS tool_calls (
+    id TEXT PRIMARY KEY, file_id INTEGER, session_id TEXT, agent_id TEXT, agent_kind TEXT, ts REAL, tool TEXT,
+    mcp_server TEXT, detail TEXT, bash_category TEXT, is_error INTEGER, error_kind TEXT, denial_kind TEXT,
+    decision TEXT, decision_source TEXT);
+CREATE TABLE IF NOT EXISTS edits (
+    id TEXT PRIMARY KEY, file_id INTEGER, session_id TEXT, agent_kind TEXT, ts REAL, tool TEXT, file_path TEXT,
+    op TEXT, added INTEGER, removed INTEGER, method TEXT);
+CREATE TABLE IF NOT EXISTS events (
+    id TEXT PRIMARY KEY, file_id INTEGER, session_id TEXT, agent_kind TEXT, ts REAL, kind TEXT, name TEXT,
+    value REAL, detail TEXT);
+CREATE TABLE IF NOT EXISTS cost_state (
+    session_id TEXT PRIMARY KEY, file_id INTEGER, start_time REAL, total_cost REAL, lines_added INTEGER,
+    lines_removed INTEGER, duration_ms REAL, api_duration_ms REAL, unknown_model_cost INTEGER, model_usage TEXT);
+CREATE TABLE IF NOT EXISTS limit_snapshots (
+    session_id TEXT, ts REAL, model TEXT, five_hour_pct REAL, five_hour_resets REAL, seven_day_pct REAL,
+    seven_day_resets REAL, cost_usd REAL, context_pct REAL, PRIMARY KEY (session_id, ts));
+CREATE TABLE IF NOT EXISTS history_entries (
+    id TEXT PRIMARY KEY, ts REAL, project TEXT, session_id TEXT, kind TEXT, name TEXT);
+CREATE TABLE IF NOT EXISTS stats_cache_days (
+    day TEXT PRIMARY KEY, messages INTEGER, sessions INTEGER, tool_calls INTEGER, tokens INTEGER,
+    tokens_by_model TEXT, tokens_version INTEGER);
+CREATE TABLE IF NOT EXISTS coverage (source TEXT PRIMARY KEY, first_ts REAL, last_ts REAL);
+CREATE INDEX IF NOT EXISTS messages_ts ON messages (ts);
+CREATE INDEX IF NOT EXISTS messages_session ON messages (session_id);
+CREATE INDEX IF NOT EXISTS prompts_ts ON prompts (ts);
+CREATE INDEX IF NOT EXISTS tool_calls_ts ON tool_calls (ts);
+CREATE INDEX IF NOT EXISTS edits_ts ON edits (ts);
+CREATE INDEX IF NOT EXISTS events_ts ON events (ts);
+CREATE INDEX IF NOT EXISTS events_kind ON events (kind);
+CREATE INDEX IF NOT EXISTS messages_file ON messages (file_id);
+CREATE INDEX IF NOT EXISTS prompts_file ON prompts (file_id);
+CREATE INDEX IF NOT EXISTS tool_calls_file ON tool_calls (file_id);
+CREATE INDEX IF NOT EXISTS edits_file ON edits (file_id);
+CREATE INDEX IF NOT EXISTS events_file ON events (file_id);
+CREATE INDEX IF NOT EXISTS cost_state_file ON cost_state (file_id);
+"""
+_TABLES = frozenset({"meta", "files", "sessions", "messages", "prompts", "tool_calls", "edits", "events",
+                     "cost_state", "limit_snapshots", "history_entries", "stats_cache_days", "coverage"})
+_SESSION_COLUMNS = ("session_id", "project", "cwd", "title", "title_source", "agent_name", "first_ts", "last_ts",
+                    "version", "branches", "entrypoint")
+_TITLE_RANK = {"custom": 2, "ai": 1}
+
+
+@dataclass(frozen=True, slots=True)
+class FileRow:
+    id: int
+    inode: int
+    size: int
+    mtime_ns: int
+    head_hash: str
+    parser_version: int
+    gone: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _FactTable:
+    sql: str
+    values: Callable[[Any], tuple[Any, ...]]
+
+
+def _fact_table(table: str, fact: type, key: str | None = None, keep_if: str | None = None) -> _FactTable:
+    """How one kind of fact is written: INSERT OR REPLACE, or with `key` an upsert that replaces the row only when
+    `keep_if` holds."""
+    names = [f.name for f in fields(fact)]
+    columns = ["file_id", *names]
+    sql = f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})"
+    if key is None:
+        sql = sql.replace("INSERT", "INSERT OR REPLACE", 1)
+    else:
+        updates = ", ".join(f"{c} = excluded.{c}" for c in columns if c != key)
+        sql += f" ON CONFLICT({key}) DO UPDATE SET {updates} WHERE {keep_if}"
+    return _FactTable(sql, attrgetter(*names))
+
+
+_MESSAGES = _fact_table("messages", MessageFact, "id", "excluded.output > messages.output")
+_PROMPTS = _fact_table("prompts", PromptFact)
+_TOOL_CALLS = _fact_table("tool_calls", ToolCallFact)
+_EDITS = _fact_table("edits", EditFact)
+_EVENTS = _fact_table("events", EventFact)
+_COST_STATE = _fact_table("cost_state", CostStateFact, "session_id",
+                          "excluded.total_cost > COALESCE(cost_state.total_cost, -1)")
+_FILE_TABLES = ("messages", "prompts", "tool_calls", "edits", "events", "cost_state")
+
+
+class Store:
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self.conn = conn
+
+    @classmethod
+    def open(cls, path: Path) -> Store:
+        """The archive at `path`, created with its tables when missing."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(path, isolation_level=None)  # autocommit; transaction() groups writes
+        try:
+            conn.execute("PRAGMA busy_timeout = 5000")
+            conn.execute("PRAGMA journal_mode = WAL")
+            conn.execute("PRAGMA synchronous = NORMAL")
+            conn.executescript(f"BEGIN; {_SCHEMA} COMMIT;")
+            store = cls(conn)
+            if store.meta_get("schema_version") is None:
+                store.meta_set("schema_version", str(SCHEMA_VERSION))
+        except BaseException:
+            conn.close()
+            raise
+        return store
+
+    def close(self) -> None:
+        self.conn.close()
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Writes inside land together or not at all. A transaction inside another one joins it."""
+        if self.conn.in_transaction:
+            yield
+            return
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            yield
+        except BaseException:
+            if self.conn.in_transaction:
+                self.conn.execute("ROLLBACK")
+            raise
+        self.conn.execute("COMMIT")
+
+    def file_index(self) -> dict[str, FileRow]:
+        rows = self.conn.execute("SELECT path, id, inode, size, mtime_ns, head_hash, parser_version, gone FROM files")
+        return {path: FileRow(file_id, inode, size, mtime_ns, head_hash, version, bool(gone))
+                for path, file_id, inode, size, mtime_ns, head_hash, version, gone in rows}
+
+    def write_file(self, tf: TranscriptFile, facts: FileFacts, head_hash: str, *, rewrite: bool) -> int:
+        """Stores one parsed file and returns its id. With `rewrite` the facts the file gave before are dropped
+        first: the file was replaced, not appended to."""
+        with self.transaction():
+            file_id = self._file_id(tf, head_hash)
+            if rewrite:
+                for table in _FILE_TABLES:
+                    self.conn.execute(f"DELETE FROM {table} WHERE file_id = ?", (file_id,))
+            for kind, items in ((_MESSAGES, facts.messages), (_PROMPTS, facts.prompts),
+                                (_TOOL_CALLS, facts.tool_calls), (_EDITS, facts.edits), (_EVENTS, facts.events),
+                                (_COST_STATE, facts.cost_states.values())):
+                self.conn.executemany(kind.sql, [(file_id, *kind.values(item)) for item in items])
+            for session in facts.sessions.values():
+                self._merge_session(session, main=tf.kind == "main" and session.session_id == tf.session_id)
+        return file_id
+
+    def mark_gone(self, paths: Iterable[str]) -> None:
+        """Flags files that are no longer on disk. Their rows stay."""
+        with self.transaction():
+            self.conn.executemany("UPDATE files SET gone = 1 WHERE path = ?", [(str(path),) for path in paths])
+
+    def upsert_rows(self, table: str, rows: Iterable[Mapping[str, Any]]) -> int:
+        """INSERT OR REPLACE each row, a mapping of column to value. Returns how many rows were written."""
+        allowed = self._columns(table)
+        written = 0
+        with self.transaction():
+            for columns, group in itertools.groupby(rows, key=tuple):
+                unknown = set(columns) - allowed
+                if unknown:
+                    raise ValueError(f"no column {', '.join(sorted(unknown))} in {table}")
+                batch = [tuple(row[c] for c in columns) for row in group]
+                self.conn.executemany(f"INSERT OR REPLACE INTO {table} ({', '.join(columns)}) "
+                                      f"VALUES ({', '.join('?' * len(columns))})", batch)
+                written += len(batch)
+        return written
+
+    def meta_get(self, key: str) -> str | None:
+        row = self.conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        return None if row is None else row[0]
+
+    def meta_set(self, key: str, value: str) -> None:
+        self.conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, value))
+
+    def set_coverage(self, source: str, first_ts: float | None, last_ts: float | None) -> None:
+        self.conn.execute("INSERT OR REPLACE INTO coverage (source, first_ts, last_ts) VALUES (?, ?, ?)",
+                          (source, first_ts, last_ts))
+
+    def coverage(self) -> dict[str, tuple[float | None, float | None]]:
+        rows = self.conn.execute("SELECT source, first_ts, last_ts FROM coverage")
+        return {source: (first_ts, last_ts) for source, first_ts, last_ts in rows}
+
+    def _file_id(self, tf: TranscriptFile, head_hash: str) -> int:
+        path = str(tf.path)
+        values = (tf.kind, tf.session_id, tf.agent_id, tf.agent_type, tf.run_id, tf.inode, tf.size, tf.mtime_ns,
+                  head_hash, parse.PARSER_VERSION)
+        row = self.conn.execute("SELECT id FROM files WHERE path = ?", (path,)).fetchone()
+        if row is not None:
+            self.conn.execute("UPDATE files SET kind = ?, session_id = ?, agent_id = ?, agent_type = ?, run_id = ?, "
+                              "inode = ?, size = ?, mtime_ns = ?, head_hash = ?, parser_version = ?, gone = 0 "
+                              "WHERE id = ?", (*values, row[0]))
+            return row[0]
+        cursor = self.conn.execute("INSERT INTO files (kind, session_id, agent_id, agent_type, run_id, inode, size, "
+                                   "mtime_ns, head_hash, parser_version, gone, path) "
+                                   "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)", (*values, path))
+        return int(cursor.lastrowid or 0)
+
+    def _merge_session(self, new: SessionFacts, *, main: bool) -> None:
+        columns = ", ".join(_SESSION_COLUMNS)
+        marks = ", ".join("?" * len(_SESSION_COLUMNS))
+        old = self.conn.execute(f"SELECT {columns} FROM sessions WHERE session_id = ?", (new.session_id,)).fetchone()
+        self.conn.execute(f"INSERT OR REPLACE INTO sessions ({columns}) VALUES ({marks})", _merged(old, new, main=main))
+
+    def _columns(self, table: str) -> set[str]:
+        if table not in _TABLES:
+            raise ValueError(f"no table {table!r} in the archive")
+        return {row[1] for row in self.conn.execute(f"PRAGMA table_info({table})")}
+
+
+def _merged(old: Sequence[Any] | None, new: SessionFacts, *, main: bool) -> tuple[Any, ...]:
+    """A session's row after one more file: the cwd of the session's own main file first, the widest bounds, a
+    custom title over an AI one and otherwise the fresher, the version of the newest records, every branch."""
+    if old is None:
+        old = (new.session_id, None, None, None, None, None, None, None, None, "[]", None)
+    _, _, cwd, title, title_source, agent_name, first_ts, last_ts, version, branches, entrypoint = old
+    if new.cwd and (main or not cwd):
+        cwd = new.cwd
+    if new.entrypoint and (main or not entrypoint):
+        entrypoint = new.entrypoint
+    if new.title and _TITLE_RANK.get(new.title_source or "", 0) >= _TITLE_RANK.get(title_source or "", 0):
+        title, title_source = new.title, new.title_source
+    if new.version and (version is None or last_ts is None or (new.version_ts or 0) >= last_ts):
+        version = new.version
+    merged_branches = json.dumps(sorted(set(json.loads(branches or "[]")) | new.branches))
+    return (new.session_id, cwd, cwd, title, title_source, new.agent_name or agent_name,
+            _either(min, first_ts, new.first_ts), _either(max, last_ts, new.last_ts), version, merged_branches,
+            entrypoint)
+
+
+def _either(pick: Callable[[float, float], float], a: float | None, b: float | None) -> float | None:
+    if a is None:
+        return b
+    if b is None:
+        return a
+    return pick(a, b)

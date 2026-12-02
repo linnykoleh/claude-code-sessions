@@ -1,0 +1,194 @@
+"""Bringing the archive up to date: only changed files are read again, the unfinished last line of a live file is
+read once it is complete, vanished files keep their rows, and rewritten files replace theirs."""
+
+from __future__ import annotations
+
+import argparse
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from ccstat.context import AppContext
+from ccstat.ingest import parse
+from ccstat.ingest.store import Store
+from ccstat.ingest.sync import open_synced_store, sync
+from ccstat.paths import archive_path
+
+T = datetime(2026, 11, 20, 10, 0, tzinfo=UTC)
+MIN = timedelta(minutes=1)
+
+
+@pytest.fixture
+def store(tmp_path):
+    archive = Store.open(tmp_path / "archive.db")
+    yield archive
+    archive.close()
+
+
+def count(store, table):
+    return store.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+
+
+def test_sync_reparses_only_changed_files(fake_claude, store):
+    alpha = fake_claude.session("/work/alpha")
+    alpha.prompt(T)
+    alpha.assistant(T, output=5)
+    beta = fake_claude.session("/work/beta")
+    beta.prompt(T)
+    beta.assistant(T, output=7)
+
+    first = sync(store, fake_claude.root)
+    assert (first.files_total, first.files_parsed, first.files_gone) == (2, 2, 0)
+    assert (count(store, "messages"), count(store, "prompts"), count(store, "sessions")) == (2, 2, 2)
+
+    beta.assistant(T + MIN, output=9)
+    calls = []
+    second = sync(store, fake_claude.root, progress=lambda done, total: calls.append((done, total)))
+    assert (second.files_total, second.files_parsed, second.files_gone) == (2, 1, 0)
+    assert calls == [(1, 1)]
+    assert count(store, "messages") == 3
+    assert second.seconds >= 0
+
+    assert sync(store, fake_claude.root).files_parsed == 0
+
+
+def test_partial_last_line_is_read_on_the_next_sync_once(fake_claude, store):
+    s = fake_claude.session()
+    s.assistant(T, output=5, message_id="msg_done")
+    s.assistant(T + MIN, output=7, message_id="msg_live")
+    done, live = s.path.read_bytes().splitlines(keepends=True)
+    half = len(live) // 2
+    s.path.write_bytes(done + live[:half])  # Claude Code is still writing the second response
+
+    sync(store, fake_claude.root)
+    assert store.conn.execute("SELECT id, output FROM messages").fetchall() == [("msg_done", 5)]
+
+    s.raw_text(live[half:].decode())
+    assert sync(store, fake_claude.root).files_parsed == 1
+    assert sync(store, fake_claude.root).files_parsed == 0
+    assert store.conn.execute("SELECT id, output FROM messages ORDER BY ts").fetchall() == [("msg_done", 5),
+                                                                                             ("msg_live", 7)]
+
+
+def test_deleted_transcript_keeps_its_rows_and_is_marked_gone(fake_claude, store):
+    kept = fake_claude.session("/work/alpha")
+    kept.prompt(T)
+    kept.assistant(T, output=5)
+    deleted = fake_claude.session("/work/beta")
+    deleted.prompt(T)
+    deleted.assistant(T, output=7)
+    sync(store, fake_claude.root)
+
+    deleted.path.unlink()
+    report = sync(store, fake_claude.root)
+
+    assert (report.files_total, report.files_parsed, report.files_gone) == (1, 0, 1)
+    index = store.file_index()
+    assert (index[str(deleted.path)].gone, index[str(kept.path)].gone) == (True, False)
+    assert (count(store, "messages"), count(store, "prompts"), count(store, "sessions")) == (2, 2, 2)
+    assert sync(store, fake_claude.root).files_gone == 0
+    sync(store, fake_claude.root, full=True)
+    assert (count(store, "messages"), count(store, "prompts"), count(store, "sessions")) == (2, 2, 2)
+
+
+def test_rewritten_file_replaces_its_rows(fake_claude, store):
+    s = fake_claude.session()
+    s.prompt(T, "first")
+    s.assistant(T, output=5, message_id="msg_old")
+    s.api_error(T)
+    sync(store, fake_claude.root)
+
+    s.path.write_text("")
+    second = s.prompt(T + MIN, "second")
+    s.assistant(T + MIN, output=8, message_id="msg_new")
+    report = sync(store, fake_claude.root)
+
+    assert report.files_parsed == 1
+    assert store.conn.execute("SELECT id FROM messages").fetchall() == [("msg_new",)]
+    assert store.conn.execute("SELECT uuid FROM prompts").fetchall() == [(second["uuid"],)]
+    assert count(store, "events") == 0
+
+
+def test_parser_version_bump_reparses_everything(fake_claude, store, monkeypatch):
+    s = fake_claude.session()
+    s.prompt(T)
+    s.assistant(T, output=5)
+    agent = s.subagent()
+    agent.assistant(T, output=3)
+    assert sync(store, fake_claude.root).files_parsed == 2
+    assert sync(store, fake_claude.root).files_parsed == 0
+
+    monkeypatch.setattr(parse, "PARSER_VERSION", parse.PARSER_VERSION + 1)
+
+    assert sync(store, fake_claude.root).files_parsed == 2
+    assert {row.parser_version for row in store.file_index().values()} == {parse.PARSER_VERSION}
+    assert count(store, "messages") == 2
+    assert sync(store, fake_claude.root).files_parsed == 0
+
+
+def test_symlinked_agent_files_are_not_double_counted(fake_claude, store):
+    first = fake_claude.session()
+    first.prompt(T)
+    agent = first.subagent()
+    agent.assistant(T, output=11, read=500)
+    resumed = fake_claude.session()
+    resumed.prompt(T + MIN)
+    fake_claude.symlink_agent(agent, resumed)
+
+    report = sync(store, fake_claude.root)
+
+    assert report.files_total == 3
+    assert store.conn.execute("SELECT COUNT(*), SUM(output), SUM(cache_read) FROM messages").fetchone() == (1, 11,
+                                                                                                           500)
+    assert store.conn.execute("SELECT session_id FROM messages").fetchall() == [(first.session_id,)]
+
+
+def test_transcript_coverage_spans_messages_and_prompts(fake_claude, store):
+    sync(store, fake_claude.root)
+    assert store.coverage() == {"transcripts": (None, None)}
+
+    s = fake_claude.session()
+    s.prompt(T)
+    s.assistant(T + 5 * MIN, output=1)
+    other = fake_claude.session()
+    other.assistant(T + MIN, output=1)
+    other.prompt(T + 9 * MIN)
+    sync(store, fake_claude.root)
+
+    assert store.coverage() == {"transcripts": (T.timestamp(), (T + 9 * MIN).timestamp())}
+
+
+def context(**flags):
+    return AppContext.from_args(argparse.Namespace(**{"no_sync": False, "refresh": False, **flags}))
+
+
+def test_open_synced_store_honours_no_sync_and_refresh(fake_claude):
+    s = fake_claude.session()
+    s.assistant(T, output=5)
+
+    store = open_synced_store(context(no_sync=True))
+    try:
+        assert count(store, "messages") == 0
+    finally:
+        store.close()
+    ctx = context()
+    assert archive_path(ctx.config_dir, ctx.data_dir).exists()
+
+    store = open_synced_store(ctx)
+    try:
+        assert count(store, "messages") == 1
+        store.conn.execute("DELETE FROM messages")
+    finally:
+        store.close()
+
+    store = open_synced_store(context())  # the file has not changed, so it is not read again
+    try:
+        assert count(store, "messages") == 0
+    finally:
+        store.close()
+
+    store = open_synced_store(context(refresh=True))
+    try:
+        assert count(store, "messages") == 1
+    finally:
+        store.close()
