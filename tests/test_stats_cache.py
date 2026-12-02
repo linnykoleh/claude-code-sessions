@@ -128,6 +128,9 @@ def test_stats_cache_ignores_malformed_days_and_values(fake_claude, store, impor
     obj["dailyModelTokens"] += [
         {"date": "2026-03-09", "tokensByModel": [1]},
         {"date": "2026-03-10", "tokensByModel": {SONNET: "5", OPUS: -3, "": 4, "claude-x": 6}},
+        # No valid count at all: no number is known for these days, so they are not stored (not even as zero).
+        {"date": "2026-03-11", "tokensByModel": {}},
+        {"date": "2026-03-12", "tokensByModel": {SONNET: "5", OPUS: True, "": 4}},
     ]
     fake_claude.stats_cache(obj)
 
@@ -136,6 +139,8 @@ def test_stats_cache_ignores_malformed_days_and_values(fake_claude, store, impor
         "2026-03-06": (28, 1, 9, 3156, {SONNET: 3156}, 4),
         "2026-03-10": (None, None, None, 6, {"claude-x": 6}, 4),
     }
+    assert store.coverage() == {"stats_cache": (datetime(2026, 3, 6, 12, tzinfo=UTC).timestamp(),
+                                                datetime(2026, 3, 10, 12, tzinfo=UTC).timestamp())}
 
 
 def test_stats_cache_without_files_imports_nothing(tmp_path, store):

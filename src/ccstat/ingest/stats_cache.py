@@ -72,7 +72,7 @@ def _days(path: Path) -> Iterator[tuple[str, Day]]:
             yield entry["date"], {**_empty(), **counts}
     for entry in _entries(data, "dailyModelTokens"):
         by_model = _by_model(entry.get("tokensByModel"))
-        if by_model is not None:
+        if by_model:  # no valid model count means no number, and no number must not be stored as zero
             yield entry["date"], {**_empty(), "tokens_by_model": by_model, "tokens_version": token_version}
 
 
@@ -101,7 +101,8 @@ def _count(value: object) -> int | None:
 
 
 def _by_model(value: object) -> dict[str, int] | None:
-    """{model: tokens} without the entries that are not a model with a count; None when it is not a mapping."""
+    """{model: tokens} without the entries that are not a model with a count; None when it is not a mapping (it can
+    be empty when no entry is valid)."""
     if not isinstance(value, dict):
         return None
     return {model: tokens for model, tokens in value.items() if model and _is_count(tokens)}
