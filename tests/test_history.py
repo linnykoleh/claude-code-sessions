@@ -1,31 +1,17 @@
 """The prompt history of Claude Code (history.jsonl) in the archive: what each line becomes, that no text is ever
-kept, that only new lines are read, and that the three importers run when the archive is opened."""
+kept, and that only new lines are read."""
 
 from __future__ import annotations
 
-import argparse
 import json
 import os
 from datetime import UTC, datetime, timedelta
 
-import pytest
-
-from ccstat import paths
-from ccstat.context import AppContext
+from ccstat.ingest.appended import HEAD_BYTES
 from ccstat.ingest.history import import_history
-from ccstat.ingest.store import Store
-from ccstat.ingest.sync import open_synced_store
-from ccstat.record import snapshot_from_statusline, write_snapshot
 
 T = datetime(2026, 11, 20, 10, 0, tzinfo=UTC)
 MIN = timedelta(minutes=1)
-
-
-@pytest.fixture
-def store(tmp_path):
-    archive = Store.open(tmp_path / "archive.db")
-    yield archive
-    archive.close()
 
 
 def count(store, table):
@@ -43,6 +29,10 @@ def stamp(at):
 
 def history_path(fake_claude):
     return fake_claude.root / "history.jsonl"
+
+
+def history_line(at, display, session_id="s1", project="/work/alpha"):
+    return json.dumps({"display": display, "timestamp": stamp(at), "project": project, "sessionId": session_id}) + "\n"
 
 
 def test_history_counts_prompts_and_slash_commands_without_text(fake_claude, store):
@@ -121,6 +111,64 @@ def test_history_file_replaced_or_truncated_is_read_from_the_start_without_dupli
     assert store.meta_get("history_offset") == str(path.stat().st_size)
 
 
+def test_history_slash_command_names_are_lower_case_and_command_shaped(fake_claude, store):
+    displays = ["/clear", "/superpowers:brainstorming an idea", "/my_cmd.v2-x", "/a" + "b" * 63, "/a" + "b" * 64,
+                "/Users/me/notes.md read this", "/Users", "/tmp/build.log", "/.hidden", "/-x", "/9lives", "/"]
+    for number, display in enumerate(displays):
+        fake_claude.history(T + number * MIN, display, "/work/alpha", "s1")
+
+    assert import_history(store, fake_claude.root) == len(displays)
+    assert [row[3:] for row in entries(store)] == [
+        ("slash", "/clear"),
+        ("slash", "/superpowers:brainstorming"),
+        ("slash", "/my_cmd.v2-x"),
+        ("slash", "/a" + "b" * 63),  # 64 characters after the slash: the longest name
+        ("prompt", None),  # 65
+        ("prompt", None),  # a path
+        ("prompt", None),  # an upper-case start
+        ("prompt", None),
+        ("prompt", None),
+        ("prompt", None),
+        ("prompt", None),
+        ("prompt", None),
+    ]
+
+
+def test_history_stays_incremental_when_the_file_grows_past_the_head_window(fake_claude, store):
+    fake_claude.history(T, "one", "/work/alpha", "s1")
+    assert import_history(store, fake_claude.root) == 1
+    store.conn.execute("DELETE FROM history_entries")  # the old lines must not be read again
+
+    for number in range(1, 101):
+        fake_claude.history(T + number * MIN, f"line {number} " + "x" * 80, "/work/alpha", "s1")
+    path = history_path(fake_claude)
+    assert path.stat().st_size > HEAD_BYTES
+
+    assert import_history(store, fake_claude.root) == 100
+    assert count(store, "history_entries") == 100
+    store.conn.execute("DELETE FROM history_entries")
+    fake_claude.history(T + 101 * MIN, "last", "/work/alpha", "s1")
+    assert import_history(store, fake_claude.root) == 1
+    assert count(store, "history_entries") == 1
+
+
+def test_history_file_rewritten_in_place_and_grown_past_the_saved_offset_is_read_from_the_start(fake_claude, store):
+    path = history_path(fake_claude)
+    path.write_text(history_line(T, "one") + history_line(T + MIN, "two"))
+    inode = path.stat().st_ino
+    assert import_history(store, fake_claude.root) == 2
+
+    # The oldest line is pruned and many are added, in the same file: the saved offset now lies inside a line.
+    path.write_text(history_line(T + MIN, "two") + "".join(history_line(T + (n + 2) * MIN, f"new {n}")
+                                                          for n in range(5)))
+    assert path.stat().st_ino == inode
+    assert path.stat().st_size > int(store.meta_get("history_offset"))
+
+    assert import_history(store, fake_claude.root) == 6
+    assert count(store, "history_entries") == 7  # one, two and the five new ones
+    assert store.meta_get("history_offset") == str(path.stat().st_size)
+
+
 def test_history_unfinished_last_line_is_read_once_it_is_complete(fake_claude, store):
     fake_claude.history(T, "one", "/work/alpha", "s1")
     path = history_path(fake_claude)
@@ -171,57 +219,3 @@ def test_history_without_a_file_imports_nothing_and_records_empty_coverage(tmp_p
     assert import_history(store, tmp_path / "no-such-claude") == 0
     assert store.coverage() == {"history": (None, None)}
     assert store.meta_get("history_offset") is None
-
-
-def context(**flags):
-    return AppContext.from_args(argparse.Namespace(**{"no_sync": False, "refresh": False, **flags}))
-
-
-def noon(year, month, day):
-    return datetime(year, month, day, 12, tzinfo=UTC).timestamp()
-
-
-def test_coverage_is_recorded_per_source(fake_claude):
-    fake_claude.history(T, "a", "/work/alpha", "s1")
-    fake_claude.history(T + 2 * MIN, "/clear", "/work/alpha", "s1")
-    fake_claude.stats_cache({
-        "version": 4,
-        "dailyActivity": [{"date": "2026-03-12", "messageCount": 4, "sessionCount": 1, "toolCallCount": 2},
-                          {"date": "2026-03-06", "messageCount": 5, "sessionCount": 1, "toolCallCount": 3}],
-        "dailyModelTokens": [{"date": "2026-03-06", "tokensByModel": {"claude-sonnet-4-5": 10}}],
-    })
-    first, last = T - 3 * MIN, T + 5 * MIN
-    for at in (last, first):
-        snapshot = snapshot_from_statusline({"session_id": "s1", "rate_limits": {"five_hour": {"used_percentage": 1}}},
-                                            at.timestamp())
-        write_snapshot(snapshot, paths.data_dir(), min_interval=0)
-
-    store = open_synced_store(context())
-    try:
-        assert store.coverage() == {
-            "transcripts": (None, None),
-            "history": (T.timestamp(), (T + 2 * MIN).timestamp()),
-            "stats_cache": (noon(2026, 3, 6), noon(2026, 3, 12)),
-            "snapshots": (first.timestamp(), last.timestamp()),
-        }
-        assert (count(store, "history_entries"), count(store, "stats_cache_days"),
-                count(store, "limit_snapshots")) == (2, 2, 2)
-    finally:
-        store.close()
-
-
-def test_open_synced_store_imports_each_source_once_and_not_with_no_sync(fake_claude):
-    fake_claude.history(T, "a", "/work/alpha", "s1")
-
-    store = open_synced_store(context(no_sync=True))
-    try:
-        assert (count(store, "history_entries"), store.coverage()) == (0, {})
-    finally:
-        store.close()
-
-    for _ in range(2):
-        store = open_synced_store(context())
-        try:
-            assert count(store, "history_entries") == 1
-        finally:
-            store.close()

@@ -64,6 +64,22 @@ def usage(*, input: int = 0, output: int = 0, cw5: int = 0, cw1h: int = 0, read:
     }
 
 
+def stats_cache_object(days: dict[str, tuple], *, version: int = 4, tokens_version: int | None = None) -> dict:
+    """A stats-cache.json object. `days` maps a date to (messages, sessions, tool calls, {model: tokens}); None
+    leaves that part out of the file."""
+    obj: dict[str, Any] = {
+        "version": version,
+        "lastComputedDate": "2026-07-12",
+        "dailyActivity": [{"date": day, "messageCount": m, "sessionCount": s, "toolCallCount": t}
+                          for day, (m, s, t, _) in days.items() if m is not None],
+        "dailyModelTokens": [{"date": day, "tokensByModel": by} for day, (*_, by) in days.items() if by is not None],
+        "modelUsage": {}, "totalSessions": 3, "totalMessages": 99, "hourCounts": {"9": 2},
+    }
+    if tokens_version is not None:
+        obj["dailyModelTokensVersion"] = tokens_version
+    return obj
+
+
 class FakeClaude:
     """A fake ~/.claude. `root` is what CLAUDE_CONFIG_DIR points at."""
 

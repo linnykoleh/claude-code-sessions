@@ -10,21 +10,14 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from ccstat import paths
+from ccstat.ingest.appended import HEAD_BYTES
 from ccstat.ingest.snapshots import import_snapshots
-from ccstat.ingest.store import Store
 from ccstat.record import snapshot_from_statusline, write_snapshot
 
 NOV = datetime(2026, 11, 30, 23, 0, tzinfo=UTC)
 MIN = timedelta(minutes=1)
 COLUMNS = ("session_id, ts, model, five_hour_pct, five_hour_resets, seven_day_pct, seven_day_resets, cost_usd, "
            "context_pct")
-
-
-@pytest.fixture
-def store(tmp_path):
-    archive = Store.open(tmp_path / "archive.db")
-    yield archive
-    archive.close()
 
 
 @pytest.fixture
@@ -97,6 +90,42 @@ def test_snapshot_file_that_was_replaced_or_shortened_is_read_from_the_start(sto
     path.write_bytes(old.splitlines(keepends=True)[0])  # shorter than the saved offset
     assert import_snapshots(store, folder) == 1
     assert count(store) == 3
+
+
+def test_snapshot_file_rewritten_in_place_and_grown_past_the_saved_offset_is_read_from_the_start(store, folder):
+    def line(at, session="s1"):
+        return json.dumps({"ts": at.timestamp(), "session_id": session, "five_hour_pct": 10}) + "\n"
+
+    folder.mkdir(parents=True)
+    path = folder / "2026-11.jsonl"
+    path.write_text(line(NOV) + line(NOV + MIN))
+    inode = path.stat().st_ino
+    assert import_snapshots(store, folder) == 2
+
+    # The file is rewritten in place, with another head and more lines than before.
+    path.write_text(line(NOV + MIN) + "".join(line(NOV + (n + 2) * MIN) for n in range(5)))
+    assert path.stat().st_ino == inode
+
+    assert import_snapshots(store, folder) == 6
+    assert count(store) == 7
+    assert import_snapshots(store, folder) == 0
+
+
+def test_snapshots_stay_incremental_when_a_file_grows_past_the_head_window(store, folder):
+    record("s1", NOV, five=1)
+    assert import_snapshots(store, folder) == 1
+    store.conn.execute("DELETE FROM limit_snapshots")  # the old lines must not be read again
+
+    for number in range(1, 41):
+        record("s1", NOV + number * MIN, five=number)
+    assert (folder / "2026-11.jsonl").stat().st_size > HEAD_BYTES
+
+    assert import_snapshots(store, folder) == 40
+    assert count(store) == 40
+    store.conn.execute("DELETE FROM limit_snapshots")
+    record("s1", NOV + 41 * MIN, five=41)
+    assert import_snapshots(store, folder) == 1
+    assert count(store) == 1
 
 
 def test_snapshot_lines_without_a_session_keep_an_empty_id_and_broken_lines_are_skipped(store, folder):

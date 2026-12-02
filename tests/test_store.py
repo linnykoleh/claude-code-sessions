@@ -27,13 +27,6 @@ T = datetime(2026, 11, 20, 10, 0, tzinfo=UTC)
 MIN = timedelta(minutes=1)
 
 
-@pytest.fixture
-def store(tmp_path):
-    archive = Store.open(tmp_path / "data" / "archive.db")
-    yield archive
-    archive.close()
-
-
 def write_all(store, files):
     for tf in files:
         store.write_file(tf, parse_file(tf), "head", rewrite=False)

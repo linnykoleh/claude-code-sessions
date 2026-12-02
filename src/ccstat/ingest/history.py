@@ -3,11 +3,12 @@ activity between the older transcripts that Claude Code cleans up and the ones t
 
 An entry keeps its time, project and session, and its kind: a prompt, a slash command (with the command's name) or
 a `!` shell command. The text of an entry is never stored, not even the arguments of a command: its id is only a
-hash of it. A first word that is not shaped like a command name, such as a pasted path, makes the entry a prompt.
+hash of it. A first word that is not shaped like a command name (a lower-case letter, then letters, digits and
+`_ . : -`, up to 64 characters), such as a pasted path, makes the entry a prompt.
 
-The file is only appended to, so the import resumes at the byte where the last one stopped
-(`meta['history_offset']`, valid for the file `meta['history_inode']`). A file that was replaced or became shorter
-is read from the start again; the ids make that harmless."""
+The file is only appended to, so the import resumes at the byte where the last one stopped (`meta['history_offset']`,
+valid for the file `meta['history_inode']` with the first bytes `meta['history_head']`, see appended.py). A file that
+was replaced, shortened or rewritten is read from the start again; the ids make that harmless."""
 
 from __future__ import annotations
 
@@ -16,45 +17,25 @@ import math
 import re
 from pathlib import Path
 
-from .reader import iter_records
+from .appended import read_appended
 from .store import Store
 
 HISTORY_FILE = "history.jsonl"
-_COMMAND_NAME = re.compile(r"/[\w.:-]{1,64}")
+_COMMAND_NAME = re.compile(r"/[a-z][\w.:-]{0,63}")
 _MAX_EPOCH = 1e11  # seconds; a larger time is in the wrong unit or garbage, and no date can be made of it
 
 
 def import_history(store: Store, config_dir: Path) -> int:
     """Stores the entries written to history.jsonl since the last import and returns how many there were. Updates
     the coverage of `history`: the first and last entry in the archive."""
-    rows, position = _read_new_entries(store, config_dir / HISTORY_FILE)
+    appended = read_appended(store, config_dir / HISTORY_FILE, "history")
+    rows = [] if appended is None else [row for record in appended.records if (row := _entry(record)) is not None]
     with store.transaction():
         written = store.upsert_rows("history_entries", rows)
-        if position is not None:
-            store.meta_set("history_inode", str(position[0]))
-            store.meta_set("history_offset", str(position[1]))
+        if appended is not None:
+            appended.remember(store)
         store.set_coverage("history", *store.conn.execute("SELECT MIN(ts), MAX(ts) FROM history_entries").fetchone())
     return written
-
-
-def _read_new_entries(store: Store, path: Path) -> tuple[list[dict], tuple[int, int] | None]:
-    """The new entries of the file and the (inode, offset) to resume from, or no position when it cannot be read."""
-    try:
-        stat = path.stat()
-        start = _resume_offset(store, stat.st_ino, stat.st_size)
-        records = list(iter_records(path, start))  # (the offset after the line, the record)
-    except OSError:  # no history yet, or one that cannot be read
-        return [], None
-    rows = [row for _, record in records if (row := _entry(record)) is not None]
-    return rows, (stat.st_ino, records[-1][0] if records else start)
-
-
-def _resume_offset(store: Store, inode: int, size: int) -> int:
-    try:
-        offset = int(store.meta_get("history_offset") or "")
-    except ValueError:
-        return 0
-    return offset if store.meta_get("history_inode") == str(inode) and 0 <= offset <= size else 0
 
 
 def _entry(record: dict) -> dict | None:

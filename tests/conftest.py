@@ -23,6 +23,16 @@ def fake_claude(tmp_path):
     return FakeClaude(tmp_path / "claude")
 
 
+@pytest.fixture
+def store(tmp_path):
+    """An empty archive at tmp_path/archive.db, closed after the test."""
+    from ccstat.ingest.store import Store
+
+    archive = Store.open(tmp_path / "archive.db")
+    yield archive
+    archive.close()
+
+
 def pytest_addoption(parser):
     parser.addoption("--update-golden", action="store_true", default=False,
                      help="write the current output to tests/golden/ instead of comparing with it")

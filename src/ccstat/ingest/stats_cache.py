@@ -5,11 +5,12 @@ file, which brings back days that a rewrite has already dropped.
 
 Only versions 4 and 5 are understood; any other file is skipped. A day's numbers are merged from every source and
 from what the archive already holds, taking the larger value of each (per model for the tokens), so a day is never
-lost or lowered. A day or a value that no source gives stays empty (NULL), which is not zero.
+lost and a count never lowered. A day or a value that no source gives stays empty (NULL), which is not zero.
 
 What `tokens` counts depends on `tokens_version` (`dailyModelTokensVersion` of the file, 4 when it has none): in 4
-it is input plus output, from 5 on cache tokens too. Days kept only in the larger of two versions carry that
-version."""
+it is input plus output, from 5 on cache tokens too. When two sources give a day's tokens in different versions,
+the higher version's `tokens_by_model` is kept whole (the numbers are not comparable per model); within one version
+the larger value per model is taken."""
 
 from __future__ import annotations
 
@@ -113,10 +114,18 @@ def _empty() -> Day:
 
 
 def _merge(into: Day, new: Day) -> None:
-    for key in ("messages", "sessions", "tool_calls", "tokens_version"):
+    """Merges the numbers of one source into a day. Counts take the larger value. Tokens of one version take the
+    larger value per model; tokens of two versions count different things, so the higher version's are kept whole
+    and the lower version's are dropped, never mixed per model."""
+    for key in ("messages", "sessions", "tool_calls"):
         into[key] = _larger(into[key], new[key])
-    if new["tokens_by_model"] is not None:
-        models = into["tokens_by_model"] or {}
+    if new["tokens_by_model"] is None:
+        return
+    have, got = into["tokens_version"] or 0, new["tokens_version"] or 0
+    if into["tokens_by_model"] is None or got > have:
+        into["tokens_by_model"], into["tokens_version"] = dict(new["tokens_by_model"]), new["tokens_version"]
+    elif got == have:
+        models = into["tokens_by_model"]
         into["tokens_by_model"] = {model: _larger(models.get(model), new["tokens_by_model"].get(model))
                                    for model in models.keys() | new["tokens_by_model"].keys()}
 

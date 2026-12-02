@@ -1,29 +1,24 @@
 """Bringing the archive up to date: only changed files are read again, the unfinished last line of a live file is
-read once it is complete, vanished files keep their rows, rewritten or replaced files replace theirs, and a
-symlinked spelling of the Claude Code folder is the same folder."""
+read once it is complete, vanished files keep their rows, rewritten or replaced files replace theirs, a
+symlinked spelling of the Claude Code folder is the same folder, and opening the archive also imports the prompt
+history, the stats cache and the status-line snapshots."""
 
 from __future__ import annotations
 
 import argparse
 from datetime import UTC, datetime, timedelta
 
-import pytest
-
+from builders import stats_cache_object
+from ccstat import paths
 from ccstat.context import AppContext
 from ccstat.ingest import parse
 from ccstat.ingest.store import Store
 from ccstat.ingest.sync import HEAD_BYTES, open_synced_store, sync
 from ccstat.paths import archive_path
+from ccstat.record import snapshot_from_statusline, write_snapshot
 
 T = datetime(2026, 11, 20, 10, 0, tzinfo=UTC)
 MIN = timedelta(minutes=1)
-
-
-@pytest.fixture
-def store(tmp_path):
-    archive = Store.open(tmp_path / "archive.db")
-    yield archive
-    archive.close()
 
 
 def count(store, table):
@@ -262,3 +257,51 @@ def test_open_synced_store_honours_no_sync_and_refresh(fake_claude):
         assert count(store, "messages") == 1
     finally:
         store.close()
+
+
+def noon(year, month, day):
+    return datetime(year, month, day, 12, tzinfo=UTC).timestamp()
+
+
+def test_coverage_is_recorded_per_source(fake_claude):
+    fake_claude.history(T, "a", "/work/alpha", "s1")
+    fake_claude.history(T + 2 * MIN, "/clear", "/work/alpha", "s1")
+    fake_claude.stats_cache(stats_cache_object({
+        "2026-03-12": (4, 1, 2, None),
+        "2026-03-06": (5, 1, 3, {"claude-sonnet-4-5": 10}),
+    }))
+    first, last = T - 3 * MIN, T + 5 * MIN
+    for at in (last, first):
+        snapshot = snapshot_from_statusline({"session_id": "s1", "rate_limits": {"five_hour": {"used_percentage": 1}}},
+                                            at.timestamp())
+        write_snapshot(snapshot, paths.data_dir(), min_interval=0)
+
+    store = open_synced_store(context())
+    try:
+        assert store.coverage() == {
+            "transcripts": (None, None),
+            "history": (T.timestamp(), (T + 2 * MIN).timestamp()),
+            "stats_cache": (noon(2026, 3, 6), noon(2026, 3, 12)),
+            "snapshots": (first.timestamp(), last.timestamp()),
+        }
+        assert (count(store, "history_entries"), count(store, "stats_cache_days"),
+                count(store, "limit_snapshots")) == (2, 2, 2)
+    finally:
+        store.close()
+
+
+def test_open_synced_store_imports_each_source_once_and_not_with_no_sync(fake_claude):
+    fake_claude.history(T, "a", "/work/alpha", "s1")
+
+    store = open_synced_store(context(no_sync=True))
+    try:
+        assert (count(store, "history_entries"), store.coverage()) == (0, {})
+    finally:
+        store.close()
+
+    for _ in range(2):
+        store = open_synced_store(context())
+        try:
+            assert count(store, "history_entries") == 1
+        finally:
+            store.close()
