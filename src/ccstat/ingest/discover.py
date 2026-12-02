@@ -30,9 +30,10 @@ class TranscriptFile:
 
 def discover(config_dir: Path) -> list[TranscriptFile]:
     """Every transcript, sorted by path: projects/*/*.jsonl, projects/*/*/subagents/agent-*.jsonl and
-    projects/*/*/subagents/workflows/wf_*/agent-*.jsonl. A missing folder means no transcripts."""
+    projects/*/*/subagents/workflows/wf_*/agent-*.jsonl. A missing folder means no transcripts. Paths start at the
+    folder's real path, so a symlinked spelling of it names every file the same way."""
     found: list[TranscriptFile] = []
-    for project in _entries(config_dir / "projects"):
+    for project in _entries(config_dir.resolve() / "projects"):
         if not project.is_dir(follow_symlinks=False):
             continue
         for entry in _entries(project.path):

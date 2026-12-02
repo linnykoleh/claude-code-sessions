@@ -1,11 +1,15 @@
-"""Reading JSONL transcripts: kinds skipped by their first bytes, broken lines, and a last line Claude Code is
-still writing. Lines are written the way Claude Code writes them: compact JSON."""
+"""Reading JSONL transcripts: kinds skipped by their first bytes, attachments other than hook errors, broken lines,
+and a last line Claude Code is still writing. Lines are written the way Claude Code and the builders write them:
+compact JSON."""
 
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 
 from ccstat.ingest.reader import iter_records
+
+T = datetime(2026, 11, 20, 10, 0, tzinfo=UTC)
 
 
 def compact(obj: object) -> bytes:
@@ -63,3 +67,26 @@ def test_reader_stops_before_an_unterminated_last_line(tmp_path):
     with path.open("ab") as f:
         f.write(b"\n")
     assert list(iter_records(path, start=len(first) + len(second))) == [(len(first + second + third), {"n": 3})]
+
+
+def test_reader_drops_an_attachment_whose_type_sits_in_the_middle_of_a_long_line(tmp_path):
+    pad = "z" * 3000  # puts the top-level type far from both ends of the line
+    hidden = compact({"parentUuid": "p1", "pad": pad, "type": "attachment",
+                      "attachment": {"type": "edited_text_file", "pad": pad}, "uuid": "x1"})
+    hook_error = compact({"parentUuid": "p2", "pad": pad, "type": "attachment",
+                          "attachment": {"type": "hook_non_blocking_error", "pad": pad}, "uuid": "h1"})
+    user = compact({"type": "user", "uuid": "u1"})
+    path = tmp_path / "t.jsonl"
+    path.write_bytes(hidden + hook_error + user)
+
+    assert list(iter_records(path)) == [(len(hidden + hook_error), json.loads(hook_error)),
+                                        (len(hidden + hook_error + user), json.loads(user))]
+
+
+def test_lines_the_builders_write_are_skipped_by_their_first_bytes(fake_claude):
+    s = fake_claude.session()
+    s.raw({"type": "last-prompt", "lastPrompt": "never read", "sessionId": s.session_id})
+    s.raw({"type": "session-owner", "sessionId": s.session_id})
+    prompt = s.prompt(T)
+
+    assert [record for _, record in iter_records(s.path)] == [prompt]

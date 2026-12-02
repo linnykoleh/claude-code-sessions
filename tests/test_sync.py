@@ -1,5 +1,6 @@
 """Bringing the archive up to date: only changed files are read again, the unfinished last line of a live file is
-read once it is complete, vanished files keep their rows, and rewritten files replace theirs."""
+read once it is complete, vanished files keep their rows, rewritten or replaced files replace theirs, and a
+symlinked spelling of the Claude Code folder is the same folder."""
 
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ import pytest
 from ccstat.context import AppContext
 from ccstat.ingest import parse
 from ccstat.ingest.store import Store
-from ccstat.ingest.sync import open_synced_store, sync
+from ccstat.ingest.sync import HEAD_BYTES, open_synced_store, sync
 from ccstat.paths import archive_path
 
 T = datetime(2026, 11, 20, 10, 0, tzinfo=UTC)
@@ -70,6 +71,35 @@ def test_partial_last_line_is_read_on_the_next_sync_once(fake_claude, store):
                                                                                              ("msg_live", 7)]
 
 
+def test_partial_last_line_of_a_file_over_4_kib_is_read_on_the_next_sync_once(fake_claude, store, monkeypatch):
+    rewrites = []
+    write_file = Store.write_file
+
+    def spy(self, tf, facts, head_hash, *, rewrite):
+        rewrites.append(rewrite)
+        return write_file(self, tf, facts, head_hash, rewrite=rewrite)
+
+    monkeypatch.setattr(Store, "write_file", spy)
+    s = fake_claude.session()
+    s.prompt(T, "x" * HEAD_BYTES)  # the file's first 4 KiB never change, so it is appended to, not rewritten
+    s.assistant(T, output=5, message_id="msg_done")
+    s.assistant(T + MIN, output=7, message_id="msg_live")
+    *written, live = s.path.read_bytes().splitlines(keepends=True)
+    half = len(live) // 2
+    s.path.write_bytes(b"".join(written) + live[:half])
+
+    sync(store, fake_claude.root)
+    assert store.conn.execute("SELECT id, output FROM messages").fetchall() == [("msg_done", 5)]
+
+    s.raw_text(live[half:].decode())
+    assert sync(store, fake_claude.root).files_parsed == 1
+    assert sync(store, fake_claude.root).files_parsed == 0
+    assert rewrites == [False, False]
+    assert store.conn.execute("SELECT id, output FROM messages ORDER BY ts").fetchall() == [("msg_done", 5),
+                                                                                             ("msg_live", 7)]
+    assert (count(store, "prompts"), count(store, "sessions")) == (1, 1)
+
+
 def test_deleted_transcript_keeps_its_rows_and_is_marked_gone(fake_claude, store):
     kept = fake_claude.session("/work/alpha")
     kept.prompt(T)
@@ -109,6 +139,29 @@ def test_rewritten_file_replaces_its_rows(fake_claude, store):
     assert count(store, "events") == 0
 
 
+def test_replaced_file_with_a_new_inode_replaces_its_rows(fake_claude, store, tmp_path):
+    s = fake_claude.session()
+    s.prompt(T, "x" * HEAD_BYTES)  # the replacement starts with the same 4 KiB
+    s.assistant(T, output=5, message_id="msg_old")
+    sync(store, fake_claude.root)
+    first_line = s.path.read_bytes().splitlines(keepends=True)[0]
+    old = s.path.stat()
+    s.path.rename(tmp_path / "old.jsonl")  # kept, so the new file cannot reuse its inode
+
+    s.raw_text(first_line.decode())  # a new file in its place, longer than the old one
+    s.assistant(T + MIN, output=7, message_id="msg_new")
+    s.assistant(T + 2 * MIN, output=8, message_id="msg_newer")
+    new = s.path.stat()
+    assert new.st_ino != old.st_ino and new.st_size > old.st_size  # only the inode tells it was replaced
+
+    report = sync(store, fake_claude.root)
+
+    assert report.files_parsed == 1
+    assert store.conn.execute("SELECT id FROM messages ORDER BY ts").fetchall() == [("msg_new",), ("msg_newer",)]
+    assert count(store, "prompts") == 1
+    assert sync(store, fake_claude.root).files_parsed == 0
+
+
 def test_parser_version_bump_reparses_everything(fake_claude, store, monkeypatch):
     s = fake_claude.session()
     s.prompt(T)
@@ -141,6 +194,23 @@ def test_symlinked_agent_files_are_not_double_counted(fake_claude, store):
     assert store.conn.execute("SELECT COUNT(*), SUM(output), SUM(cache_read) FROM messages").fetchone() == (1, 11,
                                                                                                            500)
     assert store.conn.execute("SELECT session_id FROM messages").fetchall() == [(first.session_id,)]
+
+
+def test_a_symlinked_spelling_of_the_config_folder_reads_nothing_twice(fake_claude, store, tmp_path):
+    s = fake_claude.session()
+    s.prompt(T)
+    s.assistant(T, output=5)
+    agent = s.subagent()
+    agent.assistant(T, output=3)
+    link = tmp_path / "linked-claude"
+    link.symlink_to(fake_claude.root, target_is_directory=True)
+    assert sync(store, link).files_parsed == 2
+
+    report = sync(store, fake_claude.root)
+
+    assert (report.files_total, report.files_parsed, report.files_gone) == (2, 0, 0)
+    assert set(store.file_index()) == {str(s.path), str(agent.path)}
+    assert count(store, "messages") == 2
 
 
 def test_transcript_coverage_spans_messages_and_prompts(fake_claude, store):

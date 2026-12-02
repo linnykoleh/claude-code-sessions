@@ -1,6 +1,14 @@
 """Brings the archive up to date with the transcripts on disk. A file that has not changed since it was read is
 skipped; a changed one is read again in full, and the rows it gave before are replaced when it was rewritten
-rather than appended to. Files that disappear keep their rows: the archive outlives Claude Code's cleanup."""
+rather than appended to. Files that disappear keep their rows: the archive outlives Claude Code's cleanup. The
+Claude Code folder is taken by its real path, so a symlinked spelling of it reads nothing twice.
+
+Known limits of a rewrite:
+- the file's rows are deleted before its new facts are stored, so a row that another, unchanged file also gives
+  (a response both files hold, a session's cost-state) comes back only when that file is read again, or with
+  `full`;
+- the session's row is merged, not reset, so it keeps bounds, a title, a version or branches that only the old
+  content of the file gave."""
 
 from __future__ import annotations
 
@@ -35,6 +43,7 @@ def sync(store: Store, config_dir: Path, *, full: bool = False,
     """Reads into the archive every transcript that changed since the last sync, or every one with `full`.
     `progress(done, total)` is called after each file that needed reading."""
     started = time.monotonic()
+    config_dir = config_dir.resolve()  # files are keyed, and record ids made, by path: one spelling per folder
     found = discover(config_dir)
     index = store.file_index()
     version = parse.PARSER_VERSION

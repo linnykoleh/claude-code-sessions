@@ -29,7 +29,7 @@ _NOT_TYPED = ("<", "[Request interrupted")  # string content that is not a promp
 @dataclass(slots=True)
 class PendingToolUse:
     name: str
-    ts: float
+    ts: float | None  # None when the record that made the call has no timestamp
     agent_id: str | None
     agent_kind: str
     input: dict

@@ -3,6 +3,7 @@ policy, and the small tables other parts of ccstat write."""
 
 from __future__ import annotations
 
+import sqlite3
 from dataclasses import fields
 from datetime import UTC, datetime, timedelta
 
@@ -112,6 +113,25 @@ def test_session_rows_merge_files_and_prefer_the_main_cwd(fake_claude, tmp_path)
                          (T + 9 * MIN).timestamp(), "2.1.333", '["feature", "main"]', "cli")], name
 
 
+def test_session_version_is_the_latest_by_its_own_time_across_files(fake_claude, tmp_path):
+    s = fake_claude.session(version="2.1.1")
+    s.prompt(T + 5 * MIN)
+    s.pr_link(T + 20 * MIN, "org/repo", 7)  # the session's last record has no version
+    agent = s.subagent()
+    agent.version = "2.1.2"
+    agent.assistant(T + 10 * MIN, output=1)
+    files = discover(fake_claude.root)
+
+    for name, order in (("forward.db", files), ("backward.db", files[::-1])):
+        archive = Store.open(tmp_path / name)
+        try:
+            write_all(archive, order)
+            row = archive.conn.execute("SELECT version, version_ts, last_ts FROM sessions").fetchone()
+        finally:
+            archive.close()
+        assert row == ("2.1.2", (T + 10 * MIN).timestamp(), (T + 20 * MIN).timestamp()), name
+
+
 def test_session_titles_merge_custom_first_then_the_fresher(store, tmp_path):
     tf = transcript(tmp_path / "s1.jsonl", "s1")
 
@@ -156,3 +176,13 @@ def test_meta_coverage_and_upsert_rows_round_trip(store):
         store.upsert_rows("no_such_table", rows)
     with pytest.raises(ValueError, match="column"):
         store.upsert_rows("history_entries", [{"id": "h3", "text": "a prompt"}])
+
+
+def test_a_limit_snapshot_needs_a_session_id_so_a_repeat_replaces_it(store):
+    snapshot = {"session_id": "", "ts": 1.0, "five_hour_pct": 10.0}  # '' stands for a snapshot without a session
+    store.upsert_rows("limit_snapshots", [snapshot, {**snapshot, "five_hour_pct": 12.0}])
+    assert store.conn.execute("SELECT session_id, ts, five_hour_pct FROM limit_snapshots").fetchall() == [
+        ("", 1.0, 12.0)]
+
+    with pytest.raises(sqlite3.IntegrityError, match="NOT NULL"):
+        store.upsert_rows("limit_snapshots", [{**snapshot, "session_id": None}])

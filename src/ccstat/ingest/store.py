@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS files (
     gone INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS sessions (
     session_id TEXT PRIMARY KEY, project TEXT, cwd TEXT, title TEXT, title_source TEXT, agent_name TEXT,
-    first_ts REAL, last_ts REAL, version TEXT, branches TEXT, entrypoint TEXT);
+    first_ts REAL, last_ts REAL, version TEXT, version_ts REAL, branches TEXT, entrypoint TEXT);
 CREATE TABLE IF NOT EXISTS messages (
     id TEXT PRIMARY KEY, request_id TEXT, file_id INTEGER, session_id TEXT, agent_id TEXT, agent_kind TEXT,
     agent_type TEXT, run_id TEXT, model TEXT, ts REAL, input INTEGER, output INTEGER, cache_write_5m INTEGER,
@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS cost_state (
     session_id TEXT PRIMARY KEY, file_id INTEGER, start_time REAL, total_cost REAL, lines_added INTEGER,
     lines_removed INTEGER, duration_ms REAL, api_duration_ms REAL, unknown_model_cost INTEGER, model_usage TEXT);
 CREATE TABLE IF NOT EXISTS limit_snapshots (
-    session_id TEXT, ts REAL, model TEXT, five_hour_pct REAL, five_hour_resets REAL, seven_day_pct REAL,
+    session_id TEXT NOT NULL, ts REAL, model TEXT, five_hour_pct REAL, five_hour_resets REAL, seven_day_pct REAL,
     seven_day_resets REAL, cost_usd REAL, context_pct REAL, PRIMARY KEY (session_id, ts));
 CREATE TABLE IF NOT EXISTS history_entries (
     id TEXT PRIMARY KEY, ts REAL, project TEXT, session_id TEXT, kind TEXT, name TEXT);
@@ -76,7 +76,7 @@ CREATE INDEX IF NOT EXISTS cost_state_file ON cost_state (file_id);
 _TABLES = frozenset({"meta", "files", "sessions", "messages", "prompts", "tool_calls", "edits", "events",
                      "cost_state", "limit_snapshots", "history_entries", "stats_cache_days", "coverage"})
 _SESSION_COLUMNS = ("session_id", "project", "cwd", "title", "title_source", "agent_name", "first_ts", "last_ts",
-                    "version", "branches", "entrypoint")
+                    "version", "version_ts", "branches", "entrypoint")
 _TITLE_RANK = {"custom": 2, "ai": 1}
 
 
@@ -246,22 +246,25 @@ class Store:
 
 def _merged(old: Sequence[Any] | None, new: SessionFacts, *, main: bool) -> tuple[Any, ...]:
     """A session's row after one more file: the cwd of the session's own main file first, the widest bounds, a
-    custom title over an AI one and otherwise the fresher, the version of the newest records, every branch."""
+    custom title over an AI one and otherwise the fresher, the version whose own record is the newest, every
+    branch."""
     if old is None:
-        old = (new.session_id, None, None, None, None, None, None, None, None, "[]", None)
-    _, _, cwd, title, title_source, agent_name, first_ts, last_ts, version, branches, entrypoint = old
+        old = (new.session_id, None, None, None, None, None, None, None, None, None, "[]", None)
+    _, _, cwd, title, title_source, agent_name, first_ts, last_ts, version, version_ts, branches, entrypoint = old
     if new.cwd and (main or not cwd):
         cwd = new.cwd
     if new.entrypoint and (main or not entrypoint):
         entrypoint = new.entrypoint
     if new.title and _TITLE_RANK.get(new.title_source or "", 0) >= _TITLE_RANK.get(title_source or "", 0):
         title, title_source = new.title, new.title_source
-    if new.version and (version is None or last_ts is None or (new.version_ts or 0) >= last_ts):
-        version = new.version
+    # The version whose own record is newer wins; one without a time loses to one with a time; on a tie the later
+    # file wins.
+    if new.version and (version_ts is None or (new.version_ts is not None and new.version_ts >= version_ts)):
+        version, version_ts = new.version, new.version_ts
     merged_branches = json.dumps(sorted(set(json.loads(branches or "[]")) | new.branches))
     return (new.session_id, cwd, cwd, title, title_source, new.agent_name or agent_name,
-            _either(min, first_ts, new.first_ts), _either(max, last_ts, new.last_ts), version, merged_branches,
-            entrypoint)
+            _either(min, first_ts, new.first_ts), _either(max, last_ts, new.last_ts), version, version_ts,
+            merged_branches, entrypoint)
 
 
 def _either(pick: Callable[[float, float], float], a: float | None, b: float | None) -> float | None:

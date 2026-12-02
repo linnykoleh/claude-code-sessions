@@ -77,6 +77,18 @@ def test_discover_reads_agent_type_from_meta_json(fake_claude):
                      bare.path: None}
 
 
+def test_discover_names_files_by_the_real_path_of_the_config_folder(fake_claude, tmp_path):
+    s = fake_claude.session()
+    s.prompt(T)
+    agent = s.subagent()
+    agent.task_prompt(T)
+    link = tmp_path / "linked-claude"
+    link.symlink_to(fake_claude.root, target_is_directory=True)
+
+    assert [tf.path for tf in discover(link)] == [tf.path for tf in discover(fake_claude.root)] == [s.path,
+                                                                                                    agent.path]
+
+
 def test_discover_without_a_projects_folder_finds_nothing(tmp_path):
     assert discover(tmp_path / "missing") == []
     (tmp_path / "empty").mkdir()

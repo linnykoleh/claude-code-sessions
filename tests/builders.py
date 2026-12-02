@@ -1,6 +1,7 @@
 """Writes a fake Claude Code data folder in the real on-disk format, for tests and the demo.
 
 The format follows Claude Code 2.1.3xx (see docs/research/2026-12-02-data-transcripts.md):
+- every line is compact JSON, so the reader skips lines by their first bytes as it does on real data;
 - each content block of a response is its own `assistant` line, and every line repeats the same `usage`;
 - subagents live in <project>/<session>/subagents/agent-<id>.jsonl with agent-<id>.meta.json beside it;
 - workflow agents live in <project>/<session>/subagents/workflows/wf_<run>/agent-<id>.jsonl.
@@ -25,6 +26,11 @@ def iso(at: datetime) -> str:
     if at.tzinfo is None:
         at = at.replace(tzinfo=UTC)
     return at.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def json_line(obj: object) -> str:
+    """One JSONL line as Claude Code writes it: compact, with no spaces after ',' and ':'."""
+    return json.dumps(obj, separators=(",", ":")) + "\n"
 
 
 def encode_project(path: str) -> str:
@@ -87,7 +93,7 @@ class FakeClaude:
                   "project": project, "sessionId": session_id}
         path = self.root / "history.jsonl"
         with path.open("a") as f:
-            f.write(json.dumps(record) + "\n")
+            f.write(json_line(record))
         return record
 
     def stats_cache(self, obj: dict) -> Path:
@@ -123,7 +129,7 @@ class SessionWriter:
         """Append one record as a JSON line."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a") as f:
-            f.write(json.dumps(obj) + "\n")
+            f.write(json_line(obj))
         return obj
 
     def raw_text(self, text: str) -> None:

@@ -23,14 +23,16 @@ SKIP_PREFIXES: tuple[bytes, ...] = (
 
 _ATTACHMENT = b'"type":"attachment"'
 _HOOK_ERROR = b"hook_non_blocking_error"
-# Attachment lines are parsed only for hook errors. Their top-level type sits before or after the payload, so only
-# the ends of a line are searched: searching whole lines costs about as much as decoding the lines it saves.
+# Attachment lines are kept only for hook errors. Their top-level type sits before or after the payload, so only
+# the ends of a line are searched before decoding: searching whole lines costs about as much as decoding the lines
+# it saves. An attachment whose type sits elsewhere is decoded and then dropped.
 _END = 1024
 
 
 def iter_records(path: Path, start: int = 0) -> Iterator[tuple[int, dict]]:
-    """(offset just after the line, record) for each JSON object line from byte `start` on. Broken lines and the
-    kinds above are skipped. A last line without its newline is still being written, so reading stops before it."""
+    """(offset just after the line, record) for each JSON object line from byte `start` on. Broken lines, the kinds
+    above and attachments other than hook errors are skipped. A last line without its newline is still being
+    written, so reading stops before it."""
     loads = json.loads
     offset = start
     with open(path, "rb") as f:
@@ -46,7 +48,7 @@ def iter_records(path: Path, start: int = 0) -> Iterator[tuple[int, dict]]:
                 record = loads(line)
             except (ValueError, RecursionError):
                 continue
-            if isinstance(record, dict):
+            if isinstance(record, dict) and (record.get("type") != "attachment" or _HOOK_ERROR in line):
                 yield offset, record
 
 
