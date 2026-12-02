@@ -1,12 +1,23 @@
 """The archive: one SQLite database per Claude Code folder. It holds the facts read from transcripts (never their
 text), an index of the files that were read, and the rows of ccstat's other sources. The rows of a transcript
-that disappears stay: once Claude Code cleans its transcripts up, the archive is the only copy."""
+that disappears stay: once Claude Code cleans its transcripts up, the archive is the only copy.
+
+So opening it is careful:
+- an archive written by a newer ccstat is refused (ArchiveTooNew) and left as it is;
+- an older one is copied to <db>.bak-v<old> first, then brought up to date by the steps in MIGRATIONS;
+- a damaged one, or one whose tables lack columns this version writes (an archive from before a release), is moved
+  aside to <db>.corrupt-<epoch>, never deleted, with a warning on stderr, and a new one takes its place;
+- a busy one is only waited for: an error that does not show damage never sets an archive aside."""
 
 from __future__ import annotations
 
+import functools
 import itertools
 import json
+import os
 import sqlite3
+import sys
+import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, fields
@@ -19,6 +30,25 @@ from .discover import TranscriptFile
 from .facts import CostStateFact, EditFact, EventFact, FileFacts, MessageFact, PromptFact, SessionFacts, ToolCallFact
 
 SCHEMA_VERSION: int = 1
+BUSY_TIMEOUT_MS = 5000  # how long a statement waits for another connection's write to end
+
+# MIGRATIONS[n] brings an archive of version n - 1 to version n. Store.open runs the steps an older archive needs in
+# one transaction, after copying the archive to <db>.bak-v<old>; a step must not commit.
+MIGRATIONS: dict[int, Callable[[sqlite3.Connection], None]] = {}
+
+_DAMAGED = (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB)  # the SQLite errors that mean the file itself is bad
+
+
+class ArchiveTooNew(Exception):
+    """The archive was written by a newer ccstat, whose tables this one may not know. It is left as it is."""
+
+    def __init__(self) -> None:
+        super().__init__("the archive was written by a newer ccstat; run: ccstat update")
+
+
+class _UnknownLayout(Exception):
+    """The archive's tables are not the ones this version writes, such as an archive from before a release."""
+
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -72,6 +102,8 @@ CREATE INDEX IF NOT EXISTS tool_calls_file ON tool_calls (file_id);
 CREATE INDEX IF NOT EXISTS edits_file ON edits (file_id);
 CREATE INDEX IF NOT EXISTS events_file ON events (file_id);
 CREATE INDEX IF NOT EXISTS cost_state_file ON cost_state (file_id);
+CREATE INDEX IF NOT EXISTS limit_snapshots_ts ON limit_snapshots (ts);
+CREATE INDEX IF NOT EXISTS history_entries_ts ON history_entries (ts);
 """
 _TABLES = frozenset({"meta", "files", "sessions", "messages", "prompts", "tool_calls", "edits", "events",
                      "cost_state", "limit_snapshots", "history_entries", "stats_cache_days", "coverage"})
@@ -127,16 +159,37 @@ class Store:
 
     @classmethod
     def open(cls, path: Path) -> Store:
-        """The archive at `path`, created with its tables when missing."""
+        """The archive at `path`, created with its tables when missing and migrated when older. One written by a
+        newer ccstat raises ArchiveTooNew and is left as it is. One that is damaged or of an unknown layout is set
+        aside (see set_aside) and a new one is opened in its place."""
         path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            return cls._open(path)
+        except (sqlite3.DatabaseError, _UnknownLayout) as exc:
+            problem = unusable(exc)
+            if problem is None:
+                raise
+            set_aside(path, problem)
+            return cls._open(path)
+
+    @classmethod
+    def _open(cls, path: Path) -> Store:
         conn = sqlite3.connect(path, isolation_level=None)  # autocommit; transaction() groups writes
         try:
-            conn.execute("PRAGMA busy_timeout = 5000")
+            conn.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
+            version = _version(conn)  # before anything is written: a newer archive stays untouched
+            if version is not None and version > SCHEMA_VERSION:
+                raise ArchiveTooNew
             conn.execute("PRAGMA journal_mode = WAL")
             conn.execute("PRAGMA synchronous = NORMAL")
+            if version is not None and version < SCHEMA_VERSION:
+                _migrate(conn, path)
+            missing = _missing_columns(conn)
+            if missing:
+                raise _UnknownLayout(f"no column {', '.join(missing)}")
             conn.executescript(f"BEGIN; {_SCHEMA} COMMIT;")
             store = cls(conn)
-            if store.meta_get("schema_version") is None:
+            if version is None:
                 store.meta_set("schema_version", str(SCHEMA_VERSION))
         except BaseException:
             conn.close()
@@ -242,6 +295,111 @@ class Store:
         if table not in _TABLES:
             raise ValueError(f"no table {table!r} in the archive")
         return {row[1] for row in self.conn.execute(f"PRAGMA table_info({table})")}
+
+
+def unusable(exc: BaseException) -> str | None:
+    """What makes the archive unusable as it is, judging by the error that showed it, worded to follow 'the archive':
+    damage SQLite found, or an unknown layout. None for any other error, such as a busy or a full database."""
+    if isinstance(exc, _UnknownLayout):
+        return f"has an unknown layout ({exc})"
+    code = getattr(exc, "sqlite_errorcode", None)
+    if isinstance(exc, sqlite3.DatabaseError) and code is not None and (code & 0xFF) in _DAMAGED:  # primary code
+        return f"is damaged ({exc})"
+    return None
+
+
+def set_aside(path: Path, problem: str) -> Path:
+    """Moves the unusable archive at `path`, with its -wal, -shm and -journal files, to <db>.corrupt-<epoch>, so
+    nothing in it is lost, and says so on stderr; `problem` comes from unusable(). The connections to it must be
+    closed. Returns where it went: the next open starts a new archive at `path`."""
+    stamp = int(time.time())
+    aside = path.with_name(f"{path.name}.corrupt-{stamp}")
+    n = 1
+    while aside.exists():  # never replace an archive set aside before
+        n += 1
+        aside = path.with_name(f"{path.name}.corrupt-{stamp}-{n}")
+    for suffix in ("", "-wal", "-shm", "-journal"):  # a new archive must not pick up the old one's log
+        try:
+            os.replace(f"{path}{suffix}", f"{aside}{suffix}")
+        except FileNotFoundError:
+            pass
+    print(f"ccstat: the archive {problem}; moved it to {aside} and started a new one", file=sys.stderr)
+    return aside
+
+
+def _version(conn: sqlite3.Connection) -> int | None:
+    """The schema version the archive was written with; None for a new archive."""
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'").fetchone() is None:
+        return None
+    row = conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
+    if row is None:
+        return None
+    try:
+        version = int(row[0])
+    except (TypeError, ValueError):
+        version = 0
+    if version < 1:
+        raise _UnknownLayout(f"schema version {row[0]!r}")
+    return version
+
+
+def _migrate(conn: sqlite3.Connection, path: Path) -> None:
+    """Brings the archive at `path` to SCHEMA_VERSION in one transaction, after a copy of it to <db>.bak-v<old>.
+    The version is read again once the write lock is held, as another ccstat may have migrated it meanwhile."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        old = _version(conn)
+        if old is not None and old > SCHEMA_VERSION:
+            raise ArchiveTooNew
+        if old is not None and old < SCHEMA_VERSION:
+            _backup(path, path.with_name(f"{path.name}.bak-v{old}"))
+            for version in range(old + 1, SCHEMA_VERSION + 1):
+                MIGRATIONS[version](conn)
+            conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)",
+                         (str(SCHEMA_VERSION),))
+        conn.execute("COMMIT")
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+
+
+def _backup(path: Path, target: Path) -> None:
+    """A copy of the whole archive at `target`, in place of an older copy there. It reads through a connection of
+    its own: SQLite cannot copy through one that is in a write transaction, and a reader sees the archive as it
+    was before that transaction."""
+    partial = target.with_name(f"{target.name}.partial")
+    partial.unlink(missing_ok=True)
+    source, copy = sqlite3.connect(path), sqlite3.connect(partial)
+    try:
+        source.backup(copy)
+    finally:
+        copy.close()
+        source.close()
+    os.replace(partial, target)
+
+
+def _missing_columns(conn: sqlite3.Connection) -> list[str]:
+    """`table.column` for each column this version writes that a table of the archive lacks. A table that is not
+    there yet is not missing anything: the schema creates it whole."""
+    missing = []
+    for table, expected in _expected_columns().items():
+        present = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if present:
+            missing += [f"{table}.{column}" for column in expected if column not in present]
+    return missing
+
+
+@functools.cache
+def _expected_columns() -> dict[str, tuple[str, ...]]:
+    """The columns of each table as the schema creates them."""
+    conn = sqlite3.connect(":memory:")
+    try:
+        conn.executescript(_SCHEMA)
+        return {table: tuple(row[1] for row in conn.execute(f"PRAGMA table_info({table})"))
+                for table in sorted(_TABLES)}
+    finally:
+        conn.close()
 
 
 def _merged(old: Sequence[Any] | None, new: SessionFacts, *, main: bool) -> tuple[Any, ...]:
