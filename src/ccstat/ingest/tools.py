@@ -1,14 +1,18 @@
 """Tool calls and file edits (spec §6.4). A call is a tool_use block of a response, and its outcome is the
 tool_result block with the same id on a later user line. Until the outcome shows up the call waits in
 ParseState.pending with only what its facts need: the path and text of an edit (until its lines are counted), the
-category of a Bash command (never the command), the skill or the agent type. A call that has no result by the end of
-the file has an unknown outcome."""
+categories of a Bash command (never the command), the skill or the agent type. A call that has no result by the end
+of the file has an unknown outcome.
+
+A Bash call's bash_category holds every category of its command line, in priority order and joined by commas, such
+as `test,git_commit,git_push`. Its first item is the call's one category, as bash.classify gives it; a commit or a push
+counts at any place in the list."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from .bash import classify
+from .bash import categories
 from .facts import EditFact, ToolCallFact
 from .lines import count_patch, count_text_lines, diff_counts
 from .parse import EXTRACTORS, FINISHERS, ParseState, PendingToolUse, _dict, _text, parse_ts
@@ -63,7 +67,7 @@ def _needed(tool: str, given: dict) -> dict:
         return {key: given[key] for key in _EDIT_INPUT if key in given}
     if tool == "Bash":
         command = given.get("command")
-        return {"bash_category": classify(command) if type(command) is str else None}
+        return {"bash_category": ",".join(categories(command)) if type(command) is str else None}
     key = _DETAIL_INPUT.get(tool)
     return {"detail": _text(given.get(key))} if key else {}
 

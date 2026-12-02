@@ -224,7 +224,8 @@ def test_bash_commands_are_classified_without_storing_text(fake_claude):
     s = fake_claude.session()
     secret = "the-secret-branch"
     commands = [f"uv run pytest -k {secret}", f"git commit -m '{secret}'", f"git push origin {secret}",
-                f"ls {secret}"]
+                f"ls {secret}", f"git commit -m '{secret}' && git push origin {secret}",
+                f"uv run pytest -k {secret} && git commit -m '{secret}' && git push"]
     ids = s.assistant(T, tool_uses=[*(("Bash", {"command": c}) for c in commands), ("Bash", {}),
                                     ("Read", {"file_path": "/work/alpha/a.py"})])
     for tid in ids:
@@ -233,9 +234,10 @@ def test_bash_commands_are_classified_without_storing_text(fake_claude):
 
     facts = facts_of(fake_claude, s)
 
+    # A chained command line keeps every category, first the one with the highest priority.
     assert [(c.tool, c.bash_category) for c in facts.tool_calls] == [
-        ("Bash", "test"), ("Bash", "git_commit"), ("Bash", "git_push"), ("Bash", "other"), ("Bash", None),
-        ("Read", None)]
+        ("Bash", "test"), ("Bash", "git_commit"), ("Bash", "git_push"), ("Bash", "other"),
+        ("Bash", "git_commit,git_push"), ("Bash", "test,git_commit,git_push"), ("Bash", None), ("Read", None)]
     assert secret not in repr(facts)
 
 

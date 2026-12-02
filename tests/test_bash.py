@@ -1,10 +1,11 @@
-"""Sorting Bash commands into categories (spec §6.4): test, lint, build, git_commit, git_push or other."""
+"""Sorting Bash commands into categories (spec §6.4): test, lint, build, git_commit, git_push or other. A command line
+has the categories of all the commands it chains."""
 
 from __future__ import annotations
 
 import pytest
 
-from ccstat.ingest.bash import CATEGORIES, classify
+from ccstat.ingest.bash import CATEGORIES, categories, classify
 
 
 @pytest.mark.parametrize(("command", "category"), [
@@ -60,6 +61,18 @@ from ccstat.ingest.bash import CATEGORIES, classify
 ])
 def test_each_category_is_recognized(command, category):
     assert classify(command) == category
+    assert categories(command) == (category,)  # one command, one category: `make test` is no build
+
+
+def test_a_chained_command_line_has_the_categories_of_all_its_commands():
+    assert categories("git commit -m wip && git push") == ("git_commit", "git_push")
+    assert categories("uv run pytest && git commit -m wip") == ("test", "git_commit")
+    assert categories("git push; ruff check . && make test || git commit -m x") == (
+        "test", "lint", "git_commit", "git_push")
+    assert categories("cd /work/alpha && git commit -m wip") == ("git_commit",)  # other only when nothing else
+    assert categories("git push && git push --tags") == ("git_push",)
+    assert categories("cd /work/alpha && ls | wc -l") == ("other",)
+    assert categories('git commit -m "then git push" && echo done') == ("git_commit",)
 
 
 def test_test_beats_lint_beats_build_beats_commit_beats_push():
