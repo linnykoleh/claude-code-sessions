@@ -104,15 +104,20 @@ def test_a_status_line_without_a_session_gives_no_snapshot():
 def test_odd_values_become_nulls_instead_of_errors():
     payload = statusline_payload(
         model="claude-sonnet-5-5",
-        cost={"total_cost_usd": "free", "total_duration_ms": True, "total_lines_added": float("nan")},
+        cost={
+            "total_cost_usd": "free",
+            "total_duration_ms": True,
+            "total_api_duration_ms": 10**400,  # an int too large for a float
+            "total_lines_added": float("nan"),
+        },
         context_window=[],
         rate_limits={"five_hour": "high", "seven_day": {"used_percentage": float("inf"), "resets_at": "soon"}},
     )
     snap = snapshot_from_statusline(payload, NOW)
     assert snap is not None
     assert snap["model"] == "claude-sonnet-5-5"
-    for key in ("cost_usd", "duration_ms", "lines_added", "context_pct", "five_hour_pct", "seven_day_pct",
-                "seven_day_resets"):
+    for key in ("cost_usd", "duration_ms", "api_duration_ms", "lines_added", "context_pct", "five_hour_pct",
+                "seven_day_pct", "seven_day_resets"):
         assert snap[key] is None
     json.dumps(snap, allow_nan=False)  # a snapshot is always valid JSON
 
@@ -129,6 +134,7 @@ def test_resets_at_accepts_iso_and_epoch_seconds_and_millis():
         expected,
         int(expected),
         str(int(expected)),
+        str(int(expected * 1000)),  # epoch milliseconds as a numeric string
         int(expected * 1000),
         expected * 1000,
     ]
@@ -136,6 +142,41 @@ def test_resets_at_accepts_iso_and_epoch_seconds_and_millis():
         payload = statusline_payload(rate_limits={"five_hour": {"used_percentage": 1, "resets_at": form}})
         snap = snapshot_from_statusline(payload, NOW)
         assert snap is not None and snap["five_hour_resets"] == pytest.approx(expected), form
+
+
+@pytest.mark.parametrize(
+    "resets_at",
+    [
+        "10000-01-01T00:00:00Z",
+        "0000-01-01T00:00:00Z",
+        "2026-13-45T00:00:00Z",
+        10**400,
+        "9" * 400,
+        "1e400",
+        float("inf"),
+    ],
+    ids=["year-10000", "year-0", "month-13", "huge-int", "huge-numeric-string", "overflowing-string", "infinity"],
+)
+def test_a_resets_at_out_of_range_becomes_null_instead_of_an_error(resets_at):
+    payload = statusline_payload(rate_limits={"five_hour": {"used_percentage": 1, "resets_at": resets_at}})
+    snap = snapshot_from_statusline(payload, NOW)
+    assert snap is not None and snap["five_hour_pct"] == 1 and snap["five_hour_resets"] is None
+
+
+def test_the_last_representable_iso_moment_is_kept():
+    payload = statusline_payload(rate_limits={"five_hour": {"resets_at": "9999-12-31T23:59:59Z"}})
+    snap = snapshot_from_statusline(payload, NOW)
+    assert snap is not None and snap["five_hour_resets"] == 253_402_300_799.0
+
+
+def test_a_number_too_large_for_a_float_costs_one_field_not_the_snapshot(tmp_path, monkeypatch, capsys):
+    text = json.dumps(statusline_payload()).replace('"total_cost_usd": 1.2345', '"total_cost_usd": 1' + "0" * 400)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(text))
+    assert main([]) == 0
+
+    rows = lines_of(tmp_path / "data")
+    assert len(rows) == 1 and rows[0]["cost_usd"] is None and rows[0]["lines_added"] == 40
+    assert capsys.readouterr() == ("", "")
 
 
 def test_same_session_within_a_minute_is_throttled_unless_limits_change(tmp_path):
@@ -199,6 +240,13 @@ def test_throttle_state_forgets_sessions_that_have_been_quiet_for_a_day(tmp_path
     assert list(state) == ["new"]
 
 
+def test_write_snapshot_lets_an_os_error_through_for_main_to_swallow(tmp_path):
+    blocker = tmp_path / "blocker"
+    blocker.write_text("a file where the data folder should be")
+    with pytest.raises(OSError):
+        write_snapshot(snapshot(), blocker / "data")
+
+
 def test_record_main_reads_stdin_and_appends_a_snapshot(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(statusline_payload())))
     assert main([]) == 0
@@ -252,7 +300,12 @@ def test_debug_mode_says_why_nothing_was_recorded_but_still_exits_zero(tmp_path,
 
 
 def test_record_does_not_import_rich(tmp_path):
-    env = {**os.environ, "PYTHONPATH": str(SRC)}
+    data_dir = tmp_path / "subprocess-data"
+    env = {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join(filter(None, [str(SRC), os.environ.get("PYTHONPATH")])),
+        "CCSTAT_DATA_DIR": str(data_dir),
+    }
     result = subprocess.run(
         [sys.executable, "-X", "importtime", "-m", "ccstat", "record"],
         input=json.dumps(statusline_payload()), capture_output=True, text=True, env=env, timeout=60, check=False,
@@ -265,5 +318,5 @@ def test_record_does_not_import_rich(tmp_path):
     leaked = [m for m in imported if m.split(".")[0] == "rich" or m in forbidden]
     assert leaked == []
 
-    rows = lines_of(Path(env["CCSTAT_DATA_DIR"]))
+    rows = lines_of(data_dir)
     assert [r["session_id"] for r in rows] == ["11111111-aaaa-bbbb-cccc-222222222222"]

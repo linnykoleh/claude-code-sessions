@@ -6,6 +6,10 @@ update, so the module imports only the standard library and `ccstat.paths` (neve
 metrics), appends a single line to `<data>/statusline/YYYY-MM.jsonl` and always exits 0: any failure, from
 garbage on stdin to a full disk, is swallowed so the status line never notices it.
 
+`CCSTAT_DEBUG` works differently here than in the other commands: `ccstat.cli.main` re-raises the exception for
+a debugger, but this command only prints one line `ccstat record: <error>` to stderr and still exits 0, because
+a status line that breaks or prints a traceback is worse than a snapshot that is lost.
+
 A snapshot holds ids, times and numbers. The status line also sends paths and a transcript location; they are
 dropped on purpose, so nothing here can leak a project name."""
 
@@ -39,10 +43,14 @@ def _get(data: object, *path: str) -> object:
 
 
 def _number(value: object) -> int | float | None:
-    """A finite number, else None. Booleans, strings, NaN and infinity are not numbers here."""
-    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+    """A finite number, else None. Booleans, strings, NaN, infinity and an int too large for a float are not numbers
+    here."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
         return None
-    return value
+    try:
+        return value if math.isfinite(value) else None
+    except OverflowError:  # math.isfinite converts an int to a float first
+        return None
 
 
 def _text(value: object) -> str | None:
@@ -133,7 +141,10 @@ def _remember(state_path: Path, state: dict, snapshot: dict) -> None:
 def write_snapshot(snapshot: dict, data_dir: Path, *, min_interval: float = MIN_INTERVAL) -> bool:
     """Append the snapshot to `<data>/statusline/YYYY-MM.jsonl` (the month of its UTC `ts`) and return True, or
     skip it and return False when the same session wrote less than `min_interval` seconds ago and neither limit
-    percentage changed since. The throttle remembers each session in `<data>/statusline/.last.json`."""
+    percentage changed since. The throttle remembers each session in `<data>/statusline/.last.json`.
+
+    An OSError from creating the folder or appending the line propagates (nothing was recorded): `main` swallows
+    it, a caller that wants to know must catch it. Only the throttle state is best effort and never raises."""
     folder = paths.statusline_dir(data_dir)
     state_path = folder / STATE_FILE
     state = _read_state(state_path)
