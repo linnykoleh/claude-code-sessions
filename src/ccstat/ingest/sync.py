@@ -22,6 +22,9 @@ from typing import TYPE_CHECKING
 from .. import paths
 from . import parse
 from .discover import TranscriptFile, discover
+from .history import import_history
+from .snapshots import import_snapshots
+from .stats_cache import import_stats_cache
 from .store import FileRow, Store
 
 if TYPE_CHECKING:
@@ -72,11 +75,16 @@ def sync(store: Store, config_dir: Path, *, full: bool = False,
 
 
 def open_synced_store(ctx: AppContext) -> Store:
-    """The archive of ctx's Claude Code folder, brought up to date unless --no-sync; --refresh reads every file."""
+    """The archive of ctx's Claude Code folder, brought up to date unless --no-sync; --refresh reads every file.
+    Bringing it up to date also imports what is new in the prompt history, the stats cache (and the copies of it
+    in the imports folder) and the status-line snapshots."""
     store = Store.open(paths.archive_path(ctx.config_dir, ctx.data_dir))
     if not getattr(ctx.args, "no_sync", False):
         try:
             sync(store, ctx.config_dir, full=bool(getattr(ctx.args, "refresh", False)))
+            import_history(store, ctx.config_dir)
+            import_stats_cache(store, ctx.config_dir, paths.imports_dir(ctx.data_dir))
+            import_snapshots(store, paths.statusline_dir(ctx.data_dir))
         except BaseException:
             store.close()
             raise
