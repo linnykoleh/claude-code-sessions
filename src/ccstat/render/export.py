@@ -48,11 +48,14 @@ def _key(key: Any) -> str:
 
 def dump_json(obj: Any) -> str:
     """The --json document: {"schema_version": 1, …the object's fields…}, or the object under "data" when it is
-    not a mapping. Indented, not ASCII-escaped, never NaN."""
+    not a mapping. The version comes first and is always ours, even when the object has a field of that name.
+    Indented, not ASCII-escaped, never NaN."""
     payload = to_jsonable(obj)
     if not isinstance(payload, dict):
         payload = {"data": payload}
-    return json.dumps({"schema_version": SCHEMA_VERSION, **payload}, indent=2, ensure_ascii=False, allow_nan=False)
+    document = {"schema_version": SCHEMA_VERSION, **payload}  # the literal puts the version first
+    document["schema_version"] = SCHEMA_VERSION  # and this keeps it ours
+    return json.dumps(document, indent=2, ensure_ascii=False, allow_nan=False)
 
 
 def write_csv(rows: Sequence[Mapping[str, Any]], file: IO[str]) -> None:

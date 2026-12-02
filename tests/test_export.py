@@ -81,6 +81,12 @@ def test_dump_json_and_csv_round_trip():
     assert "\r" not in text
 
 
+def test_a_payload_field_named_schema_version_never_replaces_the_version():
+    loaded = json.loads(dump_json({"total": 1.0, "schema_version": 99}))
+    assert list(loaded) == ["schema_version", "total"]
+    assert loaded["schema_version"] == 1
+
+
 def test_write_csv_takes_columns_from_all_rows_and_writes_nothing_for_no_rows():
     out = io.StringIO()
     write_csv([{"day": "2026-11-21", "cost": 1.0}, {"day": "2026-11-22", "tokens": 950}], out)

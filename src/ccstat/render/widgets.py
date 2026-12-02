@@ -167,12 +167,13 @@ class Bar:
 
 
 class ColumnChart:
-    """Columns over time, `height` rows of eighth blocks, with a Y axis labelled at the top, at zero and, for an
-    even height of 4 or more, in the middle.
+    """Columns over time, `height` rows of eighth blocks, with a Y axis labelled at the top, at zero (drawn ┼) and,
+    for an even height of 4 or more, in the middle. A chart of one row is labelled at the top only.
 
     The axis tops out at a round number at or above the `cap_percentile` value, so one huge day does not flatten
-    the rest. A column above it is drawn full, with ▲ in a row above; the largest one also gets its value and day
-    there, beside the ▲. None is a blank column and zero is ▁. When the points do not fit, the newest are kept."""
+    the rest. A column above it is drawn full, with ▲ in a row above. Only the peak, the largest clipped column,
+    gets a value label there: its value and day beside its ▲, when they fit. The other clipped columns get only
+    the ▲. None is a blank column and zero is ▁. When the points do not fit, the newest are kept."""
 
     def __init__(self, points: Sequence[tuple[date, float | None]], *, height: int = 6, theme: Theme,
                  value_fmt: Callable[[float], str], cap_percentile: float = 95.0) -> None:
@@ -188,7 +189,9 @@ class ColumnChart:
         self.labels = {0: value_fmt(self.top)}  # row (0 is the top) → axis label
         if self.height >= 4 and self.height % 2 == 0:
             self.labels[self.height // 2] = value_fmt(self.top / 2)
-        self.labels[self.height - 1] = value_fmt(0.0)
+        self.zero_row = self.height - 1 if self.height > 1 else None  # one row keeps its top label
+        if self.zero_row is not None:
+            self.labels[self.zero_row] = value_fmt(0.0)
         self.label_width = max(cell_len(label) for label in self.labels.values())
 
     def __rich_measure__(self, console: Console, options: ConsoleOptions) -> Measurement:
@@ -205,7 +208,7 @@ class ColumnChart:
         eighths = [self._eighths(v) for _, v in shown]
         for row in range(self.height):
             label = self.labels.get(row, "")
-            axis = "┼" if row == self.height - 1 else "┤" if label else "│"
+            axis = "┼" if row == self.zero_row else "┤" if label else "│"
             floor = 8 * (self.height - 1 - row)  # eighths below this row
             glyphs = "".join(self._glyph(e, floor) for e in eighths)
             yield _line((label.rjust(self.label_width) + " ", theme.muted), (axis, theme.grid), (glyphs, theme.accent))
@@ -370,10 +373,12 @@ def _allocate(exact: Sequence[float], cells: int) -> list[int]:
 class SegmentedBar:
     """One whole split into parts: each part gets its share of `width` cells in its colour, with a blank cell
     between parts, and a legend of names and shares below, wrapped at the width without splitting an item. A
-    part with no share draws nothing; a part too small for a cell draws ▏ so it is still seen."""
+    part whose share is not a positive number (zero, NaN, infinity) is left out of the bar and the legend; a part
+    too small for a cell draws ▏ so it is still seen."""
 
     def __init__(self, segments: Sequence[tuple[str, float, str]], width: int) -> None:
-        self.segments = [(label, share, color) for label, share, color in segments if share > 0]
+        self.segments = [(label, share, color) for label, share, color in segments
+                         if math.isfinite(share) and share > 0]
         self.width = width
 
     def __rich_measure__(self, console: Console, options: ConsoleOptions) -> Measurement:

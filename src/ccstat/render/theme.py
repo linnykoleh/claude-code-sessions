@@ -2,9 +2,9 @@
 when nothing says otherwise.
 
 The palettes passed the dataviz skill's validator (docs/research/2026-12-02-viz.md §3): one categorical set for
-both backgrounds, a blue heat ramp that flips with the background, and fixed status colours. Text keeps the
-terminal's own colour ('default'), so a wrong guess about the background never makes text unreadable; only the
-marks are coloured."""
+both backgrounds, a blue heat ramp that flips with the background, and fixed status colours. Lines added and
+removed take GitHub's diff green and red, so they never read as a status. Text keeps the terminal's own colour
+('default'), so a wrong guess about the background never makes text unreadable; only the marks are coloured."""
 
 from __future__ import annotations
 
@@ -19,19 +19,24 @@ STATUS: Mapping[str, str] = MappingProxyType({"good": "#0aac23", "watch": "#fbb3
 
 @dataclass(frozen=True)
 class Theme:
+    """The colours for one background.
+
+    heat[0] is the spec's empty step. The terminal does not draw it: a zero cell there is '·' in `muted`, since a
+    dot in heat[0] all but vanishes on its own background. heat[0] is reserved for the HTML report (T24)."""
+
     name: str  # 'dark' | 'light'
     text: str  # labels and values
     muted: str  # axis labels, legends, secondary text
     accent: str  # a single series, the latest point
     grid: str  # axes
-    heat: tuple[str, str, str, str, str]  # the empty level, then four levels from low to high
+    heat: tuple[str, str, str, str, str]  # the empty step (HTML report only), then four levels from low to high
     categorical: tuple[str, ...]  # up to 6 series, always in this order; fold the rest into a gray "other"
     good: str
     watch: str
     fix: str
     na: str
-    added: str  # lines added
-    removed: str  # lines removed
+    added: str  # lines added: GitHub's diff green, never the status green
+    removed: str  # lines removed: GitHub's diff red, never the status red
     family: Mapping[str, str] = field(hash=False)  # model family → colour; anything else takes family["other"]
 
 
@@ -55,8 +60,8 @@ DARK = Theme(
     watch=STATUS["watch"],
     fix=STATUS["fix"],
     na=STATUS["na"],
-    added="#0aac23",
-    removed="#eb6263",
+    added="#3fb950",
+    removed="#f85149",
     family=_families("#9c9c9c"),
 )
 
@@ -72,8 +77,8 @@ LIGHT = Theme(
     watch=STATUS["watch"],
     fix=STATUS["fix"],
     na=STATUS["na"],
-    added="#008a17",
-    removed="#ec4647",
+    added="#2da44e",
+    removed="#cf222e",
     family=_families("#666666"),
 )
 

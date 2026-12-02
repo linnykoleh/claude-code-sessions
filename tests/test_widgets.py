@@ -128,6 +128,12 @@ def test_column_chart_leaves_no_data_blank_and_draws_zero_as_the_lowest_block():
     assert out == ["4 ┤  █", "0 ┼ ▁█"]
 
 
+def test_column_chart_of_one_row_keeps_its_top_label():
+    day = date(2026, 11, 1)
+    points = [(day, None), (day + timedelta(days=1), 0.0), (day + timedelta(days=2), 4.0)]
+    assert lines(ColumnChart(points, height=1, theme=THEME, value_fmt=lambda v: f"{v:g}")) == ["4 ┤ ▁█"]
+
+
 def test_column_chart_keeps_the_newest_days_when_narrow():
     start = date(2026, 9, 1)
     points = [(start + timedelta(days=i), float(i % 7)) for i in range(90)]
@@ -155,8 +161,9 @@ def test_calendar_heatmap_blank_for_no_data_dot_for_zero(golden):
     heatmap = CalendarHeatmap(days, start=start, end=end, theme=THEME, legend_fmt=fmt_int, label="prompts per day")
     text = plain(heatmap)
     golden("widgets_calendar_heatmap", text)
-
     drawn = text.splitlines()
+    assert max(len(row) for row in drawn) == 53  # the legend; golden() ignores trailing spaces, so check the width
+
     assert drawn[0] == "prompts per day"
     assert [row[:LABEL] for row in drawn[2:9]] == ["Mon  ", "     ", "Wed  ", "     ", "Fri  ", "     ", "     "]
     assert heat_cell(drawn, start, date(2026, 10, 5)) == " "  # not in the mapping
@@ -264,12 +271,12 @@ def test_tile_renders_title_and_lines(golden):
                 width=32)
     text = plain(tile)
     golden("widgets_tile", text)
-
     out = text.splitlines()
+    assert all(len(row) == 32 for row in out)  # golden() ignores trailing spaces, so check the width
+
     assert out[0] == "╭ Cost " + "─" * 24 + "╮"
     assert out[1] == "│ $2,841       ▲ 18% vs prev   │"
     assert out[-1] == "╰" + "─" * 30 + "╯"
-    assert all(len(row) == 32 for row in out)
 
 
 def test_tile_without_width_fits_its_content_and_crops_long_lines():
@@ -321,6 +328,38 @@ def test_console_without_tty_uses_80_columns_or_columns_env():
         make_console(color="sometimes")
 
 
+def test_console_takes_colour_depth_from_colorterm_and_term():
+    def depth(env: dict[str, str], color: str = "always") -> str | None:
+        return make_console(color=color, file=FakeTTY(), env=env).color_system
+
+    assert depth({"COLORTERM": "truecolor"}) == depth({"COLORTERM": "24bit", "TERM": "xterm-256color"}) == "truecolor"
+    assert depth({"TERM": "xterm-256color"}) == depth({"TERM": "xterm-kitty"}) == "256"
+    assert depth({"TERM": "xterm"}) == depth({}) == "standard"
+    assert depth({"TERM": "dumb", "COLORTERM": "truecolor"}, color="auto") is None  # a dumb terminal has no colour
+    assert depth({"TERM": "dumb"}) == "standard"  # unless --color always asks for it
+
+
+def test_force_color_makes_any_output_a_terminal_unless_it_is_empty():
+    out = io.StringIO()
+    forced = make_console(file=out, env={"FORCE_COLOR": "1", "COLORTERM": "truecolor"})
+    assert forced.is_terminal and forced.color_system == "truecolor"
+    forced.print(Badge("good"))
+    assert "\x1b[" in out.getvalue()
+    assert make_console(file=io.StringIO(), env={"FORCE_COLOR": "1", "NO_COLOR": "1"}).color_system is None
+    assert not make_console(file=io.StringIO(), env={"FORCE_COLOR": ""}).is_terminal  # empty is not set
+    assert make_console(file=FakeTTY(), env={"FORCE_COLOR": ""}).is_terminal  # so the file decides
+
+
+def test_console_reads_the_env_it_is_given_and_not_os_environ(monkeypatch):
+    for name, value in {"COLORTERM": "truecolor", "TERM": "xterm-256color", "FORCE_COLOR": "1", "NO_COLOR": "1",
+                        "COLUMNS": "33"}.items():
+        monkeypatch.setenv(name, value)
+    pipe = make_console(file=io.StringIO(), env={})
+    assert (pipe.is_terminal, pipe.width, pipe.color_system) == (False, 80, None)
+    tty = make_console(file=FakeTTY(), env={})
+    assert (tty.is_terminal, tty.color_system, tty.no_color) == (True, "standard", False)
+
+
 def test_widgets_draw_nan_and_infinity_as_no_data():
     nan, inf = float("nan"), float("inf")
     assert lines(Sparkline([1, nan, inf, 2], style=GRAY)) == ["▅  █"]
@@ -332,6 +371,8 @@ def test_widgets_draw_nan_and_infinity_as_no_data():
                               end=day + timedelta(days=6), theme=THEME, legend_fmt=fmt_int, label="prompts")
     assert [row[LABEL] for row in lines(heatmap)[2:5]] == [" ", " ", "■"]
     assert lines(PunchCard({(0, 0): nan, (0, 1): 1.0}, theme=THEME))[1].startswith("Mon    ■ ·")
+    bar = SegmentedBar([("lost", inf, BLUE), ("kept", 1.0, GRAY), ("unknown", nan, BLUE)], 10)
+    assert lines(bar) == ["█" * 10, "■ kept 100%"]
 
 
 def test_widgets_never_draw_wider_than_the_console():
@@ -370,3 +411,11 @@ def test_theme_auto_reads_colorfgbg_and_defaults_to_dark():
         assert (theme.good, theme.watch, theme.fix) == ("#0aac23", "#fbb315", "#dc3c3d")
         assert set(theme.family) == {"opus", "sonnet", "haiku", "fable", "mythos", "other"}
         assert [theme.family[f] for f in ("opus", "sonnet", "haiku")] == list(theme.categorical[:3])
+
+
+def test_lines_added_and_removed_take_diff_colours_not_status_colours():
+    dark, light = get_theme("dark"), get_theme("light")
+    assert (dark.added, dark.removed) == ("#3fb950", "#f85149")
+    assert (light.added, light.removed) == ("#2da44e", "#cf222e")
+    for theme in (dark, light):
+        assert {theme.added, theme.removed}.isdisjoint({theme.good, theme.watch, theme.fix, theme.na})
