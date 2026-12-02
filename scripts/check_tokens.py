@@ -104,7 +104,8 @@ def main() -> int:
     print(f"{'responses':>15}: independent {responses:>15,}  archive {got_responses:>15,}  {'ok' if same else 'DIFF'}")
     same = refusals == got_refusals
     ok &= same
-    print(f"{'429 by window':>15}: independent {dict(refusals)}  archive {dict(got_refusals)}  {'ok' if same else 'DIFF'}")
+    print(f"{'429 by window':>15}: independent {dict(refusals)}  archive {dict(got_refusals)}",
+          "ok" if same else "DIFF")
     print("RESULT:", "all equal" if ok else "differences found")
     return 0 if ok else 1
 
