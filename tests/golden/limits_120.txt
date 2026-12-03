@@ -1,0 +1,29 @@
+Limits · last 30 days (Nov 3 – Dec 2) · cost = API-equivalent at list price
+5-hour window · peak 100% on Nov 7 · full 4 times
+100% ┤  ▁ █  █  █               ▄ █
+     │  █ █▁ █  █       ▁       █▆█
+ 50% ┤▆▇█▆██ █▅ █      ▇█  █▇   ███
+  0% ┼██████ ██ █    █ ██  ██   ███
+Weekly window · peak 64% on Nov 8 · never full
+          ▲ 64% Nov 8
+60% ┤    ▅█
+    │   ▁██    ▅               ▇ ▃
+30% ┤  ▄███ ▁▅ █       ▆   ▆   █▂█
+ 0% ┼▂▆████ ██ █    ▃ ██  ▄█   ███
+Limit hits · 4 refused · 5h 3 · weekly 1
+1 ┤█     █               █      █
+  │█     █               █      █
+0 ┼█▁▁▁▁▁█▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁█▁▁▁▁▁▁█
+5-hour blocks · 32 in this period · the newest 10
+Start         Tokens   Cost            $/hour
+─────────────────────────────────────────────────────
+Dec 2 21:00    13.2M  $7.12  ███████▋   $3.37  active
+Dec 2 16:00     1.8M  $2.05  ██▏        $0.50
+Dec 2 11:00     2.9M  $5.63  ██████     $2.07
+Dec 1 17:00     1.3M  $1.41  █▌         $2.52
+Nov 27 21:00   64.5K  $0.03  ▏              —
+Nov 27 16:00    448K  $0.32  ▍          $0.14
+Nov 26 19:00    1.7M  $1.56  █▋         $4.45
+Nov 25 08:00    2.1M  $2.46  ██▋        $1.15
+Nov 24 21:00    1.3M  $1.56  █▋         $2.62
+Nov 23 23:00    1.2M  $0.91  █          $1.24
