@@ -6,7 +6,7 @@ to your plan's limits, and which habits cost you the most. It reads Claude Code'
 archive of the numbers (never the text) that outlives Claude Code's cleanup of old sessions, and judges your habits by
 rules, without spending a token.
 
-![ccstat: tiles with the cost, sessions, tokens, code, context and active days of the last 30 days, the cost per day, a year of activity, the top projects, models, spend by kind of token, the limits and the verdict of the habit checks](demo/overview.svg)
+![ccstat in a terminal: the main screen with the cost, sessions, tokens, code, context and active days of the last 30 days, the cost per day, a year of activity, the top projects, models, limits and the verdict of the habit checks; then ccstat habits with strengths and opportunities, ccstat code with lines added and removed per day, ccstat context, ccstat time with a calendar of the year, and ccstat models](demo/ccstat.svg)
 
 ## Install
 
@@ -25,7 +25,7 @@ what is missing and then the `ccstat` command:
 | Python | runs `ccstat` (3.11 or later) | downloaded by uv for `ccstat` alone; a Python already on the computer is not used |
 | `ccstat` | this tool, with [rich](https://github.com/Textualize/rich) to draw | `uv tool install` from the `main` branch on GitHub |
 
-It prints what it did, for example `Installed ccstat 0.1.0`. When `~/.local/bin` is not on your PATH yet, the script
+It prints what it did, for example `Installed ccstat 0.2.0`. When `~/.local/bin` is not on your PATH yet, the script
 adds it in your shell's profile (`uv tool update-shell`) and asks you to open a new terminal.
 
 On Ubuntu and Debian `curl` may be missing: `sudo apt install curl`.
@@ -70,8 +70,13 @@ when it has not. This was checked with uv 0.13.6 against a local server that ans
 ```bash
 ccstat                             # the last 30 days at a glance, and a year of activity
 ccstat --period 90d --project api  # 90 days of the projects whose path contains "api"
+ccstat habits                      # which habits cost you the most, and what to do
 ccstat projects                    # a table of projects
+ccstat project payments            # one project in detail
 ccstat sessions --sort ctx         # the sessions that filled the context most
+ccstat session 3f2a                # one session in detail, by the first characters of its id
+ccstat code                        # lines added and removed per day
+ccstat weekly --breakdown          # tokens and cost per week, and each model's cost
 ccstat time --metric cost          # a calendar of the year by cost
 ccstat limits                      # the 5-hour and weekly windows
 ccstat sessions --json             # the same numbers, for a script
@@ -80,10 +85,19 @@ ccstat sessions --json             # the same numbers, for a script
 | Command | Shows |
 |---|---|
 | `ccstat` | the main screen: tiles with trends against the previous period (cost, sessions and prompts, tokens, code, context, active days), cost per day, a calendar of the last 12 months, the top projects, models, spend by kind of token, the limits and the [verdict](#the-verdict) |
+| `ccstat habits` | the [habit checks](#the-verdict) in four dimensions: the verdict, up to three strengths and three opportunities with what to do and the share of your usage each is about, the trend against the previous period, and every check in detail with its docs page |
 | `ccstat projects` | each project: cost and share, sessions, cost per session, context, lines added and removed, files changed, cost in each of the last 12 weeks |
+| `ccstat project NAME` | one project in detail, found by its name or part of it: cost, sessions, tokens, code and context, its cost per day, its costliest sessions, models, tools and the habit checks on it alone |
 | `ccstat sessions` | the top 20 sessions by cost: start, project, title, model, time, prompts, cost, peak context, lines, and the share that subagents and workflows spent |
-| `ccstat time` | a calendar of the last 12 months, prompts by weekday and hour, active days, streaks, the most active day |
+| `ccstat session ID` | one session in detail, found by the first characters of its id: cost per hour, tokens by kind, the main thread, subagents and workflows apart, tools, edits, compactions, and its cost against Claude Code's own |
+| `ccstat code` | lines added and removed per day as bars on both sides of one axis, by project and by kind of agent, files created and edited, commits, pushes, pull requests, web pages fetched and the cost per 100 lines |
+| `ccstat context` | the sessions' peak context in bins of their model's window, turns over 200K and 400K, compactions, each project's base context, cache hits of the main thread and the agents, and the cache rebuilt after breaks with its cost |
+| `ccstat tools` | tool calls with their errors and denials, MCP servers, skills, subagent types, and workflow runs with their agents, tokens and cost |
+| `ccstat models` | each model's cost, share and tokens, and its cost by kind of agent (main thread, subagents, workflows) and by effort |
+| `ccstat daily`, `weekly`, `monthly` | a table of each day, week or month with its tokens by kind and its cost: the last 30 days, 12 weeks or 12 months |
+| `ccstat time` | a calendar of the last 12 months, prompts by weekday and hour, active days, streaks, the most active day, and the time Claude worked beside your active time |
 | `ccstat limits` | how full the 5-hour and weekly windows ran each day, the requests refused because a window was full, and the 5-hour blocks with tokens, cost and burn rate |
+| `ccstat verify` | each session's cost and lines against what Claude Code recorded itself, the spread of the ratios with the sessions far below it flagged, and a check against [ccusage](https://github.com/ccusage/ccusage) when it is installed |
 | `ccstat prices` | the price table behind every dollar figure |
 | `ccstat record` | keeps a snapshot of the status line's JSON, read from stdin ([Limits history](#limits-history)) |
 | `ccstat sync` | brings the archive up to date and prints nothing, for a hook ([Keep more history](#keep-more-history)) |
@@ -97,48 +111,78 @@ Every command takes these flags:
 | `--since`, `--until YYYY-MM-DD` | the first and the last day, both included |
 | `--project NAME` | only the projects named NAME or whose path contains it |
 | `--model MODEL` | only a model id or a family: `opus`, `sonnet`, `haiku`… |
-| `--json`, `--csv` | the screen's numbers as JSON, or its table as CSV (`projects`, `sessions`, `time`, `limits`) |
+| `--json`, `--csv` | the screen's numbers as JSON, or its table as CSV (every screen but the main one and `prices`) |
 | `--compact` | fit a terminal of 24 rows |
 | `--anonymize` | show project-a, project-b… and session-a… in place of project names, paths and titles, for screenshots |
 | `--tz ZONE` | count days in this time zone, such as `Europe/Kyiv`, not the system's |
-| `--color auto\|always\|never`, `--theme auto\|dark\|light`, `--width N` | how it is drawn |
+| `--color auto\|always\|never`, `--theme auto\|dark\|light`, `--width N` | how it is drawn ([Colours](#colours)) |
 | `--refresh` | read every transcript again |
 
 `ccstat` and `ccstat time` take `--metric prompts|sessions|cost|tokens|hours|lines` for the calendar, and
-`ccstat time` takes `--year 2026`. `ccstat projects` and `ccstat sessions` take `--sort` and `--top N`.
-`--no-advice` leaves the verdict out of the main screen. `ccstat COMMAND --help` lists everything.
+`ccstat time` takes `--year 2026`. `ccstat projects` and `ccstat sessions` take `--sort` and `--top N`, `ccstat verify`
+takes `--top N` and `--no-ccusage`, and `ccstat daily`, `weekly` and `monthly` take `--breakdown` for each model's
+cost under each row. `--no-advice` leaves the verdict out of the main screen and of `ccstat project`, and the
+strengths, opportunities and advice out of `ccstat habits`. `ccstat COMMAND --help` lists everything.
 
 The first run reads all your transcripts, a few seconds for a few GB; after that, only the files that changed.
+
+### Colours
+
+`--theme auto`, the default, picks the dark or the light theme by your terminal's background: by `COLORFGBG` when
+the terminal sets it, else by the colour the terminal answers when asked (OSC 11, waiting 100 ms at most, and only
+when the output is a terminal). With no answer it takes the dark theme; `--theme light` or `--theme dark` decides.
+Text keeps your terminal's own colour, so only the marks change with the theme.
+
+Colours are 24-bit when `COLORTERM` is `truecolor` or `24bit`, 256 when `TERM` ends in `256color` or `kitty`, and
+else the 16 standard ones. In 16 colours the four blues of a calendar would look alike, so the calendars draw their
+levels by how much of the cell they fill, `· ░ ▒ ▓ █`. A status always carries its word (`✓ GOOD`, `▲ WATCH`,
+`✗ FIX`, `· N/A`), whatever colour the terminal makes of it.
 
 ### The verdict
 
 The main screen grades four sides of how you work, each by the worst of its checks: limits, quality, autonomy and
-spend. It shows the problems worth acting on first, each with a figure and what to do, then your strengths. A check
-needs a minimum sample in the period (10 sessions for most); below it the check says N/A.
+spend. It shows the problems worth acting on first, each with a figure and what to do, then your strengths. A problem
+is shown when it is about a tenth of your usage or more, as `/usage` advises, or when the failure it counts happened
+five times. `ccstat habits` shows the whole report: up to three strengths and three opportunities, each side against
+the previous period, and every check with its figure, target, advice and page of Claude Code's docs. A check needs a
+minimum sample in the period (10 sessions for most); below it the check says N/A.
 
 | Check | Side | Looks at | Good |
 |---|---|---|---|
 | L1 | limits | requests refused (429) because a window was full | none |
-| L2 | limits | days on which the 5-hour window reached 90 % or the weekly one 80 % ([snapshots](#limits-history)) | none |
 | A3 | limits | the share of usage at max effort | under 10 % |
+| L2 | limits | days on which the 5-hour window reached 90 % or a weekly one 80 % ([snapshots](#limits-history)) | none |
+| A5 | limits | the agents' usage on Opus, Fable or Mythos, once agents spend 30 % of the cost | under 50 % |
+| A6 | limits | workflow runs with more than 25 agents or 1.5M tokens | none |
+| B1 | limits | the main thread's cost on turns with more than 400K tokens of context | under 10 % |
 | C1 | quality | sessions that edit code and run a test, lint or build after the last edit | 70 % or more |
 | D1 | quality | edits that fail, and calls of each MCP server that fail | under 2 % and 5 % |
+| D2 | quality | hooks that failed, so that the action went ahead without their check | none |
+| B3 | quality | the lines of the longest `CLAUDE.md` or `AGENTS.md` (counted, never kept) | 200 or fewer |
 | E1 | autonomy | tool calls that waited for your permission | under 1 in 100 |
+| C3 | autonomy | sessions in which you interrupted Claude 3 times or more | none |
 | A0 | spend | dollars per active day (Claude Code's docs: $13 on average, under $30 for 90 % of people) | $30 or less |
 | A1 | spend | cache reads as a share of all input, for the main thread and for agents | 90 % or more |
 | A2 | spend | what writing the cache again after breaks cost, as a share of the main thread's cost | under 3 % |
 
-The thresholds, texts and links are in [`checks.toml`](src/ccstat/metrics/checks.toml). To turn checks off, list them
-in `CCSTAT_MUTE`, as in `CCSTAT_MUTE=A3,D1 ccstat`.
+`ccstat habits` also shows two figures for information, never graded: F1, the rhythm of your work (active days, the
+longest streak, the busiest hour, weekends), and F2, the share of your active time with two sessions or more at once.
+The thresholds, texts and links are in [`checks.toml`](src/ccstat/metrics/checks.toml). To turn checks or figures
+off, list them in `CCSTAT_MUTE`, as in `CCSTAT_MUTE=A3,D1 ccstat`.
 
 ## Screens
 
 The screens fit terminals from 60 columns up, and `--compact` fits 24 rows. These are drawn from made-up data
-([`demo/render_svg.py`](demo/render_svg.py)).
+([`demo/render_svg.py`](demo/render_svg.py)); the animation at the top is recorded from the same data in a terminal
+([`demo/record_gif.py`](demo/record_gif.py)), also as a [GIF](demo/ccstat.gif).
 
-`ccstat time`: a calendar of the year, prompts by weekday and hour, streaks.
+`ccstat`: the last 30 days at a glance.
 
-![ccstat time: active days, streaks and the most active day; a calendar of the last 12 months, blank before the data starts; prompts by weekday and hour](demo/time.svg)
+![ccstat: tiles with the cost, sessions, tokens, code, context and active days of the last 30 days, the cost per day, a year of activity, the top projects, models, spend by kind of token, the limits and the verdict of the habit checks](demo/overview.svg)
+
+`ccstat habits`: the verdict, strengths, opportunities and every check.
+
+![ccstat habits: the verdict in four dimensions, three strengths, three opportunities with what to do and the docs page, the trend against the previous period, the 15 checks in detail and two figures for information](demo/habits.svg)
 
 `ccstat projects`: what each project cost and what was done in it.
 
@@ -147,6 +191,30 @@ The screens fit terminals from 60 columns up, and `--compact` fits 24 rows. Thes
 `ccstat sessions`: the sessions that cost the most.
 
 ![ccstat sessions: the top 20 sessions by cost with start, project, title, model, time, prompts, cost, context, lines and the share of agents](demo/sessions.svg)
+
+`ccstat code`: the lines Claude added and removed.
+
+![ccstat code: lines added and removed per day as bars on both sides of one axis, the share of the main thread, subagents and workflows, commits, pushes and pull requests, web pages fetched, and lines by project](demo/code.svg)
+
+`ccstat context`: how full the context ran and how well the cache held.
+
+![ccstat context: turns, long turns, compactions, cache hits and rebuilds after breaks, the sessions' peak context in bins of 10 % of the window, and each project's base context](demo/context.svg)
+
+`ccstat tools`: tool calls, their errors, MCP servers, agents and workflows.
+
+![ccstat tools: calls, errors, error rate and denials per tool and per MCP server, skills, subagent types, and workflow runs with their agents, tokens and cost](demo/tools.svg)
+
+`ccstat models`: what each model cost, by kind of agent and by effort.
+
+![ccstat models: each model's cost, share, tokens and split between the main thread, subagents and workflows, then each model's cost by effort](demo/models.svg)
+
+`ccstat daily`: tokens and cost per day (`weekly` and `monthly` per week and month).
+
+![ccstat daily: a table of the last 30 days with input, output, cache write, cache read and total tokens and the cost of each day, and the total](demo/daily.svg)
+
+`ccstat time`: a calendar of the year, prompts by weekday and hour, streaks.
+
+![ccstat time: active days, streaks, the most active day and the time Claude worked; a calendar of the last 12 months, blank before the data starts; prompts by weekday and hour](demo/time.svg)
 
 `ccstat limits`: the 5-hour and weekly windows, refused requests and 5-hour blocks.
 
@@ -175,7 +243,7 @@ The screens fit terminals from 60 columns up, and `--compact` fits 24 rows. Thes
 - **Against Claude Code's own figure.** For the same tokens these rates give exactly the dollars that Claude Code
   records for a session. But some calls, such as Claude Code's background calls to Haiku, never reach the
   transcripts: in the author's data the transcripts hold about 97 % of what Claude Code counted, so expect `ccstat` a
-  few percent below `/usage`.
+  few percent below `/usage`. `ccstat verify` compares the two for each session.
 - **Lines added and removed** are counted as Claude Code counts them in its own records: the lines of each Edit,
   Write, MultiEdit and NotebookEdit, by the session and its agents, and every line of a file Claude creates, where a
   final newline adds one more. Checked against Claude Code's own count, the totals agree exactly in 242 of 252
@@ -185,7 +253,8 @@ The screens fit terminals from 60 columns up, and `--compact` fits 24 rows. Thes
   model's context window. A session's peak is its fullest response; a subagent's context is its own.
 - **Days** are your local days (or those of `--tz`), daylight saving time included; a session over midnight counts in
   both days. Active time adds up the time between prompts, responses and tool results, counting a pause as 5 minutes
-  at most.
+  at most. Claude's time is the union of the turns Claude worked on, in every session, so turns that ran side by
+  side count once.
 - **Limit hits.** A request refused with 429 because the 5-hour or weekly window was full leaves an error in the
   transcript; `ccstat limits` counts them by window, and check L1 grades them. A 5-hour block starts on the full UTC
   hour of the first response after the last block ended, as ccusage counts them.
@@ -230,7 +299,8 @@ when Claude Code sends `rate_limits`, which its docs say it does for Pro, Max an
 
 - `ccstat` reads Claude Code's folder (`~/.claude` or `$CLAUDE_CONFIG_DIR`) and never writes to it. It does not open
   `*.key` files, `shell-snapshots/` or `paste-cache/`, and skips the transcript lines that hold your last prompt or
-  account ids without decoding them.
+  account ids without decoding them. Check B3 counts the lines of `CLAUDE.md` and `AGENTS.md` in the folders your
+  sessions began in and keeps nothing else of them.
 - Its archive holds numbers, times, ids, the names of models, tools, MCP servers, skills and slash commands, project
   folders, the paths of changed files, session titles and the `repo#number` of pull requests. It never keeps the text
   of your prompts, Claude's replies, commands or files.
@@ -251,7 +321,8 @@ All optional:
 | `TZ` | the system's time zone | the zone days are counted in, unless `--tz` is given |
 | `NO_COLOR` | unset | any value turns colours off, unless `--color always` |
 | `FORCE_COLOR` | unset | colours even into a pipe |
-| `COLORFGBG` | unset | set by some terminals; a light background picks the light theme with `--theme auto` |
+| `COLORFGBG` | unset | set by some terminals; a light background picks the light theme with `--theme auto`, and without it `ccstat` asks the terminal ([Colours](#colours)) |
+| `COLORTERM`, `TERM` | set by the terminal | how many colours to draw: 24-bit, 256 or 16 ([Colours](#colours)) |
 | `COLUMNS` | the terminal's width; 80 in a pipe | the width to draw for, when `--width` is not given |
 | `CCSTAT_NOW` | the current time | an ISO 8601 time to show the screens at, for demos |
 | `CCSTAT_DEBUG` | unset | `1` shows the full traceback of an error |
@@ -313,6 +384,8 @@ from `~/.claude/settings.json` yourself.
 - **A warning that the archive was set aside.** The archive was damaged. `ccstat` kept it as
   `archive-<id>.db.corrupt-<time>` beside a new one, and fills the new one from the transcripts still on disk.
 - **`ccstat update` says uv is not on PATH, or that uv does not run.** Run the install command; it installs uv too.
+- **The colours suit the other background.** Your terminal neither sets `COLORFGBG` nor answers the question about
+  its background: pass `--theme light` (or `dark`), or set `COLORFGBG='0;15'` for a light background.
 
 ## Development
 
@@ -323,7 +396,8 @@ mise run lint                       # or: uv run --group dev ruff check .
 uv run ccstat                       # run from the checkout
 uv run python demo/make_demo.py /tmp/ccstat-demo     # made-up data, then:
 CLAUDE_CONFIG_DIR=/tmp/ccstat-demo CCSTAT_DATA_DIR=/tmp/ccstat-demo-data uv run ccstat
-uv run python demo/render_svg.py    # draw demo/*.svg again
+uv run python demo/render_svg.py    # draw the screenshots, demo/*.svg, again
+uv run python demo/record_gif.py    # record demo/ccstat.svg and .gif again (tmux; the GIF: ffmpeg, Chrome)
 python3 scripts/privacy_check.py    # before a push: nothing private in the files git tracks
 ```
 

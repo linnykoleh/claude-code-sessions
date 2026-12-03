@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.2.0 (2026-12-03)
+
+A screen for each part of the main one, the habit checks in full, and a demo to watch.
+
+- **`ccstat habits`**: the verdict in four dimensions, up to three strengths and three opportunities, each with the
+  share of your usage it is about and its page of Claude Code's docs, each dimension against the previous period when
+  the transcripts cover it, and every check in detail. Six new checks: A5 (the agents' model), A6 (workflow size), B1
+  (main-thread turns over 400K), D2 (hook failures), B3 (the lines of CLAUDE.md and AGENTS.md, counted and never kept)
+  and C3 (interruptions); and two figures for information, F1 (the rhythm of your work) and F2 (parallel sessions).
+- **`ccstat project NAME`** and **`ccstat session ID`**: one project, found by part of its name, or one session, found
+  by the first characters of its id, in detail.
+- **`ccstat code`**: lines added and removed per day as bars on both sides of one axis, by project and by kind of
+  agent, files created and edited, commits, pushes, pull requests, web pages and the cost per 100 lines.
+- **`ccstat context`**: the sessions' peak context in bins of their model's window, turns over 200K and 400K,
+  compactions, each project's base context, cache hits, and the cache rebuilt after breaks with its cost.
+- **`ccstat tools`**: tool calls with their errors and denials, MCP servers, skills, subagent types, and workflow runs
+  with their agents, tokens and cost.
+- **`ccstat models`**: each model's cost, share and tokens, and its cost by kind of agent and by effort.
+- **`ccstat daily`**, **`weekly`** and **`monthly`**: tokens by kind and cost per day, week or month; `--breakdown`
+  adds each model's cost.
+- **`ccstat verify`**: each session's cost and lines against what Claude Code recorded itself, the spread of the
+  ratios with the sessions far below it flagged, and an offline check against ccusage when it is installed.
+- **`ccstat time`** shows the time Claude worked, the union of its turns, beside your active time.
+- **Colours**: `--theme auto` asks the terminal for its background colour (OSC 11, 100 ms at most) when `COLORFGBG`
+  does not say; in a terminal of 16 colours the calendars draw their levels by density, `· ░ ▒ ▓ █`.
+- **A demo**, recorded in a terminal from made-up data as an animated SVG and a GIF (`demo/record_gif.py`), and
+  screenshots of the new screens in the README.
+- **Fixes**: `ccstat update` takes the first uv that runs, from `~/.local/bin` first, then each one on PATH.
+
 ## 0.1.0 (2026-12-03)
 
 The first release: statistics of your Claude Code usage in the terminal.

@@ -6,6 +6,8 @@ Badge and Tile.
 - No data is never drawn as zero: a blank cell is no data, '·' (or '▁' in columns) is zero.
 - Colour sits on the marks only. Labels and legends keep text colours, so the output reads the same without
   colour, except for the heat levels, which need it.
+- In 16 colours the heat ramp's blues fall on one or two of the terminal's colours, so there the heat levels are
+  drawn by how much of the cell they fill, · ░ ▒ ▓ █, all in the accent colour.
 - Values are printed beside the marks (legends, axis labels, the peak), since a terminal has no tooltips."""
 
 from __future__ import annotations
@@ -27,6 +29,8 @@ UP = "▁▂▃▄▅▆▇█"  # 1 to 8 eighths of a cell, filled from the bot
 RIGHT = "▏▎▍▌▋▊▉█"  # 1 to 8 eighths of a cell, filled from the left
 SQUARE = "■"
 ZERO = "·"
+DENSITY = "·░▒▓█"  # the heat levels in 16 colours, from zero to the top level, by how much of the cell they fill
+SIXTEEN_COLORS = ("standard", "windows")  # rich's names for a terminal of the 16 standard colours
 MARK = "▲"
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 ROW_LABEL = 5  # "Mon  " in front of the calendar and punch card rows
@@ -95,12 +99,22 @@ class _Levels:
         return entries
 
 
-def _heat_cell(levels: _Levels, value: float | None, theme: Theme) -> str | tuple[str, str]:
+def _dense(console: Console) -> bool:
+    """Whether the heat levels are drawn by density: in 16 colours, where the ramp cannot show them."""
+    return console.color_system in SIXTEEN_COLORS
+
+
+def _heat_mark(level: int, theme: Theme, *, dense: bool) -> tuple[str, str]:
+    """The mark of a heat level above zero: ■ in the ramp's colour, or in 16 colours its density in the accent."""
+    return (DENSITY[level], theme.accent) if dense else (SQUARE, theme.heat[level])
+
+
+def _heat_cell(levels: _Levels, value: float | None, theme: Theme, *, dense: bool) -> str | tuple[str, str]:
     value = _finite(value)
     if value is None:
         return " "
     level = levels.level(value)
-    return (ZERO, theme.muted) if level == 0 else (SQUARE, theme.heat[level])
+    return (ZERO, theme.muted) if level == 0 else _heat_mark(level, theme, dense=dense)
 
 
 class Sparkline:
@@ -259,8 +273,8 @@ class CalendarHeatmap:
     columns, so a span of a few days, which has no name to show, has no row of months either.
 
     A day with no data (None, or not in `days`) is blank and a zero day is '·'; the others are ■ in four levels
-    at the quartiles of the active days in start..end, whatever part is shown. When the weeks do not fit the
-    width, the newest weeks are kept."""
+    at the quartiles of the active days in start..end, whatever part is shown (in 16 colours ░ ▒ ▓ █). When the
+    weeks do not fit the width, the newest weeks are kept."""
 
     def __init__(self, days: Mapping[date, float | None], *, start: date, end: date, theme: Theme,
                  legend_fmt: Callable[[float], str], label: str) -> None:
@@ -281,6 +295,7 @@ class CalendarHeatmap:
 
     def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
         theme = self.theme
+        dense = _dense(console)
         weeks = min(self.weeks, max(1, (options.max_width - ROW_LABEL + 1) // 2))
         mondays = [self.first_monday + timedelta(weeks=w) for w in range(self.weeks - weeks, self.weeks)]
         yield Text(self.label, style=theme.text, no_wrap=True, overflow="ellipsis", end="\n")
@@ -293,9 +308,10 @@ class CalendarHeatmap:
             for i, monday in enumerate(mondays):
                 if i:
                     parts.append(" ")
-                parts.append(_heat_cell(self.levels, self._value(monday + timedelta(days=weekday)), theme))
+                parts.append(_heat_cell(self.levels, self._value(monday + timedelta(days=weekday)), theme,
+                                        dense=dense))
             yield _line(*parts)
-        yield self._legend(options.max_width)
+        yield self._legend(options.max_width, dense=dense)
 
     def _value(self, day: date) -> float | None:
         return self.days.get(day) if self.start <= day <= self.end else None
@@ -316,13 +332,14 @@ class CalendarHeatmap:
         names = "".join(row)
         return _line((" " * ROW_LABEL + names, self.theme.muted)) if names.strip() else None
 
-    def _legend(self, max_width: float) -> Text:
-        """'· 0  ■ ≤2  ■ ≤4  ■ ≤6  ■ >6   blank = no data', without the last part when it does not fit."""
+    def _legend(self, max_width: float, *, dense: bool = False) -> Text:
+        """'· 0  ■ ≤2  ■ ≤4  ■ ≤6  ■ >6   blank = no data' (in 16 colours '· 0  ░ ≤2  ▒ ≤4  ▓ ≤6  █ >6 …'),
+        without the last part when it does not fit."""
         theme = self.theme
         line = _line(" " * ROW_LABEL, (ZERO, theme.muted), (f" {self.legend_fmt(0.0)}", theme.muted))
         for level, text in self.levels.legend(self.legend_fmt):
             line.append("  ")
-            line.append(SQUARE, theme.heat[level])
+            line.append(*_heat_mark(level, theme, dense=dense))
             line.append(f" {text}", theme.muted)
         note = "   blank = no data"
         if line.cell_len + len(note) <= max_width:
@@ -332,8 +349,8 @@ class CalendarHeatmap:
 
 class PunchCard:
     """Activity by weekday and hour: 7 rows (Mon to Sun) by 24 columns (0 to 23), the hours labelled every 3.
-    The marks are the calendar's: '·' for zero, ■ in four levels at the quartiles of the non-zero cells. Below
-    52 columns the hours lose the spaces between them and are labelled every 6."""
+    The marks are the calendar's: '·' for zero, ■ in four levels at the quartiles of the non-zero cells (in 16
+    colours ░ ▒ ▓ █). Below 52 columns the hours lose the spaces between them and are labelled every 6."""
 
     def __init__(self, grid: Mapping[tuple[int, int], float], *, theme: Theme) -> None:
         self.grid = grid
@@ -345,6 +362,7 @@ class PunchCard:
 
     def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
         theme = self.theme
+        dense = _dense(console)
         step = 2 if options.max_width >= ROW_LABEL + 47 else 1
         header = [" "] * (step * 23 + 1)
         for hour in range(0, 24, 6 // step):
@@ -355,7 +373,7 @@ class PunchCard:
             for hour in range(24):
                 if hour and step == 2:
                     parts.append(" ")
-                parts.append(_heat_cell(self.levels, self.grid.get((weekday, hour), 0.0), theme))
+                parts.append(_heat_cell(self.levels, self.grid.get((weekday, hour), 0.0), theme, dense=dense))
             yield _line(*parts)
 
 

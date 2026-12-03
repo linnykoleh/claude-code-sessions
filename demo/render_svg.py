@@ -1,14 +1,14 @@
 """Renders the README's screenshots, demo/*.svg, from made-up data only:
 
-    uv run python demo/render_svg.py               # writes demo/overview.svg, time.svg, projects.svg, sessions.svg
-                                                   # and limits.svg
+    uv run python demo/render_svg.py               # writes demo/<screen>.svg for each screen in SCREENS
     uv run python demo/render_svg.py --out /tmp/x  # somewhere else
 
 It builds the demo's Claude Code folder with make_demo (120 days to Dec 2, 2026) and a month of status-line
 snapshots in a temporary folder, then runs each screen as its command does, at 23:30 UTC on Dec 2, 2026 (late
 enough that the demo's last sessions have ended), in UTC, 110 columns wide, in the dark theme and in 24-bit colour,
 through a console that records what it prints, and saves that with rich's save_svg. The same code gives the same
-files. Nothing is read from the real ~/.claude."""
+files. Nothing is read from the real ~/.claude. demo/record_gif.py records the animated demo from the same data;
+draw both again together."""
 
 from __future__ import annotations
 
@@ -35,9 +35,15 @@ WIDTH = 110
 # file name → the command line after `ccstat`; each also gets the flags in COMMON
 SCREENS = {
     "overview": [],
-    "time": ["time"],
+    "habits": ["habits"],
     "projects": ["projects"],
     "sessions": ["sessions"],
+    "code": ["code"],
+    "context": ["context"],
+    "tools": ["tools"],
+    "models": ["models"],
+    "daily": ["daily"],
+    "time": ["time"],
     "limits": ["limits"],
 }
 COMMON = ["--tz", "UTC", "--width", str(WIDTH), "--theme", "dark", "--color", "always"]

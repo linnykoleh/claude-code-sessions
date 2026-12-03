@@ -1,5 +1,5 @@
-"""Colours: a dark and a light theme, chosen by --theme or, for 'auto', by the terminal's COLORFGBG, and dark
-when nothing says otherwise.
+"""Colours: a dark and a light theme, chosen by --theme or, for 'auto', by the terminal's background: COLORFGBG when
+the terminal sets it, else the colour the terminal answers to OSC 11, and dark when neither says.
 
 The palettes passed the dataviz skill's validator (docs/research/2026-12-02-viz.md §3): one categorical set for
 both backgrounds, a blue heat ramp that flips with the background, and fixed status colours. Lines added and
@@ -8,13 +8,22 @@ removed take GitHub's diff green and red, so they never read as a status. Text k
 
 from __future__ import annotations
 
+import math
 import os
-from collections.abc import Mapping
+import re
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
 CATEGORICAL = ("#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23")
 STATUS: Mapping[str, str] = MappingProxyType({"good": "#0aac23", "watch": "#fbb315", "fix": "#dc3c3d", "na": "#8c8c8c"})
+# A terminal's reply to OSC 11: 'ESC ] 11 ; rgb:RRRR/GGGG/BBBB' ended by BEL or ST, each part of 1 to 4 hex digits
+# as X11 writes colours; some terminals give an alpha part too ('rgba:RRRR/GGGG/BBBB/AAAA').
+OSC11_REPLY = re.compile(r"\x1b\]11;rgba?:([0-9a-f]{1,4})/([0-9a-f]{1,4})/([0-9a-f]{1,4})(?:/[0-9a-f]{1,4})?"
+                         r"(?:\x07|\x1b\\)", re.IGNORECASE)
+# The relative luminance above which black text has more contrast than white (WCAG 2), where (Y + 0.05) / 0.05 =
+# 1.05 / (Y + 0.05): a background past it is light. #767676 is the first gray past it.
+LIGHT_ABOVE = math.sqrt(1.05 * 0.05) - 0.05  # 0.179
 
 
 @dataclass(frozen=True)
@@ -85,13 +94,45 @@ LIGHT = Theme(
 THEMES: Mapping[str, Theme] = MappingProxyType({"dark": DARK, "light": LIGHT})
 
 
-def get_theme(name: str = "auto", env: Mapping[str, str] = os.environ) -> Theme:
+def get_theme(name: str = "auto", env: Mapping[str, str] = os.environ, *,
+              ask: Callable[[Mapping[str, str]], str | None] | None = None) -> Theme:
     """'dark', 'light' or 'auto'. Auto reads COLORFGBG ('fg;bg', or 'fg;default;bg' from rxvt): a background of
-    7 or 15 (white) is light; any other value, or no variable, is dark."""
+    7 or 15 (white) is light and any other number dark. When it gives no number, or is not set, the terminal is
+    asked for its background colour (OSC 11, render.console.ask_background); with no answer either, it is dark.
+    `ask` stands in for the terminal, for tests: it takes `env` and returns the terminal's reply or None."""
     if name == "auto":
-        background = env.get("COLORFGBG", "").split(";")[-1].strip()
-        name = "light" if background in ("7", "15") else "dark"
+        name = _colorfgbg(env) or parse_osc11((ask or _ask_terminal)(env)) or "dark"
     try:
         return THEMES[name]
     except KeyError:
         raise ValueError(f"unknown theme: {name} (expected auto, dark or light)") from None
+
+
+def parse_osc11(reply: str | None) -> str | None:
+    """'light' or 'dark' for the background colour in a terminal's reply to OSC 11: light when its relative
+    luminance is past LIGHT_ABOVE. None when the reply holds no colour: no reply, a cut one, or only the reply to
+    DA1 of a terminal that does not know OSC 11."""
+    match = OSC11_REPLY.search(reply or "")
+    if match is None:
+        return None
+    red, green, blue = (_linear(int(part, 16) / (16 ** len(part) - 1)) for part in match.groups())
+    return "light" if 0.2126 * red + 0.7152 * green + 0.0722 * blue > LIGHT_ABOVE else "dark"
+
+
+def _colorfgbg(env: Mapping[str, str]) -> str | None:
+    """'light' or 'dark' by the background number at the end of COLORFGBG; None without a number there."""
+    background = env.get("COLORFGBG", "").split(";")[-1].strip()
+    if not background.isdigit():
+        return None
+    return "light" if background in ("7", "15") else "dark"
+
+
+def _linear(channel: float) -> float:
+    """An sRGB channel, 0 to 1, in linear light, as WCAG 2 computes luminance."""
+    return channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
+
+
+def _ask_terminal(env: Mapping[str, str]) -> str | None:
+    from .console import ask_background  # it brings in rich, which a theme alone does not need
+
+    return ask_background(env)

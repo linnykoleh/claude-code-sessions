@@ -1,6 +1,7 @@
-"""The widgets, the theme and the console: what the charts draw at a given width, with and without colour.
+"""The widgets: what the charts draw at a given width, with and without colour, and in a terminal of 16 colours,
+where the heat levels are drawn by density.
 
-Golden files hold plain text; colours are checked cell by cell on a truecolor console."""
+Golden files hold plain text; colours are checked cell by cell on a truecolor console, or a 16-colour one."""
 
 from __future__ import annotations
 
@@ -8,22 +9,21 @@ import io
 from datetime import date, timedelta
 
 import pytest
+from rich.color import Color, ColorSystem
 from rich.text import Text
 
 from ccstat.render.console import make_console
 from ccstat.render.fmt import fmt_int
-from ccstat.render.theme import get_theme
+from ccstat.render.theme import STATUS, get_theme
 from ccstat.render.widgets import Badge, Bar, CalendarHeatmap, ColumnChart, PunchCard, SegmentedBar, Sparkline, Tile
 
 THEME = get_theme("dark")
 GRAY = "#9c9c9c"
 BLUE = "#338ced"
 LABEL = 5  # the weekday labels in front of the heatmap and punch card grids
-
-
-class FakeTTY(io.StringIO):
-    def isatty(self) -> bool:
-        return True
+TRUECOLOR = {"COLORTERM": "truecolor"}
+SIXTEEN = {"TERM": "xterm"}  # a terminal of the 16 standard colours
+DENSITY = "·░▒▓█"  # the heat levels at 16 colours, from zero to the top level
 
 
 def plain(renderable, width: int = 60) -> str:
@@ -37,9 +37,9 @@ def lines(renderable, width: int = 60) -> list[str]:
     return plain(renderable, width).splitlines()
 
 
-def cells(renderable, width: int = 60) -> list[list[tuple[str, str | None]]]:
-    """Every line as (character, colour) pairs, drawn by a truecolor console."""
-    console = make_console(color="always", width=width, file=io.StringIO(), env={"COLORTERM": "truecolor"})
+def cells(renderable, width: int = 60, env: dict[str, str] = TRUECOLOR) -> list[list[tuple[str, str | None]]]:
+    """Every line as (character, colour) pairs, drawn by a truecolor console, or one that `env` describes."""
+    console = make_console(color="always", width=width, file=io.StringIO(), env=env)
     out = []
     for line in console.render_lines(renderable, console.options, pad=False):
         row = []
@@ -48,6 +48,16 @@ def cells(renderable, width: int = 60) -> list[list[tuple[str, str | None]]]:
             row.extend((char, color) for char in segment.text)
         out.append(row)
     return out
+
+
+def sixteen(renderable, width: int = 60) -> str:
+    """The text a terminal of 16 colours shows. It is rendered, never printed: rich keeps the escape codes of a style
+    once it has printed it, whatever the colours of the console, so a print in 16 colours here would change what
+    later tests print in 24-bit colour. test_console prints a screen in 16 colours in a process of its own."""
+    console = make_console(color="always", width=width, file=io.StringIO(), env=SIXTEEN)
+    assert console.color_system == "standard"
+    return "".join("".join(segment.text for segment in line) + "\n"
+                   for line in console.render_lines(renderable, console.options, pad=False))
 
 
 def days_between(start: date, end: date) -> list[date]:
@@ -146,8 +156,10 @@ def test_column_chart_keeps_the_newest_days_when_narrow():
 # CalendarHeatmap
 
 
-def test_calendar_heatmap_blank_for_no_data_dot_for_zero(golden):
-    start, end = date(2026, 10, 5), date(2026, 11, 29)  # 8 weeks, Monday to Sunday
+def eight_weeks() -> CalendarHeatmap:
+    """Prompts per day over 8 weeks, Monday Oct 5 to Sunday Nov 29, 2026: no data in the first week and a half,
+    then zero on weekends and 1 to 23 on weekdays."""
+    start, end = date(2026, 10, 5), date(2026, 11, 29)
     days: dict[date, float | None] = {}
     for i, day in enumerate(days_between(start, end)):
         if i < 7:
@@ -158,8 +170,12 @@ def test_calendar_heatmap_blank_for_no_data_dot_for_zero(golden):
             days[day] = 0.0
         else:
             days[day] = float((i * 7) % 23 + 1)
-    heatmap = CalendarHeatmap(days, start=start, end=end, theme=THEME, legend_fmt=fmt_int, label="prompts per day")
-    text = plain(heatmap)
+    return CalendarHeatmap(days, start=start, end=end, theme=THEME, legend_fmt=fmt_int, label="prompts per day")
+
+
+def test_calendar_heatmap_blank_for_no_data_dot_for_zero(golden):
+    start = date(2026, 10, 5)
+    text = plain(eight_weeks())
     golden("widgets_calendar_heatmap", text)
     drawn = text.splitlines()
     assert max(len(row) for row in drawn) == 53  # the legend; golden() ignores trailing spaces, so check the width
@@ -248,6 +264,48 @@ def test_punch_card_squeezes_to_one_cell_per_hour_when_narrow():
     assert out[1] == "Mon  " + "·" * 23 + "■"
 
 
+# 16 colours
+
+
+def test_sixteen_colours_draw_density_glyphs(golden):
+    # 8 active days 1..8, two on each level (the quartiles test above), then 6 days of zero
+    start, end = date(2026, 11, 16), date(2026, 11, 29)
+    days = {day: float(i + 1) if i < 8 else 0.0 for i, day in enumerate(days_between(start, end))}
+    heatmap = CalendarHeatmap(days, start=start, end=end, theme=THEME, legend_fmt=fmt_int, label="prompts")
+    drawn, colored = sixteen(heatmap).splitlines(), cells(heatmap, env=SIXTEEN)
+    levels = [1, 1, 2, 2, 3, 3, 4, 4] + [0] * 6
+    for day, level in zip(days_between(start, end), levels, strict=True):
+        assert heat_cell(drawn, start, day) == DENSITY[level], day
+        # one colour for every level, so the density alone tells them apart; zero stays muted
+        assert heat_cell(colored, start, day) == (DENSITY[level], THEME.accent if level else THEME.muted), day
+    assert drawn[9].rstrip() == "     · 0  ░ ≤2  ▒ ≤4  ▓ ≤6  █ >6   blank = no data"
+
+    # The punch card takes the same glyphs; with 256 colours or more, both keep the squares of the heat ramp.
+    card = PunchCard({(1, 14): 9.0, (1, 15): 3.0, (4, 9): 1.0, (4, 10): 6.0}, theme=THEME)
+    grid = [row[LABEL::2] for row in sixteen(card).splitlines()[1:]]
+    assert (grid[4][9], grid[1][15], grid[4][10], grid[1][14]) == ("░", "▒", "▓", "█")
+    assert grid[0] == "·" * 24
+    for env in (TRUECOLOR, {"TERM": "xterm-256color"}):
+        assert heat_cell(cells(heatmap, env=env), start, start) == ("■", THEME.heat[1]), env
+        assert cells(card, env=env)[2][LABEL + 2 * 14] == ("■", THEME.heat[4]), env
+
+    # Blank is still no data and '·' zero, and the calendar keeps its width.
+    text = sixteen(eight_weeks())
+    golden("widgets_calendar_heatmap_16", text)
+    assert max(len(row) for row in text.splitlines()) == 53
+    assert [heat_cell(text.splitlines(), date(2026, 10, 5), day) for day in (
+        date(2026, 10, 5), date(2026, 10, 13), date(2026, 10, 17))] == [" ", " ", "·"]
+
+
+def test_sixteen_colours_keep_the_words_of_statuses():
+    for status, word in (("good", "✓ GOOD"), ("watch", "▲ WATCH"), ("fix", "✗ FIX"), ("na", "· N/A")):
+        assert sixteen(Badge(status)) == word + "\n"  # the word says it, whatever colour the glyph gets
+        assert cells(Badge(status), env=SIXTEEN)[0][:2] == [(word[0], STATUS[status]), (" ", None)]
+    # and the glyphs get four different colours of the 16, the ones rich prints in their place
+    standard = {Color.parse(color).downgrade(ColorSystem.STANDARD).number for color in STATUS.values()}
+    assert len(standard) == 4 and standard <= set(range(16))
+
+
 # SegmentedBar
 
 
@@ -302,79 +360,7 @@ def test_tile_without_width_fits_its_content_and_crops_long_lines():
     assert out[1] == "│ 6.6B tokens, 97… │"
 
 
-# Console and theme
-
-
-def test_no_color_output_has_no_escape_codes():
-    day = date(2026, 11, 2)
-    widgets = [
-        Sparkline([1, None, 3], style=GRAY, last_style=BLUE),
-        Bar(3, 8, 4, style=BLUE),
-        ColumnChart([(day, 1.0), (day + timedelta(days=1), 9.0)], theme=THEME, value_fmt=str),
-        CalendarHeatmap({day: 3.0}, start=day, end=day + timedelta(days=6), theme=THEME, legend_fmt=fmt_int,
-                        label="prompts"),
-        PunchCard({(0, 9): 2.0}, theme=THEME),
-        SegmentedBar([("a", 1.0, BLUE), ("b", 2.0, GRAY)], 20),
-        Badge("fix"),
-        Tile("Cost", [Text("$12.40", style="bold")]),
-    ]
-    for color, env in (("auto", {"NO_COLOR": "1"}), ("never", {})):
-        out = FakeTTY()
-        console = make_console(color=color, file=out, env={**env, "COLORTERM": "truecolor"})
-        assert console.is_terminal
-        for widget in widgets:
-            console.print(widget)
-        assert "\x1b" not in out.getvalue(), color
-
-    out = FakeTTY()  # the same terminal without NO_COLOR gets colour, so the check above means something
-    make_console(file=out, env={"COLORTERM": "truecolor"}).print(Badge("fix"))
-    assert "\x1b[" in out.getvalue()
-
-
-def test_color_always_writes_colour_into_a_pipe_even_with_no_color_set():
-    out = io.StringIO()
-    make_console(color="always", file=out, env={"NO_COLOR": "1", "COLORTERM": "truecolor"}).print(Badge("good"))
-    assert "\x1b[" in out.getvalue()
-
-
-def test_console_without_tty_uses_80_columns_or_columns_env():
-    assert make_console(file=io.StringIO(), env={}).width == 80
-    assert make_console(file=io.StringIO(), env={"COLUMNS": "100"}).width == 100
-    assert make_console(file=io.StringIO(), env={"COLUMNS": "100"}, width=60).width == 60
-    with pytest.raises(ValueError, match="sometimes"):
-        make_console(color="sometimes")
-
-
-def test_console_takes_colour_depth_from_colorterm_and_term():
-    def depth(env: dict[str, str], color: str = "always") -> str | None:
-        return make_console(color=color, file=FakeTTY(), env=env).color_system
-
-    assert depth({"COLORTERM": "truecolor"}) == depth({"COLORTERM": "24bit", "TERM": "xterm-256color"}) == "truecolor"
-    assert depth({"TERM": "xterm-256color"}) == depth({"TERM": "xterm-kitty"}) == "256"
-    assert depth({"TERM": "xterm"}) == depth({}) == "standard"
-    assert depth({"TERM": "dumb", "COLORTERM": "truecolor"}, color="auto") is None  # a dumb terminal has no colour
-    assert depth({"TERM": "dumb"}) == "standard"  # unless --color always asks for it
-
-
-def test_force_color_makes_any_output_a_terminal_unless_it_is_empty():
-    out = io.StringIO()
-    forced = make_console(file=out, env={"FORCE_COLOR": "1", "COLORTERM": "truecolor"})
-    assert forced.is_terminal and forced.color_system == "truecolor"
-    forced.print(Badge("good"))
-    assert "\x1b[" in out.getvalue()
-    assert make_console(file=io.StringIO(), env={"FORCE_COLOR": "1", "NO_COLOR": "1"}).color_system is None
-    assert not make_console(file=io.StringIO(), env={"FORCE_COLOR": ""}).is_terminal  # empty is not set
-    assert make_console(file=FakeTTY(), env={"FORCE_COLOR": ""}).is_terminal  # so the file decides
-
-
-def test_console_reads_the_env_it_is_given_and_not_os_environ(monkeypatch):
-    for name, value in {"COLORTERM": "truecolor", "TERM": "xterm-256color", "FORCE_COLOR": "1", "NO_COLOR": "1",
-                        "COLUMNS": "33"}.items():
-        monkeypatch.setenv(name, value)
-    pipe = make_console(file=io.StringIO(), env={})
-    assert (pipe.is_terminal, pipe.width, pipe.color_system) == (False, 80, None)
-    tty = make_console(file=FakeTTY(), env={})
-    assert (tty.is_terminal, tty.color_system, tty.no_color) == (True, "standard", False)
+# Any widget
 
 
 def test_widgets_draw_nan_and_infinity_as_no_data():
@@ -408,31 +394,3 @@ def test_widgets_never_draw_wider_than_the_console():
     for width in (60, 40):
         for widget in widgets:
             assert max(len(row) for row in lines(widget, width=width)) <= width, (width, type(widget).__name__)
-
-
-def test_theme_auto_reads_colorfgbg_and_defaults_to_dark():
-    assert get_theme("auto", env={}).name == "dark"
-    for value, name in [("15;0", "dark"), ("0;15", "light"), ("0;7", "light"), ("7;0", "dark"),
-                        ("0;default;15", "light"), ("0;8", "dark"), ("garbage", "dark")]:
-        assert get_theme("auto", env={"COLORFGBG": value}).name == name, value
-    assert get_theme("dark", env={"COLORFGBG": "0;15"}).name == "dark"
-    assert get_theme("light", env={}).name == "light"
-    with pytest.raises(ValueError, match="blue"):
-        get_theme("blue")
-
-    dark, light = get_theme("dark"), get_theme("light")
-    assert dark.heat == ("#383838", "#1b64be", "#338ced", "#84b9f3", "#cce3fd")
-    assert light.heat == ("#efefef", "#84b9f3", "#338ced", "#1b64be", "#0e3d7e")
-    assert dark.categorical == light.categorical == ("#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23")
-    for theme in (dark, light):
-        assert (theme.good, theme.watch, theme.fix) == ("#0aac23", "#fbb315", "#dc3c3d")
-        assert set(theme.family) == {"opus", "sonnet", "haiku", "fable", "mythos", "other"}
-        assert [theme.family[f] for f in ("opus", "sonnet", "haiku")] == list(theme.categorical[:3])
-
-
-def test_lines_added_and_removed_take_diff_colours_not_status_colours():
-    dark, light = get_theme("dark"), get_theme("light")
-    assert (dark.added, dark.removed) == ("#3fb950", "#f85149")
-    assert (light.added, light.removed) == ("#2da44e", "#cf222e")
-    for theme in (dark, light):
-        assert {theme.added, theme.removed}.isdisjoint({theme.good, theme.watch, theme.fix, theme.na})
