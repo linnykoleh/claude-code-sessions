@@ -4,8 +4,8 @@ with the busiest hour and the shares of late and weekend prompts. A period that 
 instead.
 
 The four tiles stand in a row from FOUR_TILES columns, within the 110 columns a whole year's calendar takes, and in
-two rows of two below; the calendar keeps its newest weeks when the year does not fit. Days without data stay blank
-and hours without data are not drawn as zero.
+two rows of two below; the calendar keeps its newest weeks when the year does not fit, and its label then says how
+many it draws. Days without data stay blank and hours without data are not drawn as zero.
 
 --compact fits a 24-row terminal: the tiles become three lines, the streak on the line of the active days, the blank
 rows between the parts go, and the cost caption stays on the title line, which then cuts the period short when it
@@ -45,8 +45,8 @@ def render_time(tv: TimeView, theme: Theme, *, width: int, compact: bool = False
                      Text("ccstat reads $CLAUDE_CONFIG_DIR, else ~/.claude.", style=theme.muted),
                      Text("Try another --year, or --period all.", style=theme.muted))
     if compact:  # 1 + 3 + 10 + 10 rows
-        return Group(*title, _stat_lines(tv, theme), _calendar(tv, theme), *_hours(tv, theme))
-    return Group(*title, *_tiles(tv, theme, width), Text(), _calendar(tv, theme), Text(), *_hours(tv, theme))
+        return Group(*title, _stat_lines(tv, theme), _calendar(tv, theme, width), *_hours(tv, theme))
+    return Group(*title, *_tiles(tv, theme, width), Text(), _calendar(tv, theme, width), Text(), *_hours(tv, theme))
 
 
 def _title(tv: TimeView, theme: Theme, width: int, compact: bool) -> list[Text]:
@@ -114,11 +114,16 @@ def _stat_lines(tv: TimeView, theme: Theme) -> Table:
     return grid
 
 
-def _calendar(tv: TimeView, theme: Theme) -> CalendarHeatmap:
+def _calendar(tv: TimeView, theme: Theme, width: int) -> CalendarHeatmap:
+    """The period's calendar under '<metric> per day · <the period's total>', which goes on with 'the newest N weeks'
+    when the period has more weeks than `width` columns hold: the calendar draws those alone."""
     total = "no data" if tv.total is None else f"{fmt_metric(tv.metric, tv.total, partial=tv.partial)} in all"
-    return CalendarHeatmap(tv.heatmap, start=min(tv.heatmap), end=max(tv.heatmap), theme=theme,
-                           legend_fmt=lambda value: fmt_metric(tv.metric, value),
-                           label=f"{NAMES[tv.metric]} per day · {total}")
+    calendar = CalendarHeatmap(tv.heatmap, start=min(tv.heatmap), end=max(tv.heatmap), theme=theme,
+                               legend_fmt=lambda value: fmt_metric(tv.metric, value),
+                               label=f"{NAMES[tv.metric]} per day · {total}")
+    if calendar.kept(width) < calendar.weeks:
+        calendar.label += f" · the newest {fmt_count(calendar.kept(width), 'week')}"
+    return calendar
 
 
 def _hours(tv: TimeView, theme: Theme) -> list[RenderableType]:

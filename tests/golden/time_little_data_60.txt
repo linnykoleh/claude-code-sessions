@@ -8,7 +8,7 @@ Time · Nov 23, 2025 – Nov 22, 2026
 │ 1 prompt                  │ │ you 1m active             │
 ╰───────────────────────────╯ ╰───────────────────────────╯
 
-Prompts per day · 2 in all
+Prompts per day · 2 in all · the newest 28 weeks
      May   Jun       Jul     Aug       Sep     Oct     Nov
 Mon                                                        ·
                                                          ░ ·

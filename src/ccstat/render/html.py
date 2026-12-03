@@ -60,7 +60,7 @@ from .screens.code import KINDS
 from .screens.context import _cache_hits, _compactions, _long_turns, _rebuilds, _turns
 from .screens.context import _pct as _share_text
 from .screens.habits import DOCS, _finding, _page
-from .screens.limits import NO_PERCENTAGES, RECORD_HINT, _hits_text, _window_parts
+from .screens.limits import NO_PERCENTAGES, RECORD_HINT, _hits_parts, _window_parts
 from .screens.limits import _pct as _window_pct
 from .screens.overview import HOT_CONTEXT, TOKEN_SLOTS
 from .screens.projects import cost_per_session
@@ -336,8 +336,8 @@ def _limits(report: Report) -> str:
         return _section("limits", "Limits", view.label, _empty("No Claude Code data for this period.", report.hint))
     parts: list[str] = []
     if view.has_snapshots:
-        for (name, daily, text), key in zip(_window_parts(view), ("limits-five", "limits-seven"), strict=True):
-            parts.append(_line(key, name, text))
+        for (name, daily, numbers), key in zip(_window_parts(view), ("limits-five", "limits-seven"), strict=True):
+            parts.append(_line(key, name, " · ".join(numbers)))
             used = [value for _, value in daily if value is not None]
             if used:
                 parts.append(_columns(daily, label=f"{name}: the highest use of each day", axis=_window_pct,
@@ -347,7 +347,7 @@ def _limits(report: Report) -> str:
         parts += [_line("limits-windows", "Window use", NO_PERCENTAGES), _note(RECORD_HINT)]
     refused = {day: (five, seven) for day, five, seven in view.hits_by_day}
     days = [day for day, _ in view.daily_five_hour_max]
-    parts.append(_line("limits-hits", "Limit hits", _hits_text(view)))
+    parts.append(_line("limits-hits", "Limit hits", " · ".join(_hits_parts(view))))
     if view.hits:
         points = [(day, float(sum(refused[day])) if day in refused else None) for day in days]
         parts.append(_columns(points, label="Requests refused each day", axis=fmt_int,

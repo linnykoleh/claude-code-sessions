@@ -284,7 +284,7 @@ def _days_chart(daily: Sequence[tuple[date, float | None]], partial: bool, theme
     if all(usd is None for _, usd in daily):
         return [_heading("Cost per day", ["no data"], theme, width)]
     chart = ColumnChart(daily, height=rows, theme=theme, value_fmt=lambda usd: fmt_usd(usd, whole=True))
-    drawn = daily[len(daily) - min(len(daily), max(0, width - chart.label_width - 2)):]  # as ColumnChart keeps them
+    drawn = daily[len(daily) - chart.kept(width):]
     known = [(day, usd) for day, usd in drawn if usd is not None]
     notes = []
     if known:
@@ -306,7 +306,7 @@ def _hours_chart(hourly: Sequence[tuple[datetime, float]], partial: bool, theme:
         return [_heading("Cost per hour", ["no responses"], theme, width)]
     chart = ColumnChart(hourly, height=rows, theme=theme, value_fmt=lambda usd: fmt_usd(usd, whole=True),
                         cap_percentile=100.0)  # a handful of hours: the peak is the scale, no column is cut
-    drawn = hourly[len(hourly) - min(len(hourly), max(0, width - chart.label_width - 2)):]
+    drawn = hourly[len(hourly) - chart.kept(width):]
     hour, peak = max(drawn, key=itemgetter(1))
     notes = [f"peak {fmt_usd(peak, partial=partial)} at {fmt_day(hour.date())} {hour:%H:%M}" if peak > 0
              else _nothing(partial)]

@@ -215,10 +215,13 @@ class ColumnChart:
         width = self.label_width + 2 + len(self.points)
         return Measurement(width, width)
 
+    def kept(self, width: int) -> int:
+        """How many of the points, the newest, the chart draws in `width` columns, beside its axis labels."""
+        return min(len(self.points), max(0, width - self.label_width - 2))
+
     def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
         theme = self.theme
-        room = max(0, options.max_width - self.label_width - 2)
-        shown = self.points[len(self.points) - min(room, len(self.points)):]
+        shown = self.points[len(self.points) - self.kept(options.max_width):]
         clipped = [v is not None and v > self.top for _, v in shown]
         if any(clipped):
             yield self._marks(shown, clipped)
@@ -296,10 +299,19 @@ class CalendarHeatmap:
         width = max(grid, cell_len(self.label), self._legend(math.inf).cell_len)
         return Measurement(width, width)
 
+    def kept(self, width: int) -> int:
+        """How many of the weeks, the newest, the calendar draws in `width` columns: a week in two cells after the
+        row labels."""
+        return min(self.weeks, max(1, (width - ROW_LABEL + 1) // 2))
+
+    def drawn_from(self, width: int) -> date:
+        """The first day the calendar draws in `width` columns: `start`, or the Monday of the oldest week it keeps."""
+        return max(self.start, self.first_monday + timedelta(weeks=self.weeks - self.kept(width)))
+
     def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
         theme = self.theme
         dense = _dense(console)
-        weeks = min(self.weeks, max(1, (options.max_width - ROW_LABEL + 1) // 2))
+        weeks = self.kept(options.max_width)
         mondays = [self.first_monday + timedelta(weeks=w) for w in range(self.weeks - weeks, self.weeks)]
         yield Text(self.label, style=theme.text, no_wrap=True, overflow="ellipsis", end="\n")
         months = self._months(mondays)

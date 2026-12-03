@@ -527,6 +527,17 @@ def test_time_screen_with_compact_fits_a_24_row_terminal(demo, golden, metric):
             metric == "prompts" or width >= 100), width
 
 
+def test_a_calendar_narrower_than_the_period_says_it_draws_the_newest_weeks(demo):
+    """A year is 53 weeks, 111 columns: narrower, the calendar keeps the newest weeks, and its label says how many,
+    so that '629 in all', the whole period's, is not taken for what it draws."""
+    for width, label in ((60, "Prompts per day · 629 in all · the newest 28 weeks"),
+                         (80, "Prompts per day · 629 in all · the newest 38 weeks"),
+                         (120, "Prompts per day · 629 in all")):
+        for compact in (False, True):
+            text = screen(demo["prompts"], width, compact=compact)
+            assert next(line for line in text.splitlines() if line.startswith("Prompts per day")).rstrip() == label
+
+
 def test_time_screen_with_little_data_keeps_no_data_apart_from_zero(fake_claude, store, golden):
     fake_claude.history(datetime(2026, 11, 10, 9, tzinfo=UTC), "fix the test", "/work/alpha")  # history from Nov 10
     s = fake_claude.session("/work/alpha")

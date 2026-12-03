@@ -208,6 +208,24 @@ def test_calendar_heatmap_fits_width_by_dropping_old_weeks():
     assert "·" in wide[2]
 
 
+def test_charts_say_how_much_of_their_data_a_width_keeps():
+    """ColumnChart.kept, CalendarHeatmap.kept and CalendarHeatmap.drawn_from give what the charts draw in a width, so
+    that a screen can say when the newest days or weeks are all it draws."""
+    day = date(2026, 1, 5)
+    chart = ColumnChart([(day + timedelta(days=n), float(n)) for n in range(90)], height=2, theme=THEME,
+                        value_fmt=fmt_int)
+    for width in (40, 60, 120):
+        assert chart.kept(width) == min(90, width - chart.label_width - 2)
+        assert len(lines(chart, width)[-1]) == chart.label_width + 2 + chart.kept(width)  # the row of the axis' zero
+
+    end = date(2026, 11, 29)  # a Sunday
+    start = end - timedelta(weeks=53) + timedelta(days=1)  # 53 weeks, Monday to Sunday
+    heatmap = CalendarHeatmap({start: 1.0}, start=start, end=end, theme=THEME, legend_fmt=fmt_int, label="p")
+    assert (heatmap.kept(60), heatmap.kept(120)) == (28, 53) == (len(lines(heatmap, 60)[2][LABEL::2]),
+                                                               len(lines(heatmap, 120)[2][LABEL::2]))
+    assert (heatmap.drawn_from(60), heatmap.drawn_from(120)) == (end - timedelta(weeks=28) + timedelta(days=1), start)
+
+
 def test_heatmap_levels_are_quartiles_of_active_days():
     start, end = date(2026, 11, 16), date(2026, 11, 29)
     days = {day: float(i + 1) if i < 8 else 0.0 for i, day in enumerate(days_between(start, end))}

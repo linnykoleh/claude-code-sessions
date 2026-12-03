@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from datetime import date, timedelta
+from datetime import date
 from typing import TYPE_CHECKING
 
 from rich.cells import cell_len
@@ -34,7 +34,7 @@ from ..fmt import DASH, fmt_count, fmt_day, fmt_delta, fmt_int, fmt_metric, fmt_
 from ..table import Column, fit_columns, layout_table, lines_columns
 from ..theme import STATUS
 from ..verdict import results_table
-from ..widgets import BADGES, ROW_LABEL, SQUARE, ZERO, Bar, CalendarHeatmap, ColumnChart, Sparkline, Tile
+from ..widgets import BADGES, SQUARE, ZERO, Bar, CalendarHeatmap, ColumnChart, Sparkline, Tile
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -232,7 +232,7 @@ def _cost_chart(daily: Sequence[tuple[date, float | None]], per_day: Money | Non
     if all(usd is None for _, usd in daily):
         return [Text.assemble("Cost per day", (" · no data", theme.muted), no_wrap=True, overflow="ellipsis")]
     chart = ColumnChart(daily, height=rows, theme=theme, value_fmt=lambda usd: fmt_metric("cost", usd, whole=True))
-    drawn = daily[len(daily) - min(len(daily), max(0, width - chart.label_width - 2)):]  # as ColumnChart keeps them
+    drawn = daily[len(daily) - chart.kept(width):]
     notes = [] if per_day is None else [f"{fmt_usd(per_day.usd, partial=per_day.partial)} per active day"]
     known = [(day, usd) for day, usd in drawn if usd is not None]
     if known:
@@ -249,21 +249,13 @@ def _cost_chart(daily: Sequence[tuple[date, float | None]], per_day: Money | Non
 def _calendar(ov: Overview, theme: Theme, width: int) -> CalendarHeatmap:
     """The year's calendar, its legend in the format of `ccstat time`'s for the same metric, and its label naming
     the days it draws in `width` columns."""
-    first, last = _drawn_from(ov.heatmap_start, ov.heatmap_end, width), ov.heatmap_end
+    calendar = CalendarHeatmap(ov.heatmap, start=ov.heatmap_start, end=ov.heatmap_end, theme=theme,
+                               legend_fmt=lambda value: fmt_metric(ov.heatmap_metric, value), label="")
+    first, last = calendar.drawn_from(width), ov.heatmap_end
     days = f"{fmt_day(first)} – {fmt_day(last)}, {last.year}" if first.year == last.year else (
         f"{fmt_day(first)}, {first.year} – {fmt_day(last)}, {last.year}")
-    return CalendarHeatmap(ov.heatmap, start=ov.heatmap_start, end=last, theme=theme,
-                           legend_fmt=lambda value: fmt_metric(ov.heatmap_metric, value),
-                           label=f"Activity · {PER_DAY[ov.heatmap_metric]} · {days}")
-
-
-def _drawn_from(start: date, end: date, width: int) -> date:
-    """The first day that a calendar of start..end draws in `width` columns. CalendarHeatmap keeps the newest
-    weeks that fit, a week in two cells after the row labels, from the Monday of `start`'s week."""
-    monday = start - timedelta(days=start.weekday())
-    weeks = (end - monday).days // 7 + 1
-    shown = min(weeks, max(1, (width - ROW_LABEL + 1) // 2))
-    return max(start, monday + timedelta(weeks=weeks - shown))
+    calendar.label = f"Activity · {PER_DAY[ov.heatmap_metric]} · {days}"
+    return calendar
 
 
 def _projects(rows: Sequence[ProjectRow], theme: Theme, width: int) -> list[RenderableType]:

@@ -8,7 +8,7 @@ Time · last 12 months (Dec 3, 2025 – Dec 2, 2026)
 │ 24 prompts                       │ │ you 23h07 active                 │
 ╰──────────────────────────────────╯ ╰──────────────────────────────────╯
 
-Prompts per day · 629 in all
+Prompts per day · 629 in all · the newest 38 weeks
      Mar   Apr     May     Jun       Jul     Aug       Sep     Oct     Nov
 Mon                                            · ░ █ ▓ █ ░ ▒ ▓ ░ ░ ▒ ░ █ ▓ · █ ·
                                                · █ ▓ █ · ▓ · ▒ ▓ · ▒ ░ ▓ ░ █ ▒ ░

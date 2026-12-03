@@ -4,9 +4,11 @@ a short message instead; a period without snapshots says that it has no percenta
 
 Each part opens with a line of its numbers (the peak and how often the window was full; the refusals by window; the
 number of blocks), then draws its days as columns, the scale cut at the 95th percentile as on every screen, or its
-blocks as a table, newest first, each with a bar of its cost against the costliest block of the period. --compact fits
-a 24-row terminal: a line for each window and for the refusals, their days as sparklines, then the table. No line
-ever wraps: a line too long for the width ends in '…', and the table drops its bars, then the burn rates."""
+blocks as a table, newest first, each with a bar of its cost against the costliest block of the period. A chart keeps
+the newest days that fit, and its line then says how many ('the newest 53 days'); a line of numbers too long for the
+width goes on at a ' · ' to further lines (render.table.flowed). --compact fits a 24-row terminal: a line for each
+window and for the refusals, their days as sparklines, then the table. No line ever wraps: the table drops its bars,
+then the burn rates."""
 
 from __future__ import annotations
 
@@ -17,8 +19,8 @@ from rich.console import Group, RenderableType
 from rich.table import Table
 from rich.text import Text
 
-from ..fmt import fmt_day, fmt_int, fmt_tokens, fmt_usd
-from ..table import Column, fit_columns, layout_table
+from ..fmt import fmt_count, fmt_day, fmt_int, fmt_tokens, fmt_usd
+from ..table import Column, fit_columns, flowed, layout_table
 from ..widgets import Bar, ColumnChart, Sparkline
 
 if TYPE_CHECKING:
@@ -48,7 +50,7 @@ def render_limits(view: LimitsView, theme: Theme, *, width: int, compact: bool =
     title = _title(view, theme, width, compact)
     if compact:
         return Group(*title, _summary(view, theme, width), *_blocks(view, theme, width))
-    return Group(*title, *_windows(view, theme), *_hits(view, theme), *_blocks(view, theme, width))
+    return Group(*title, *_windows(view, theme, width), *_hits(view, theme, width), *_blocks(view, theme, width))
 
 
 def _title(view: LimitsView, theme: Theme, width: int, compact: bool) -> list[Text]:
@@ -64,25 +66,33 @@ def _title(view: LimitsView, theme: Theme, width: int, compact: bool) -> list[Te
     return [title]
 
 
-def _windows(view: LimitsView, theme: Theme) -> list[RenderableType]:
+def _windows(view: LimitsView, theme: Theme, width: int) -> list[RenderableType]:
     """Each window's line of numbers and the highest use of each day; without snapshots, a line that says so and how
     to keep them."""
     if not view.has_snapshots:
-        return [_heading("Window use", NO_PERCENTAGES, theme), _line(RECORD_HINT, theme.muted)]
+        return [*_heading("Window use", [NO_PERCENTAGES], theme, width), _line(RECORD_HINT, theme.muted)]
     parts: list[RenderableType] = []
-    for name, daily, text in _window_parts(view):
-        parts.append(_heading(name, text, theme))
-        if any(used is not None for _, used in daily):
-            parts.append(ColumnChart(daily, height=WINDOW_ROWS, theme=theme, value_fmt=_pct))
+    for name, daily, numbers in _window_parts(view):
+        if not any(used is not None for _, used in daily):
+            parts += _heading(name, numbers, theme, width)
+            continue
+        chart = ColumnChart(daily, height=WINDOW_ROWS, theme=theme, value_fmt=_pct)
+        parts += [*_heading(name, [*numbers, *_newest(chart, width)], theme, width), chart]
     return parts
 
 
-def _hits(view: LimitsView, theme: Theme) -> list[RenderableType]:
+def _hits(view: LimitsView, theme: Theme, width: int) -> list[RenderableType]:
     """The refusals' line of numbers and the refusals of the 5-hour and weekly windows on each day."""
-    heading = _heading("Limit hits", _hits_text(view), theme)
     if not view.hits:
-        return [heading]
-    return [heading, ColumnChart(_hits_per_day(view), height=HITS_ROWS, theme=theme, value_fmt=fmt_int)]
+        return _heading("Limit hits", _hits_parts(view), theme, width)
+    chart = ColumnChart(_hits_per_day(view), height=HITS_ROWS, theme=theme, value_fmt=fmt_int)
+    return [*_heading("Limit hits", [*_hits_parts(view), *_newest(chart, width)], theme, width), chart]
+
+
+def _newest(chart: ColumnChart, width: int) -> list[str]:
+    """'the newest 53 days' when the chart keeps fewer days than it was given in `width` columns; else nothing."""
+    kept = chart.kept(width)
+    return [f"the newest {fmt_count(kept, 'day')}"] if kept < len(chart.points) else []
 
 
 def _blocks(view: LimitsView, theme: Theme, width: int) -> list[RenderableType]:
@@ -90,12 +100,12 @@ def _blocks(view: LimitsView, theme: Theme, width: int) -> list[RenderableType]:
     a bar of it against the costliest block, the burn rate, and which one is still open."""
     blocks = view.blocks
     if not blocks:
-        return [_heading("5-hour blocks", "none in this period" if view.hits_by_day else "no data", theme)]
+        return _heading("5-hour blocks", ["none in this period" if view.hits_by_day else "no data"], theme, width)
     shown = blocks[::-1][:BLOCK_ROWS]
-    count = f"{fmt_int(len(blocks))} in this period"
+    count = [f"{fmt_int(len(blocks))} in this period"]
     if len(shown) < len(blocks):
-        count += f" · the newest {len(shown)}"
-    return [_heading("5-hour blocks", count, theme),
+        count.append(f"the newest {len(shown)}")
+    return [*_heading("5-hour blocks", count, theme, width),
             _block_table(shown, max(b.cost.usd for b in blocks), theme, width)]
 
 
@@ -123,39 +133,40 @@ def _summary(view: LimitsView, theme: Theme, width: int) -> Table:
     grid.add_column(width=chart, no_wrap=True)
     if view.has_snapshots:
         for name, daily, numbers in _window_parts(view):
-            grid.add_row(name, Text(numbers, style=theme.muted), _sparkline(daily, theme))
+            grid.add_row(name, Text(" · ".join(numbers), style=theme.muted), _sparkline(daily, theme))
     else:
         grid.add_row("Window use", Text(NO_PERCENTAGES, style=theme.muted), "")
-    grid.add_row("Limit hits", Text(_hits_text(view), style=theme.muted),
+    grid.add_row("Limit hits", Text(" · ".join(_hits_parts(view)), style=theme.muted),
                  _sparkline(_hits_per_day(view), theme) if view.hits else "")
     return grid
 
 
-def _window_parts(view: LimitsView) -> list[tuple[str, list[tuple[date, float | None]], str]]:
+def _window_parts(view: LimitsView) -> list[tuple[str, list[tuple[date, float | None]], list[str]]]:
     """(name, the highest use of each day, the numbers) of the 5-hour and the weekly window."""
     return [("5-hour window", view.daily_five_hour_max,
-             _window_text(view.five_hour_peak, view.five_hour_peak_day, view.five_hour_full)),
+             _window_numbers(view.five_hour_peak, view.five_hour_peak_day, view.five_hour_full)),
             ("Weekly window", view.daily_seven_day_max,
-             _window_text(view.seven_day_peak, view.seven_day_peak_day, view.seven_day_full))]
+             _window_numbers(view.seven_day_peak, view.seven_day_peak_day, view.seven_day_full))]
 
 
-def _window_text(peak: float | None, day: date | None, full: int) -> str:
-    """'peak 92% on Nov 28 · full 3 times'; 'no data' when no snapshot gave the window's use."""
+def _window_numbers(peak: float | None, day: date | None, full: int) -> list[str]:
+    """'peak 92% on Nov 28', 'full 3 times'; 'no data' when no snapshot gave the window's use."""
     if peak is None or day is None:
-        return "no data"
+        return ["no data"]
     times = "never full" if not full else "full once" if full == 1 else f"full {fmt_int(full)} times"
-    return f"peak {_pct(peak)} on {fmt_day(day)} · {times}"
+    return [f"peak {_pct(peak)} on {fmt_day(day)}", times]
 
 
-def _hits_text(view: LimitsView) -> str:
-    """'9 refused · 5h 7 · weekly 2', with the refusals that name no window when there are any."""
+def _hits_parts(view: LimitsView) -> list[str]:
+    """'9 refused', '5h 7', 'weekly 2', with the refusals that name no window when there are any."""
     if not view.hits_by_day:
-        return "no data"
+        return ["no data"]
     if not view.hits:
-        return "none in this period"
-    text = f"{fmt_int(view.hits)} refused · 5h {fmt_int(view.hits_five_hour)} · weekly {fmt_int(view.hits_seven_day)}"
+        return ["none in this period"]
+    parts = [f"{fmt_int(view.hits)} refused", f"5h {fmt_int(view.hits_five_hour)}",
+             f"weekly {fmt_int(view.hits_seven_day)}"]
     other = view.hits - view.hits_five_hour - view.hits_seven_day
-    return f"{text} · other {fmt_int(other)}" if other else text
+    return [*parts, f"other {fmt_int(other)}"] if other else parts
 
 
 def _hits_per_day(view: LimitsView) -> list[tuple[date, float | None]]:
@@ -168,9 +179,11 @@ def _sparkline(points: Sequence[tuple[date, float | None]], theme: Theme) -> Spa
     return Sparkline([value for _, value in points], style=theme.muted, last_style=theme.accent)
 
 
-def _heading(name: str, note: str, theme: Theme) -> Text:
-    """'<name> · <note>', the note muted, cut with '…' rather than wrapped."""
-    return Text.assemble(name, (f" · {note}", theme.muted), no_wrap=True, overflow="ellipsis")
+def _heading(name: str, parts: Sequence[str], theme: Theme, width: int) -> list[Text]:
+    """'<name> · <part> · <part>', the parts muted, going on to further lines under the first part when the width is
+    short (render.table.flowed)."""
+    lead = Text.assemble(name, (" · ", theme.muted))
+    return flowed(lead, parts, width, indent=lead.cell_len, style=theme.muted)
 
 
 def _line(text: str, style: str = "") -> Text:

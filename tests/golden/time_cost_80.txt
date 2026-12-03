@@ -9,7 +9,7 @@ cost = API-equivalent at list price
 │ $14.80                           │ │ you 23h07 active                 │
 ╰──────────────────────────────────╯ ╰──────────────────────────────────╯
 
-Cost per day · $109 in all
+Cost per day · $109 in all · the newest 38 weeks
      Mar   Apr     May     Jun       Jul     Aug       Sep     Oct     Nov
 Mon                                                                  ░ ▓ █ · █ ·
                                                                      ▒ ▓ ░ █ ▒ ▒

@@ -9,8 +9,10 @@ from __future__ import annotations
 import io
 import json
 import random
+import re
 import subprocess
 import sys
+from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -551,6 +553,30 @@ def test_limits_screen_renders_at_60_80_100_120_columns(demo, golden, width):
     assert max(cell_len(line) for line in lines) <= width  # golden() ignores trailing spaces, so check the width
     assert len(lines) <= 40
     assert "API-equivalent at list price" in text
+
+
+def test_charts_that_keep_only_the_newest_days_say_so(demo):
+    """Over 90 days, a chart at 60 columns keeps the newest days that fit beside its axis, and the line above it says
+    how many, its numbers, which are the whole period's, staying whole on lines of their own. At 120 columns every
+    day is drawn and nothing is said."""
+    view = demo["full"]
+    first = view.daily_five_hour_max[0][0]
+    earlier = [(first - timedelta(days=n), None) for n in range(60, 0, -1)]
+    longer = replace(view, daily_five_hour_max=earlier + view.daily_five_hour_max,
+                     daily_seven_day_max=earlier + view.daily_seven_day_max)
+
+    narrow, wide = draw(longer, 60), draw(longer, 120)
+
+    for name in ("5-hour window", "Weekly window", "Limit hits"):
+        lines = narrow.splitlines()
+        start = next(i for i, line in enumerate(lines) if line.startswith(name))
+        end = next(i for i in range(start, len(lines)) if any(mark in lines[i] for mark in "▲┤┼│"))
+        zero = next(line for line in lines[end:] if "┼" in line).index("┼")  # the axis, after its labels and a space
+        kept = 60 - zero - 1  # the cells after the axis, a day each
+        assert kept < 90 and lines[end - 1].rstrip().endswith(f"the newest {kept} days"), name
+        assert "the newest" not in line_of(wide, name)
+    assert max(cell_len(line) for line in narrow.splitlines()) <= 60
+    assert not re.search(r"[0-9]…", narrow)
 
 
 def test_limits_screen_without_snapshots_shows_the_rest(demo, golden):
