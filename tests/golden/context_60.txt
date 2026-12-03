@@ -1,7 +1,7 @@
 Context · last 30 days (Nov 3 – Dec 2)
 cost = API-equivalent at list price
-Main thread   487 turns · median context 118K · p90 252K
-Long turns    20% of them over 200K · 1.4% over 400K
+All threads   652 turns · median context 96.1K · p90 230K
+Long turns    15% of them over 200K · 1.1% over 400K
 Compactions   none in this period
 Cache hits    main thread 97% · agents 89%
 After breaks  no cache rebuilt

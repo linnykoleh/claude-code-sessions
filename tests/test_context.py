@@ -1,8 +1,8 @@
-"""Context and cache, `ccstat context`: the sessions' peak context in bins of their model's window, the main thread's
-turns with the shares above 200K and 400K, the compactions, the base context of each project, the cache hit rate of
+"""Context and cache, `ccstat context`: the sessions' peak context in bins of their model's window, the turns of every
+thread with the shares above 200K and 400K, the compactions, the base context of each project, the cache hit rate of
 the main thread and of its agents, the cache rebuilt after a break by the TTL its request asked for and what that
-cost (the rebuilds check A2 judges, by the same rule), --json and --csv with the screen's numbers, the empty state,
-and the screen from 60 to 120 columns and in 24 rows."""
+cost (the rebuilds check A2 judges, by the same rule, and its share written as A2 writes it), --json and --csv with
+the screen's numbers, the empty state, and the screen from 60 to 120 columns and in 24 rows."""
 
 from __future__ import annotations
 
@@ -23,8 +23,9 @@ from ccstat.cli import main
 from ccstat.ingest.store import Store
 from ccstat.ingest.sync import sync
 from ccstat.metrics import checks
+from ccstat.metrics import context as context_model
 from ccstat.metrics.aggregate import Money, percentile
-from ccstat.metrics.context import ContextView, build_context, cache_rebuilds
+from ccstat.metrics.context import ContextView, Rebuilds, build_context, cache_rebuilds
 from ccstat.metrics.dataset import Dataset
 from ccstat.metrics.overview import build_overview
 from ccstat.metrics.period import Period, parse_period
@@ -125,18 +126,21 @@ def test_peak_fill_bins_use_model_window(dataset):
     assert view.peak_p90 == pytest.approx(percentile([0.75, 0.15, 0.35, 0.95], 90))
 
 
-def test_turn_context_counts_the_turns_of_the_main_thread(dataset):
+def test_turn_context_counts_the_turns_of_every_thread(dataset):
     def build(fake: FakeClaude) -> None:
         s = session(fake, "/work/alpha", "s1", at(12, 1), 100_000, 150_000, 250_000, 450_000)
         s.assistant(at(12, 1, 11), iterations=[iteration("message", 300_000), iteration("advisor_message", 900_000)])
         helper = s.subagent()
         helper.task_prompt(at(12, 1, 12))
-        helper.assistant(at(12, 1, 12), read=950_000)  # the agent's own context
+        helper.assistant(at(12, 1, 12), read=950_000)  # a subagent's turn, in a context of its own
+        flow = s.workflow("wf_1")
+        flow.task_prompt(at(12, 1, 13))
+        flow.assistant(at(12, 1, 13), read=50_000)  # a workflow agent's turn
 
-    view = build_context(dataset(build))  # 100K, 150K, 250K, 300K and 450K; the advisor's iteration has none
+    view = build_context(dataset(build))  # 50K, 100K, 150K, 250K, 300K, 450K and 950K; the advisor's iteration: none
 
-    assert (view.turns, view.median_context, view.p90_context) == (5, 250_000, 390_000)
-    assert (view.share_over_200k, view.share_over_400k) == (pytest.approx(3 / 5), pytest.approx(1 / 5))
+    assert (view.turns, view.median_context, view.p90_context) == (7, 250_000, 650_000)
+    assert (view.share_over_200k, view.share_over_400k) == (pytest.approx(4 / 7), pytest.approx(2 / 7))
 
 
 def test_compactions_keep_their_day_trigger_and_tokens_before(dataset):
@@ -278,6 +282,22 @@ def test_the_screen_and_check_a2_take_the_ttl_from_the_same_rule(dataset, monkey
     assert a2(ds) == ("good", "0%")
 
 
+@pytest.mark.parametrize(("share", "text"), [(0.215, "21%"), (0.495, "49%"), (0.0785, "7.9%")])
+def test_the_rebuilds_share_reads_as_check_a2_writes_it(dataset, monkeypatch, share, text):
+    """Shares whose text depends on rounding them before they are written: 0.215 is 21.5 percent once multiplied, but
+    0.21499… as the float it is, so a check rounds it to 0.21 and writes '21%'."""
+    ds = dataset(ten_sessions_and_a_break)
+    found = Rebuilds(1, Money(0.234, False), share)  # what the screen and the check both take from cache_rebuilds
+    monkeypatch.setattr(context_model, "cache_rebuilds", lambda *_: found)
+    monkeypatch.setattr(checks, "cache_rebuilds", lambda *_: found)
+    (a2,) = [result for result in checks.run_checks(ds) if result.id == "A2"]
+
+    shown = line_of(draw(build_context(ds), 80), "After breaks").rstrip()
+
+    assert a2.value_text == text
+    assert shown == f"After breaks  1 rebuild · $0.23 · {a2.value_text} of main-thread cost"
+
+
 # The command
 
 
@@ -325,8 +345,8 @@ def test_context_json_and_csv_carry_the_numbers_of_the_screen(fake_claude, run_c
     assert (doc["schema_version"], doc["label"], doc["empty"]) == (1, "last 30 days (Nov 3 – Dec 2)", False)
     assert doc["peak_bins"] == [{"bin": label, "sessions": int(label in ("20–30%", "80–90%"))} for label in BINS]
     assert (doc["sessions"], doc["peak_p90"]) == (2, pytest.approx(0.25 + 0.9 * (0.85 - 0.25)))
-    assert (doc["turns"], doc["median_context"], doc["p90_context"]) == (4, 120_000, 226_000)
-    assert (doc["share_over_200k"], doc["share_over_400k"]) == (0.25, 0.0)
+    assert (doc["turns"], doc["median_context"], doc["p90_context"]) == (5, 70_000, 218_000)  # the agent's turn too
+    assert (doc["share_over_200k"], doc["share_over_400k"]) == (0.2, 0.0)
     assert doc["compactions"] == [{"day": "2026-12-01", "trigger": "auto", "pre_tokens": 180_000}]
     assert doc["base_context"] == [{"project": "beta", "median_tokens": 250_000},
                                    {"project": "alpha", "median_tokens": 70_000}]
@@ -336,8 +356,8 @@ def test_context_json_and_csv_carry_the_numbers_of_the_screen(fake_claude, run_c
 
     lines = [line.rstrip() for line in screen.splitlines()]
     assert lines[0] == "Context · last 30 days (Nov 3 – Dec 2) · cost = API-equivalent at list price"
-    for shown in ("Main thread   4 turns · median context 120K · p90 226K",
-                  "Long turns    25% of them over 200K · 0% over 400K",
+    for shown in ("All threads   5 turns · median context 70.0K · p90 218K",
+                  "Long turns    20% of them over 200K · 0% over 400K",
                   "Compactions   1 auto · 180K before",
                   "Cache hits    main thread 85% · agents 80%",
                   f"After breaks  1 rebuild · $0.10 · {rebuilt / main_thread:.0%} of main-thread cost",
@@ -426,11 +446,10 @@ def demo(tmp_path_factory) -> dict[str, Any]:
     return {"view": view, "tile": tile}
 
 
-def test_the_screen_agrees_with_the_overview_context_tile(demo):
+def test_the_peak_fill_agrees_with_the_overview_context_tile(demo):
     view, tile = demo["view"], demo["tile"]
 
-    assert (view.peak_p90, view.turns, view.share_over_200k) == (
-        tile.numbers["peak_fill_p90"], tile.numbers["turns"], tile.numbers["turns_over_200k_share"])
+    assert view.peak_p90 == tile.numbers["peak_fill_p90"]
     assert view.sessions == sum(count for _, count in view.peak_bins) > 0
 
 

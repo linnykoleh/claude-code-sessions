@@ -1,10 +1,11 @@
-"""The screen of `ccstat context`: a line each for the main thread's turns, the long ones, the compactions, the cache
-hit rate and the cache rebuilt after breaks; then the sessions' peak context in bins of a tenth of the window, and
-the base context of the projects, the largest first. A period without a response gets a short message instead.
+"""The screen of `ccstat context`: a line each for the turns of every thread, the long ones, the compactions, the
+cache hit rate and the cache rebuilt after breaks; then the sessions' peak context in bins of a tenth of the window,
+and the base context of the projects, the largest first. A period without a response gets a short message instead.
 
 The bins are bars in one hue with their counts beside them; the bins from 80% of the window on (NEAR_FULL) that
 hold a session are drawn in the watch colour and marked '!', and a note under the bars says what the mark means. A
-share is written as the checks write theirs, with a decimal below 10%, so the rebuilds' share reads as check A2's.
+share is written by the checks' own rule (checks._share: rounded first, then a decimal below 10%), so the rebuilds'
+share reads as check A2's value and the cache hits as A1's.
 
 --compact fits a 24-row terminal: the blank rows and the note go, the cost caption stays on the title line, which
 then cuts the period short when it has to, and the base context keeps the rows that are left. No line ever wraps: a
@@ -20,6 +21,7 @@ from rich.console import Group, RenderableType
 from rich.table import Table
 from rich.text import Text
 
+from ...metrics.checks import _share  # the checks' rule for a share's text, so A1 and A2 read the same here
 from ...metrics.context import BINS, NEAR_FULL
 from ..fmt import NA, fmt_count, fmt_int, fmt_pct, fmt_tokens, fmt_usd
 from ..table import Column, empty_screen, fit_columns, layout_table
@@ -70,11 +72,11 @@ def _title(view: ContextView, theme: Theme, width: int, compact: bool) -> list[T
 
 
 def _summary(view: ContextView, width: int) -> Table:
-    """A line each: the main thread's turns, the long ones, the compactions, the cache hits and the rebuilds."""
+    """A line each: the turns of every thread, the long ones, the compactions, the cache hits and the rebuilds."""
     grid = Table.grid()
     grid.add_column(width=LABEL, no_wrap=True)
     grid.add_column(width=max(1, width - LABEL), no_wrap=True, overflow="ellipsis")
-    for label, text in (("Main thread", _turns(view)), ("Long turns", _long_turns(view)),
+    for label, text in (("All threads", _turns(view)), ("Long turns", _long_turns(view)),
                         ("Compactions", _compactions(view)), ("Cache hits", _cache_hits(view)),
                         ("After breaks", _rebuilds(view))):
         grid.add_row(label, text)
@@ -173,10 +175,9 @@ def _base(view: ContextView, theme: Theme, width: int, rows: int) -> list[Render
 
 
 def _pct(share: float | None) -> str:
-    """A share as the checks write theirs: '0%', '4.1%' below 10%, '29%' from there; 'n/a' for none."""
-    if share is None:
-        return NA
-    return fmt_pct(share, 1 if 0 < share < 0.0995 else 0)
+    """A share as the checks write theirs, by their own rule: '0%', '4.1%' below 10%, '29%' from there; 'n/a' for
+    none."""
+    return NA if share is None else _share(share)[1]
 
 
 def _heading(name: str, note: str, theme: Theme) -> Text:

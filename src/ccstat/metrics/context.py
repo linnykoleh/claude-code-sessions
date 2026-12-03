@@ -1,13 +1,15 @@
-"""Context and cache, for `ccstat context`: how full the sessions' context ran at its peak, how large the main thread's
-turns were and how many passed 200K and 400K tokens, the compactions, the context the sessions of each project start
-with, the cache hit rate of the main thread and of the agents it delegates to, and the cache rebuilt after a break
-with what that cost more than a read of it.
+"""Context and cache, for `ccstat context`: how full the sessions' context ran at its peak, how large the turns were
+and how many passed 200K and 400K tokens, the compactions, the context the sessions of each project start with, the
+cache hit rate of the main thread and of the agents it delegates to, and the cache rebuilt after a break with what
+that cost more than a read of it.
 
-- Context is the main thread's: a turn's context is its input, cache writes and cache reads (spec §6.4), and a
-  subagent or a workflow agent works in a context of its own. A session's peak fill is its largest context over its
-  model's window (Msg.window, so a 200K model past 200K ran on its 1M variant), counted in ten bins of a tenth of the
-  window. The fills, their 90th percentile and the share of turns over 200K are the ones the overview's context tile
-  gives (aggregate.session_peak_fill).
+- A turn's context is its input, cache writes and cache reads (spec §6.4). The turns are those of every thread, the
+  main thread's, its subagents' and its workflow agents': spec §6.4 counts the share of all turns, and Appendix A
+  measured every thread's (opus-5-5: median ≈148K, 29% over 200K). An extra iteration has no context of its own.
+- A session's peak fill is the largest context of its main thread, since an agent works in a context of its own,
+  over its model's window (Msg.window, so a 200K model past 200K ran on its 1M variant), counted in ten bins of a
+  tenth of the window. The fills and their 90th percentile are the ones the overview's context tile gives
+  (aggregate.session_peak_fill).
 - The base context of a project is the median context of the first request of its sessions that began in the period:
   what Claude Code sends before any work, its system prompt, tools, CLAUDE.md files and MCP servers. A session that
   began before the period had its first request outside it, so it is left out.
@@ -56,7 +58,7 @@ class ContextView:
     sessions: int  # the sessions whose peak fill is known (their model has a window): all the bins hold
     peak_bins: list[tuple[str, int]]  # (BIN_LABELS[n], sessions) for each of the BINS bins of the peak fill
     peak_p90: float | None  # the 90th percentile of the sessions' peak fill, 0–1; None without one
-    turns: int  # the main thread's turns, each with its context
+    turns: int  # the turns of every thread, each with its context
     median_context: int | None  # tokens; None without turns
     p90_context: int | None
     share_over_200k: float | None  # of the turns; None without turns
@@ -88,7 +90,7 @@ def build_context(ds: Dataset, *, anonymize: bool = False) -> ContextView:
     for fill in fills.values():
         counts[min(int(fill * BINS), BINS - 1)] += 1  # a fill past the window (none so far) is in the last bin
     main = [m for m in msgs if m.agent_kind == "main"]
-    turns = [m.context for m in main if m.context is not None]  # an extra iteration has no context of its own
+    turns = [m.context for m in msgs if m.context is not None]  # an extra iteration has no context of its own
     rebuilt = cache_rebuilds(msgs, ds.prices)
     return ContextView(
         label=ds.period.label,

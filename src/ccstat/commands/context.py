@@ -1,5 +1,5 @@
-"""`ccstat context`: the context and the cache over the last 30 days, or the period the flags pick. The main thread's
-turns, how large their context was and how many passed 200K and 400K tokens; the compactions; the cache hit rate of
+"""`ccstat context`: the context and the cache over the last 30 days, or the period the flags pick. The turns of every
+thread, how large their context was and how many passed 200K and 400K tokens; the compactions; the cache hit rate of
 the main thread and of its agents; the cache rebuilt after a break and what that cost; the sessions' peak context as
 a share of the window; and the context each project's sessions start with.
 

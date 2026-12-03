@@ -1,7 +1,7 @@
 Context · last 30 days (Nov 3 – Dec 2)
 cost = API-equivalent at list price
-Main thread   4 turns · median context 120K · p90 226K
-Long turns    25% of them over 200K · 0% over 400K
+All threads   5 turns · median context 70.0K · p90 218K
+Long turns    20% of them over 200K · 0% over 400K
 Compactions   1 auto · 180K before
 Cache hits    main thread 85% · agents 80%
 After breaks  1 rebuild · $0.10 · 41% of main-thread cost
