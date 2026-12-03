@@ -385,3 +385,61 @@ def test_history_prompts_fill_only_days_before_transcripts(fake_claude, store):
     assert Dataset.load(store, period, PRICES, project="beta").history_prompts == {nov(18): 0, nov(19): 1}
     assert Dataset.load(store, period, PRICES, model="opus").history_prompts == {}  # history has no models
     assert ds.labels == {"/work/alpha": "alpha", "/work/beta": "beta"}
+
+
+def test_titles_paths_and_names_from_transcripts_come_out_without_control_characters(fake_claude, store):
+    """A repository or a web page can put text into a transcript; an escape in it must never reach a screen."""
+    s = fake_claude.session("/work/\x1b]0;evil\x07app", "s1", branch="feat/\u202eexe")
+    s.title("\x1b]0;evil\x07Fix the \x1b[2Jlogin\ttest", custom=True)
+    s.prompt(T)
+    s.slash(T, "/deploy\x1b[2J")
+    s.pr_link(T, "org/re\u202epo", 7)
+    s.assistant(T, model="claude-opus-5-5\x1b[31m", output=5)
+    s.subagent("Explore\x1b[8m").assistant(T + MIN, output=3)
+    sync(store, fake_claude.root)
+
+    ds = Dataset.load(store, days("2026-11-20", "2026-11-20"), PRICES)
+
+    path = "/work/\ufffd]0;evil\ufffdapp"
+    session = ds.sessions["s1"]
+    assert (session.project, session.title, session.branches) == (
+        path, "\ufffd]0;evil\ufffdFix the \ufffd[2Jlogin test", ("feat/\ufffdexe",))
+    assert ds.labels == {path: "\ufffd]0;evil\ufffdapp"}
+    assert [(m.project, m.model, m.agent_type) for m in ds.msgs] == [
+        (path, "claude-opus-5-5\ufffd[31m", None), (path, "claude-opus-5-5", "Explore\ufffd[8m")]
+    assert [(e.kind, e.name, e.detail) for e in ds.events] == [
+        ("slash", "/deploy\ufffd[2J", None), ("pr", None, "org/re\ufffdpo#7")]
+    assert len(Dataset.load(store, ds.period, PRICES, project="evil").msgs) == 2  # --project finds the clean path
+
+
+def test_names_paths_and_model_ids_of_every_table_come_out_cleaned(fake_claude, store):
+    s = fake_claude.session("/work/alpha", "s1")
+    s.prompt(T)  # the transcripts begin on Nov 20
+    s.assistant(T, output=5)
+    sync(store, fake_claude.root)
+    at, day_before = (T + MIN).timestamp(), (T - timedelta(days=1)).timestamp()
+    store.upsert_rows("tool_calls", [{"id": "t1", "session_id": "s1", "agent_kind": "main", "ts": at,
+                                      "tool": "mcp__ev\x1bil__run", "mcp_server": "ev\x1bil", "detail": "sk\x9b2Jill",
+                                      "is_error": 0}])
+    store.upsert_rows("edits", [{"id": "e1", "session_id": "s1", "agent_kind": "main", "ts": at, "tool": "Write",
+                                 "file_path": "/work/alpha/\x1b]0;x\x07.py", "op": "create", "added": 1, "removed": 0,
+                                 "method": "content"}])
+    store.upsert_rows("limit_snapshots", [{"session_id": "", "ts": at, "model": "Opus\x1b[5m", "five_hour_pct": 1.0}])
+    store.upsert_rows("history_entries", [{"id": "h1", "ts": day_before, "project": "/work/\x1bbeta",
+                                           "session_id": None, "kind": "prompt", "name": None}])
+    store.set_coverage("history", day_before, day_before)
+    store.upsert_rows("stats_cache_days", [{"day": "2026-11-19", "messages": 1, "sessions": 1, "tool_calls": 0,
+                                            "tokens": 9, "tokens_by_model": json.dumps({"claude-x\x1b[2J": 9}),
+                                            "tokens_version": 5}])
+    period = days("2026-11-19", "2026-11-20")
+
+    ds = Dataset.load(store, period, PRICES)
+
+    assert [(t.tool, t.mcp_server, t.detail) for t in ds.tools] == [
+        ("mcp__ev\ufffdil__run", "ev\ufffdil", "sk\ufffd2Jill")]
+    assert [e.file_path for e in ds.edits] == ["/work/alpha/\ufffd]0;x\ufffd.py"]
+    assert [snapshot.model for snapshot in ds.snapshots] == ["Opus\ufffd[5m"]
+    assert ds.stats_days[nov(19)]["tokens_by_model"] == {"claude-x\ufffd[2J": 9}
+    assert ds.labels == {"/work/alpha": "alpha", "/work/\ufffdbeta": "\ufffdbeta"}  # a project only history knows
+    # The history prompts of a chosen project are matched by its cleaned path, the one the filter chose.
+    assert Dataset.load(store, period, PRICES, project="beta").history_prompts == {nov(19): 1}

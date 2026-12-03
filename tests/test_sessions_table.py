@@ -419,4 +419,4 @@ def test_a_title_with_a_newline_and_an_escape_prints_on_one_line_from_the_comman
     assert (code, err) == (0, "")
     assert "\x1b" not in out
     assert len(out.splitlines()) == 1 + 2 + 1 + 1  # the title, the header and its rule, the row, the caption
-    assert "two lines  [31mred" in out
+    assert "two lines \ufffd[31mred" in out  # the Dataset reads the newline as a space and the escape as U+FFFD

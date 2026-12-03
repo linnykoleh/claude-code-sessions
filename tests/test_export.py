@@ -95,3 +95,15 @@ def test_write_csv_takes_columns_from_all_rows_and_writes_nothing_for_no_rows():
     empty = io.StringIO()
     write_csv([], empty)
     assert empty.getvalue() == ""
+
+
+def test_write_csv_keeps_text_that_looks_like_a_formula_as_text_and_numbers_as_numbers():
+    row = {"title": "=SUM(A1:A9)", "label": "+1", "path": "-2", "model": "@x", "detail": "\tlead", "cr": "\rx",
+           "plain": "fix = bug - 2", "count": -3, "cost": -2.5, "share": 0.0, "weekly": [-1.0]}
+    out = io.StringIO()
+    write_csv([row], out)
+
+    (back,) = csv.DictReader(io.StringIO(out.getvalue()))
+    assert back == {"title": "'=SUM(A1:A9)", "label": "'+1", "path": "'-2", "model": "'@x", "detail": "'\tlead",
+                    "cr": "'\rx", "plain": "fix = bug - 2", "count": "-3", "cost": "-2.5", "share": "0.0",
+                    "weekly": "[-1.0]"}

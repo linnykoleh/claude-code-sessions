@@ -12,6 +12,12 @@ first time they are asked for, and kept, so a screen pays only for what it shows
 length, for trends, works the same way, and so do the 12 weeks of responses behind the weekly sparklines. The
 archive must still be open by then; once it is closed, asking for something not read yet raises RuntimeError.
 
+Text that a transcript can carry from a repository or a web page is cleaned as it is read (ccstat.text.clean), so
+no screen, --json or --csv prints a control character from it: session titles, project paths and so their labels,
+branches, model ids, agent types, the names of tools, MCP servers, skills and commands, event details and the paths
+of edited files. Each distinct text is cleaned once. Ids, which join the tables, and the fixed values that Claude
+Code and ccstat write (kinds, sources, categories) are kept as they are.
+
 The records are named tuples: immutable like frozen dataclasses, which take several times as long to build, and
 that time counts at 100K responses."""
 
@@ -27,6 +33,7 @@ from functools import cached_property, lru_cache
 from itertools import chain
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from ..text import clean
 from .aggregate import project_labels
 from .period import Period, day_start, local_day, safe_local_day
 
@@ -272,10 +279,19 @@ def data_start(store: Store, tz: tzinfo) -> float | None:
 
 
 class _ModelInfo(NamedTuple):
-    model: str
+    model: str  # normalized, then cleaned
     family: str
     window: int | None
     selected: bool  # passes the --model filter
+
+
+class _Cleaned(dict[str | None, str | None]):
+    """Text read from the archive → the same text cleaned (ccstat.text.clean), each computed on its first lookup:
+    names and paths repeat from row to row, and a lookup costs less than a check."""
+
+    def __missing__(self, text: str | None) -> str | None:
+        self[text] = cleaned = clean(text)
+        return cleaned
 
 
 # Equal times keep the archive's order (rowid), which the time indexes give without a sort.
@@ -303,9 +319,9 @@ _STATS_SQL = ("SELECT day, messages, sessions, tool_calls, tokens, tokens_by_mod
 
 
 class _Loader:
-    """Reads one archive with one set of filters. The sessions, labels and model lookups it gathers once serve
-    every period it reads, and every table its Datasets ask for later. Records are built with _make from one tuple,
-    half the cost of a call with as many arguments."""
+    """Reads one archive with one set of filters. The sessions, labels, model lookups and cleaned texts it gathers
+    once serve every period it reads, and every table its Datasets ask for later. Records are built with _make from
+    one tuple, half the cost of a call with as many arguments."""
 
     def __init__(self, store: Store, prices: PriceTable, tz: tzinfo, *, project: str | None,
                  model: str | None) -> None:
@@ -314,9 +330,10 @@ class _Loader:
         self.conn = store.conn
         self.prices = prices
         self.tz = tz
-        self.sessions = [_session(row) for row in self._rows(_SESSIONS_SQL)]
+        self.cleaned = _Cleaned()
+        self.sessions = [_session(row, self.cleaned) for row in self._rows(_SESSIONS_SQL)]
         self.project_by_session = {s.session_id: s.project for s in self.sessions}
-        history_projects = (path for (path,) in self._rows(_HISTORY_PROJECTS_SQL))
+        history_projects = (self.cleaned[path] for (path,) in self._rows(_HISTORY_PROJECTS_SQL))
         self.labels = project_labels(chain((path for path in self.project_by_session.values() if path),
                                            history_projects))
         self.projects = None if project is None else self._matching_projects(project)
@@ -344,7 +361,7 @@ class _Loader:
         start, end, day_of = days
         found: list[Msg] = []
         add, make, cost, projects = found.append, Msg._make, self.prices.cost, self.projects
-        project_of, models, model_of = self.project_by_session.get, self._models, self._model
+        project_of, models, model_of, cleaned = self.project_by_session.get, self._models, self._model, self.cleaned
         for (sid, agent_id, agent_kind, agent_type, run_id, raw, ts, inp, out, cw5, cw1h, read, thinking, web_search,
              speed, geo, effort, cache_ttl, context, is_extra) in self._rows(_MSGS_SQL, start, end):
             project = project_of(sid)
@@ -356,7 +373,7 @@ class _Loader:
             window = model.window
             if window == _SHORT_WINDOW and context is not None and context > _SHORT_WINDOW:
                 window = _LONG_WINDOW
-            add(make((ts, day_of(ts), sid, project, agent_id, agent_kind, agent_type, run_id, model.model,
+            add(make((ts, day_of(ts), sid, project, agent_id, agent_kind, cleaned[agent_type], run_id, model.model,
                       model.family, effort, inp, out, cw5, cw1h, read, thinking, web_search, context, window,
                       bool(is_extra), usd or 0.0, usd is not None, speed, cache_ttl)))
         return found
@@ -369,30 +386,33 @@ class _Loader:
 
     def edits(self, days: _Days, keep: Callable[[str], bool]) -> list[Edit]:
         start, end, day_of = days
-        project_of = self.project_by_session.get
-        return [Edit._make((ts, day_of(ts), sid, project_of(sid), path, added or 0, removed or 0, kind, op, method))
+        project_of, cleaned = self.project_by_session.get, self.cleaned
+        return [Edit._make((ts, day_of(ts), sid, project_of(sid), cleaned[path], added or 0, removed or 0, kind, op,
+                            method))
                 for sid, ts, path, added, removed, kind, op, method in self._rows(_EDITS_SQL, start, end)
                 if keep(sid)]
 
     def tools(self, days: _Days, keep: Callable[[str], bool]) -> list[Tool]:
         start, end, day_of = days
-        project_of = self.project_by_session.get
-        return [Tool._make((ts, day_of(ts), sid, project_of(sid), tool, server, detail, bash,
-                            None if error is None else bool(error), error_kind, denial, source, kind))
+        project_of, cleaned = self.project_by_session.get, self.cleaned
+        return [Tool._make((ts, day_of(ts), sid, project_of(sid), cleaned[tool], cleaned[server], cleaned[detail],
+                            bash, None if error is None else bool(error), error_kind, denial, source, kind))
                 for sid, ts, tool, server, detail, bash, error, error_kind, denial, source, kind
                 in self._rows(_TOOLS_SQL, start, end) if keep(sid)]
 
     def events(self, days: _Days, keep: Callable[[str], bool]) -> list[Event]:
         start, end, day_of = days
-        project_of = self.project_by_session.get
-        return [Event._make((ts, day_of(ts), sid, project_of(sid), kind, name, value, detail, agent_kind))
+        project_of, cleaned = self.project_by_session.get, self.cleaned
+        return [Event._make((ts, day_of(ts), sid, project_of(sid), kind, cleaned[name], value, cleaned[detail],
+                             agent_kind))
                 for sid, ts, kind, name, value, detail, agent_kind in self._rows(_EVENTS_SQL, start, end)
                 if keep(sid)]
 
     def snapshots(self, days: _Days) -> list[Snapshot]:
         start, end, day_of = days
-        return [Snapshot._make((ts, day_of(ts), sid or None, *numbers))
-                for ts, sid, *numbers in self._rows(_SNAPSHOTS_SQL, start, end)]
+        cleaned = self.cleaned
+        return [Snapshot._make((ts, day_of(ts), sid or None, cleaned[model], *numbers))
+                for ts, sid, model, *numbers in self._rows(_SNAPSHOTS_SQL, start, end)]
 
     def trail(self, ds: Dataset) -> list[Msg]:
         """The responses of the 12 weeks that end with ds's period: those of ds, and of its previous period when
@@ -419,9 +439,10 @@ class _Loader:
         counts = dict.fromkeys(days, 0)
         start = day_start(days[0], self.tz).timestamp()
         end = day_start(days[-1] + _ONE_DAY, self.tz).timestamp()
+        projects, cleaned = self.projects, self.cleaned  # the chosen projects' paths are cleaned ones
         for ts, project in self._rows(_HISTORY_SQL, start, end):
             day = local_day(ts, self.tz)
-            if day in counts and (self.projects is None or project in self.projects):
+            if day in counts and (projects is None or cleaned[project] in projects):
                 counts[day] += 1
         return counts
 
@@ -433,10 +454,16 @@ class _Loader:
         days = period.days()
         rows = self._rows(_STATS_SQL, days[0].isoformat(), days[-1].isoformat())
         return {date.fromisoformat(day): {"messages": messages, "sessions": sessions, "tool_calls": tool_calls,
-                                          "tokens": tokens,
-                                          "tokens_by_model": None if by_model is None else json.loads(by_model),
+                                          "tokens": tokens, "tokens_by_model": self._by_model(by_model),
                                           "tokens_version": version}
                 for day, messages, sessions, tool_calls, tokens, by_model, version in rows}
+
+    def _by_model(self, text: str | None) -> dict[str, int] | None:
+        """A stats-cache day's tokens per model from their JSON, with the model ids cleaned."""
+        if text is None:
+            return None
+        cleaned = self.cleaned
+        return {cleaned[model]: count for model, count in json.loads(text).items()}
 
     def _rows(self, sql: str, *params: Any) -> sqlite3.Cursor:
         """Runs a query. The tables are read after loading, so a store closed since then gets its own message."""
@@ -478,7 +505,7 @@ class _Loader:
         if info is None:
             normalized, family = self.prices.normalize(raw), self.prices.family(raw)
             selected = self._wanted is None or family == self._wanted[0] or normalized in self._wanted[1]
-            info = self._models[raw] = _ModelInfo(normalized, family, self.prices.context_window(raw), selected)
+            info = self._models[raw] = _ModelInfo(clean(normalized), family, self.prices.context_window(raw), selected)
         return info
 
     def _session_filter(self, start: float, end: float) -> Callable[[str], bool]:
@@ -498,15 +525,16 @@ def _check_not_blank(flag: str, value: str | None, wanted: str) -> None:
         raise ValueError(f"{flag} is empty: give {wanted}")
 
 
-def _session(row: tuple[Any, ...]) -> Session:
+def _session(row: tuple[Any, ...], cleaned: _Cleaned) -> Session:
     session_id, project, title, first_ts, last_ts, version, branches = row
-    return Session(session_id, project, title, first_ts, last_ts, version, _branches(branches))
+    return Session(session_id, cleaned[project], cleaned[title], first_ts, last_ts, version, _branches(branches))
 
 
 @lru_cache(maxsize=4096)
 def _branches(text: str | None) -> tuple[str, ...]:
-    """A session's branches from their JSON list; sessions share a few lists ('["main"]'), so each is parsed once."""
-    return tuple(json.loads(text or "[]"))
+    """A session's branches from their JSON list, cleaned; sessions share a few lists ('["main"]'), so each is
+    parsed once."""
+    return tuple(map(clean, json.loads(text or "[]")))
 
 
 class _Days(NamedTuple):

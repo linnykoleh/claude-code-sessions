@@ -1,6 +1,7 @@
 """--json and --csv. to_jsonable turns view models (dataclasses, dates, Money) into plain JSON values,
-dump_json adds the schema version, and write_csv writes table rows with nested values flattened into columns.
-Both carry the same numbers as the screens, unrounded."""
+dump_json adds the schema version, and write_csv writes table rows with nested values flattened into columns and
+text that a spreadsheet would run as a formula kept as text. Both carry the same numbers as the screens,
+unrounded."""
 
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from datetime import date, time
 from typing import IO, Any
 
 SCHEMA_VERSION = 1
+_FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")  # a cell that starts with one runs as a formula in a spreadsheet
 
 
 def to_jsonable(obj: Any) -> Any:
@@ -61,7 +63,11 @@ def dump_json(obj: Any) -> str:
 def write_csv(rows: Sequence[Mapping[str, Any]], file: IO[str]) -> None:
     """Rows as CSV with a header, columns in the order they first appear in any row. A nested value such as Money
     becomes one column per field (cost_usd, cost_partial); a list is one cell of JSON; None is an empty cell and
-    booleans are true/false. Dataclass rows work too. No rows, no output."""
+    booleans are true/false. Dataclass rows work too. No rows, no output.
+
+    Text that starts with =, +, -, @, a tab or a carriage return gets a ' in front, so a spreadsheet shows it as
+    text rather than running it as a formula: titles and project names come from transcripts, which a repository
+    or a web page can write into (CSV injection). Numbers are written as they are, so -2 stays a number."""
     flat = [_flatten(to_jsonable(row)) for row in rows]
     columns = list(dict.fromkeys(name for row in flat for name in row))
     if not columns:
@@ -89,4 +95,6 @@ def _cell(value: Any) -> str:
         return "true" if value else "false"
     if isinstance(value, list):
         return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, str) and value.startswith(_FORMULA_STARTS):
+        return "'" + value
     return str(value)
