@@ -19,7 +19,7 @@ from .aggregate import Money, percentile, session_peak_fill, total_cost
 from .dataset import TRAIL_WEEKS
 
 if TYPE_CHECKING:
-    from .dataset import Dataset
+    from .dataset import Dataset, Msg
 
 SORTS = ("cost", "sessions", "lines", "name")
 NO_PROJECT = "(no project)"  # the label of facts whose session has no cwd
@@ -90,6 +90,22 @@ def cost_rank(cost: float, label: str, path: str | None) -> tuple[float, str, st
     a project's name ranks with this key, so a project has the same name in `ccs stat projects` and in every other
     table."""
     return -cost, label.casefold(), path or ""
+
+
+def hidden_projects(ds: Dataset) -> dict[str | None, str]:
+    """Project path → 'project-a', 'project-b'…: the names `ccs stat projects --anonymize` gives the projects of the
+    period (those with a response, prompt or edit in it), by the same rank (cost_rank), for every other view that
+    hides a project's name."""
+    spent: dict[str | None, list[Msg]] = defaultdict(list)
+    for m in ds.msgs:
+        spent[m.project].append(m)
+    paths = dict.fromkeys(chain(spent, (p.project for p in ds.prompts), (e.project for e in ds.edits)))
+
+    def rank(path: str | None) -> tuple[float, str, str]:
+        label = NO_PROJECT if path is None else ds.labels.get(path, path)
+        return cost_rank(total_cost(spent.get(path, ())).usd, label, path)
+
+    return {path: anonymized_label(n) for n, path in enumerate(sorted(paths, key=rank))}
 
 
 def anonymized_label(index: int) -> str:

@@ -10,13 +10,15 @@ The statistics of your Claude Code usage, until now a separate tool named ccstat
   Models (new), Time, Code, Tools, Context and Limits, by left and right or 1 to 9; Enter opens a project. In a
   pipe, inside Claude Code (`/ccstat`) and with `--json` or `--csv`, `ccs stat` prints the overview, and
   `ccs stat COMMAND` prints one screen, as ccstat's commands did: `habits`, `projects`, `project`, `code`, `context`,
-  `tools`, `models`, `daily`, `weekly`, `monthly`, `time`, `limits`, `verify`, `html`, `narrate`, `prices`, `record`,
+  `tools`, `models`, `daily`, `weekly`, `monthly`, `time`, `limits`, `html`, `narrate`, `prices`, `record`,
   `sync`, `claude-command` and `update`. `ccs` alone still opens the session list, and `ccs --help` names `ccs stat`.
 - **`ccs stat html`** opens the page in your default browser as soon as it is written; `--no-open` only writes it
   (ccstat's `--open` is gone).
 - **No sessions in `ccs stat`**: `ccs` shows each session, so ccstat's `sessions` and `session` commands are gone, the
   window has no tab of them and a project's sessions open nothing, and the HTML page has no table of sessions, so it
-  holds no session's title or id. A project in detail still lists its costliest sessions.
+  holds no session's title or id; a project in detail lists none of its sessions either, so `ccs stat project` has
+  no table for `--csv`. `ccs stat verify`, which checked each session's cost against Claude Code's own record, is
+  gone too.
 - **One package**, `claude-code-sessions-cli`, of one version: it needs Python 3.11 or later (3.9 before), rich and
   Textual, so the window needs no extra. `ccs stat update` installs ccs from this repository (`CCS_REPO`, no longer
   `CCSTAT_REPO`), and `/ccstat` in Claude Code runs `python -m ccs stat`.
@@ -24,8 +26,7 @@ The statistics of your Claude Code usage, until now a separate tool named ccstat
   `CCSTAT_*` variables and `/ccstat` in Claude Code, so an archive that ccstat kept is read as it is.
 - **One installer**: `install.sh --uninstall` also removes the statistics' cache, and `--uninstall --purge` their
   archive and limit snapshots. ccstat's own `install.sh` is gone.
-- **Screens**: the help, the hints, the errors, the HTML page and the interactive window say `ccs stat`; `ccs stat
-  verify` heads its own columns `ccs`, `+ccs` and `−ccs`.
+- **Screens**: the help, the hints, the errors, the HTML page and the interactive window say `ccs stat`.
 - **For maintainers**: the tests of both are one suite (`tests/`, the statistics' in `tests/stat/`), ruff checks the
   code of `ccs stat`, and the CI and release workflows of ccstat run for this repository.
 

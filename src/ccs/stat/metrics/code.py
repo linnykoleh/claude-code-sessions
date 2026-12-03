@@ -23,8 +23,7 @@ from typing import TYPE_CHECKING
 
 from ..ingest.bash import categories
 from .aggregate import Money, total_cost
-from .projects import NO_PROJECT
-from .sessions import _hidden_projects  # the one rank behind every hidden project name
+from .projects import NO_PROJECT, hidden_projects
 
 if TYPE_CHECKING:
     from .dataset import Dataset, Tool
@@ -115,7 +114,7 @@ def _by_project(ds: Dataset, anonymize: bool) -> list[tuple[str, int, int, int]]
         sums[e.project][1] += e.removed
         if e.file_path:
             files[e.project].add(e.file_path)
-    hidden = _hidden_projects(ds) if anonymize else {}
+    hidden = hidden_projects(ds) if anonymize else {}
 
     def label(path: str | None) -> str:
         if anonymize:

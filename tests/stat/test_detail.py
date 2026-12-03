@@ -5,7 +5,6 @@ with --json and --csv."""
 
 from __future__ import annotations
 
-import csv
 import io
 import json
 import subprocess
@@ -32,7 +31,6 @@ from ccs.stat.metrics.models import build_models
 from ccs.stat.metrics.overview import build_overview
 from ccs.stat.metrics.period import parse_period
 from ccs.stat.metrics.projects import build_projects
-from ccs.stat.metrics.sessions import build_sessions
 from ccs.stat.metrics.tools import build_tools
 from ccs.stat.pricing import PriceTable
 from ccs.stat.render.console import make_console
@@ -43,6 +41,7 @@ NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
 PRICES = PriceTable.load()
 DARK = get_theme("dark")
 MINUS = "\u2212"  # the minus sign, not the hyphen
+NO_CSV = "ccs stat: a project has no table to print as CSV: use --json, or --csv with ccs stat projects\n"
 PATCH = [{"oldStart": 1, "oldLines": 2, "newStart": 1, "newLines": 3, "lines": [" a", "-b", "+c", "+d"]}]  # +2 -1
 
 
@@ -131,9 +130,9 @@ def test_project_lookup_by_part_of_name_and_ambiguity(archive):
 
     detail = build_project_detail(ds, "eta")
     assert (detail.project, detail.path, detail.query, detail.empty) == ("beta", "/work/beta", "eta", False)
-    assert [row.session_id for row in detail.sessions] == ["s2"]
+    assert detail.row.sessions == 1
     old = build_project_detail(ds, "old")  # in the archive, without a fact in the period
-    assert (old.project, old.empty, old.row, old.sessions) == ("old", True, None, [])
+    assert (old.project, old.empty, old.row) == ("old", True, None)
     unknown = build_project_detail(ds, "delta")
     assert (unknown.project, unknown.path, unknown.query, unknown.empty) == (None, None, "delta", True)
 
@@ -165,8 +164,7 @@ def test_detail_numbers_equal_tables(demo):
     detail = build_project_detail(ds, "payments")
 
     assert detail.row == next(row for row in build_projects(ds) if row.label == "payments-api")
-    assert detail.sessions == build_sessions(only)
-    assert len(detail.sessions) == detail.row.sessions == 18
+    assert detail.row.sessions == 18
     assert detail.code == build_code(only)
     assert detail.tools == build_tools(only)
     assert detail.models == build_models(only)
@@ -176,7 +174,6 @@ def test_detail_numbers_equal_tables(demo):
     assert (detail.prompts, detail.active_days) == (len(only.prompts), len({p.day for p in only.prompts}))
     assert detail.tokens == token_totals(only.msgs)
     assert sum(usd or 0.0 for _, usd in detail.daily_cost) == pytest.approx(detail.row.cost.usd)
-    assert sum(row.cost.usd for row in detail.sessions) == pytest.approx(detail.row.cost.usd)
 
     week = build_project_detail(Dataset.load(demo, last("7d"), PRICES), "payments")
     week_only = Dataset.load(demo, last("7d"), PRICES, project="payments-api")
@@ -209,7 +206,7 @@ def test_project_screen_renders_at_60_80_100_120_columns(payments, golden, width
     assert "API-equivalent at list price" in text
     assert lines[0].startswith("Project · payments-api · last 30 days")
     assert line_of(text, "Cost ").split(" · ")[:2] == ["Cost        $26.88", "38% of all projects"]
-    assert len([line for line in lines if line.rstrip().endswith(" 00000000")]) == 8  # the ids of the costliest 8
+    assert not any(line.rstrip().endswith(" 00000000") for line in lines)  # no session of it: ccs shows them
 
 
 def escape(color: str) -> str:
@@ -316,8 +313,7 @@ def test_project_json_and_csv_carry_the_numbers_of_the_tables(fake_claude, run):
     alpha = next(row for row in projects if row["label"] == "alpha")
     assert doc["row"] == {name: value for name, value in alpha.items() if name != "cost_per_session"}
     assert doc["row"]["cost"]["usd"] == pytest.approx(4.54) and doc["row"]["share"] == pytest.approx(4.54 / 5.14)
-    assert [(s["session_id"], s["title"]) for s in doc["sessions"]] == [("s1", "Fix login"), ("s2", None)]
-    assert [s["cost"]["usd"] for s in doc["sessions"]] == [pytest.approx(3.54), pytest.approx(1.00)]
+    assert "sessions" not in doc and doc["row"]["sessions"] == 2
     assert doc["code"] == body(run("code", "--project", "alpha", "--json")[1])
     assert doc["tools"] == body(run("tools", "--project", "alpha", "--json")[1])
     assert doc["verdict"] == body(run("overview", "--project", "alpha", "--json")[1])["verdict"]
@@ -334,14 +330,9 @@ def test_project_json_and_csv_carry_the_numbers_of_the_tables(fake_claude, run):
         f"Code        +2 {MINUS}1 lines · 1 file (0 new) · 0 commits · 0 pushes · 0 PRs")
     assert line_of(screen_text, "Tools ") == (
         "Tools       2 calls in 2 tools · 1 error (50.0%) · none denied · Bash 1 · Edit 1")
-    assert line_of(screen_text, "Dec 1 09:00 ").split()[3:] == ["Fix", "login", "opus-5-5", "2h30", "2", "$3.54",
-                                                                "15%", "+2", f"{MINUS}1", "s1"]
+    assert "Fix login" not in screen_text  # no session's title
 
-    code, out, err = run("project", "alp", "--csv")
-    assert (code, err) == (0, "")
-    rows = list(csv.DictReader(io.StringIO(out)))
-    assert [(row["session_id"], row["title"], row["prompts"]) for row in rows] == [("s1", "Fix login", "2"),
-                                                                                   ("s2", "", "1")]
+    assert run("project", "alp", "--csv") == (1, "", NO_CSV)
 
 
 def test_ambiguous_names_are_errors_and_unknown_ones_get_a_message(fake_claude, run, golden):
@@ -357,8 +348,8 @@ def test_ambiguous_names_are_errors_and_unknown_ones_get_a_message(fake_claude, 
     assert out.splitlines() == ["Project · alpha · Oct 22 – Nov 20", "No activity in this project in this period.",
                                 "Try --period all without --until."]
     doc = body(run("project", "zeta", "--json")[1])
-    assert (doc["project"], doc["empty"], doc["sessions"], doc["row"]) == (None, True, [], None)
-    assert run("project", "zeta", "--csv") == (0, "", "")
+    assert (doc["project"], doc["empty"], doc["row"]) == (None, True, None)
+    assert run("project", "zeta", "--csv") == (1, "", NO_CSV)
 
 
 def test_without_a_claude_folder_the_command_says_so_and_exits_zero(run):
@@ -369,15 +360,14 @@ def test_without_a_claude_folder_the_command_says_so_and_exits_zero(run):
     assert body(run("project", "alpha", "--json")[1])["empty"] is True
 
 
-def test_anonymize_hides_names_titles_and_paths(fake_claude, run):
+def test_anonymize_hides_the_name_and_the_path(fake_claude, run):
     two_projects(fake_claude)
 
-    for flags in ([], ["--json"], ["--csv"], ["--compact"]):
+    for flags in ([], ["--json"], ["--compact"]):
         code, out, err = run("project", "alpha", "--anonymize", *flags)
         assert (code, err) == (0, ""), flags
-        assert not any(text in out for text in ("alpha", "/work", "Fix login")), flags
-    shown = run("project", "alpha", "--anonymize")[1]
-    assert "project-a" in shown and "session-a" in shown
+        assert not any(text in out for text in ("alpha", "/work")), flags
+    assert "project-a" in run("project", "alpha", "--anonymize")[1]
     code, out, err = run("project", "zeta", "--anonymize")
     assert (code, err) == (0, "") and out.splitlines()[1] == "No project matches the name given."
 

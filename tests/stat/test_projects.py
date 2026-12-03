@@ -23,7 +23,7 @@ from ccs.stat.ingest.sync import sync
 from ccs.stat.metrics.aggregate import Money, total_cost
 from ccs.stat.metrics.dataset import Dataset
 from ccs.stat.metrics.period import parse_period
-from ccs.stat.metrics.projects import ProjectRow, anonymized_label, build_projects
+from ccs.stat.metrics.projects import ProjectRow, anonymized_label, build_projects, hidden_projects
 from ccs.stat.pricing import PriceTable
 from ccs.stat.render import screens
 from ccs.stat.render.console import make_console
@@ -161,6 +161,23 @@ def test_anonymized_names_sort_by_the_cost_rank_behind_them(fake_claude, tmp_pat
         assert [r.label for r in build_projects(ds, sort="name")][:3] == ["p00", "p01", "p02"]
     finally:
         archive.close()
+
+
+def test_hidden_names_follow_the_projects_tables_rank_on_ties(fake_claude, tmp_path):
+    """Equal costs rank by label whatever its case, then by path: one ranking names a project in every view that hides
+    it (hidden_projects, which code and context take) as the projects table does."""
+    for name in ("gamma", "Beta", "alpha"):
+        fake_claude.session(f"/work/{name}", f"s-{name}").assistant(at(12, 1), output=1000)
+    archive = Store.open(tmp_path / "ties.db")
+    try:
+        sync(archive, fake_claude.root)
+        ds = Dataset.load(archive, period("7d"), PRICES)
+        real, hidden, names = build_projects(ds), build_projects(ds, anonymize=True), hidden_projects(ds)
+    finally:
+        archive.close()
+
+    assert [row.label for row in real] == ["alpha", "Beta", "gamma"]
+    assert [names[row.path] for row in real] == [row.label for row in hidden] == ["project-a", "project-b", "project-c"]
 
 
 def test_anonymized_labels_continue_after_z():

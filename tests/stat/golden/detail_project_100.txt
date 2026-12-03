@@ -11,17 +11,6 @@ $4 ┤▃     █       ▃    █
    │█     █       █    █
 $2 ┤█▂    █   ▂   █ ▅  █ ▅▅▄    ▃
 $0 ┼██▄▁▁▁█▁▃▁█▁▁▁█▁█▁▁█▂███▁▁▁▁█▁
-Sessions · the costliest 8 of 18
-Start         Title                    Model     Time  Prompts   Cost  Ctx  +Lines  −Lines  ID
-────────────────────────────────────────────────────────────────────────────────────────────────────
-Nov 22 09:16  Review pull request      opus-5-5  1h57        8  $3.58  27%     +96      −6  00000000
-Nov 17 14:45  Upgrade database driver  opus-5-5  6h40        8  $3.33  25%     +21      −7  00000000
-Nov 3 13:23   Add dark mode toggle     opus-5-5  1h13        8  $3.08  24%     +60      −6  00000000
-Nov 9 16:49   Add dark mode toggle     opus-5-5  3h45        3  $2.26  22%     +33      −2  00000000
-Nov 9 10:05   Write onboarding docs    opus-5-5   44m        3  $1.96  16%     +37      −6  00000000
-Nov 25 09:50  Add dark mode toggle     opus-5-5   20m        2  $1.63  17%      +2      −1  00000000
-Nov 24 21:54  Investigate memory leak  opus-5-5   36m        3  $1.56  16%     +21      −2  00000000
-Nov 26 19:28  Fix flaky checkout test  opus-5-5   22m        3  $1.56  16%      +8      −4  00000000
 Models      opus-5-5 99% · sonnet-5-5 1% · haiku-5-5 <1%
 Tools       197 calls in 6 tools · 4 errors (2.0%) · 2 denied · Edit 55 · Bash 52 · Read 48
 Verdict     limits ▲ · quality ▲ · autonomy ▲ · spend ✓

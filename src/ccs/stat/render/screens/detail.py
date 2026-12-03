@@ -2,13 +2,12 @@
 
 The title (the project, the period and what the dollars are) and its folder; a line each for its cost (its share of
 all projects, the change against the previous period and the cost per active day), sessions, tokens, code and
-context; its cost of each day; its costliest sessions with their ids; the models' shares of its cost; its tool calls;
-and the verdict of the habit checks on the project alone, with the results to act on first.
+context; its cost of each day; the models' shares of its cost; its tool calls; and the verdict of the habit checks
+on the project alone, with the results to act on first.
 
 Nothing wraps. A line of figures that does not fit goes on to another line at a ' · ', under the figures; with
 --compact, which fits a 24-row terminal, the parts that do not fit are left out instead, the chart is a row shorter
-and the tables keep fewer rows. The chart keeps the newest days that fit and says so; a table drops columns by
-priority, and the project's sessions keep their ids to the last."""
+and the verdict keeps fewer results. The chart keeps the newest days that fit and says so."""
 
 from __future__ import annotations
 
@@ -23,8 +22,8 @@ from rich.constrain import Constrain
 from rich.text import Text
 
 from ...text import clean
-from ..fmt import DASH, fmt_count, fmt_day, fmt_delta, fmt_duration, fmt_int, fmt_pct, fmt_share, fmt_tokens, fmt_usd
-from ..table import MINUS, Column, empty_screen, fit_columns, layout_table, lines_columns
+from ..fmt import fmt_count, fmt_day, fmt_delta, fmt_int, fmt_pct, fmt_share, fmt_tokens, fmt_usd
+from ..table import MINUS, empty_screen
 from ..verdict import dimension_marks, results_table
 from ..widgets import ColumnChart
 
@@ -32,7 +31,6 @@ if TYPE_CHECKING:
     from ...metrics.checks import Verdict
     from ...metrics.code import CodeView
     from ...metrics.detail import ProjectDetail
-    from ...metrics.sessions import SessionRow
     from ...metrics.tools import ToolsView
     from ..theme import Theme
 
@@ -40,11 +38,8 @@ CAPTION = "cost = API-equivalent at list price"
 LABEL = 12  # the labels in front of the lines of figures: 'Cost', 'Sessions', 'Tokens'…
 MIN_PART = 12  # --compact: the cells the title's last part needs to stay, cut short ('last 30 days')
 CHART_ROWS = {False: 4, True: 3}  # the cost of each day, by --compact
-SESSIONS = {False: 8, True: 3}  # the project's sessions listed, by --compact
 RESULTS = {False: 3, True: 2}  # the verdict's results listed, by --compact
 MOST_CALLED = 3  # the tools that the project's line of tool calls names
-ID_LENGTH = 8  # the first characters of a session's id
-UNTITLED = "(untitled)"
 NO_PROJECT_HINT = "ccs stat projects --period all lists every project."
 
 
@@ -78,7 +73,6 @@ def render_project_detail(view: ProjectDetail, theme: Theme, *, width: int, comp
         *_figures("Code", _code(view.code, theme), width, wrap=wrap),
         *_figures("Context", context, width, wrap=wrap),
         *_days_chart(view.daily_cost, row.cost.partial, theme, width, CHART_ROWS[compact]),
-        *_sessions(view.sessions, theme, width, SESSIONS[compact]),
         *_figures("Models", models, width, wrap=wrap),
         *_figures("Tools", [*_calls(view.tools), *_most_called(view.tools, MOST_CALLED)], width, wrap=wrap),
         *_verdict(view.verdict, theme, width, wrap=wrap, rows=RESULTS[compact]),
@@ -203,30 +197,6 @@ def _days_chart(daily: Sequence[tuple[date, float | None]], partial: bool, theme
 def _nothing(partial: bool) -> str:
     """What the chart says without a cost above zero: that nothing was spent, or that its model has no price."""
     return "no price for its model" if partial else "nothing spent"
-
-
-# The tables
-
-
-def _sessions(rows: Sequence[SessionRow], theme: Theme, width: int, top: int) -> list[RenderableType]:
-    """The heading and the costliest `top` sessions: start, title, model, time, prompts, cost, peak context, lines
-    and the id. When the width is short, the model goes first, then the prompts, the context, the lines and the
-    time, so that the title keeps 20 cells; the id stays."""
-    shown = rows[:top]
-    notes = [fmt_int(len(rows)) if len(shown) == len(rows) else f"the costliest {len(shown)} of {fmt_int(len(rows))}"]
-    columns = [
-        Column.of("Start", [f"{fmt_day(r.started.date())} {r.started:%H:%M}" for r in shown]),
-        Column.of("Title", [Text(r.title) if r.title else Text(UNTITLED, style=theme.muted) for r in shown],
-                  narrowest=20, cap=32),
-        Column.of("Model", [r.model.removeprefix("claude-") if r.model else DASH for r in shown], drop=1),
-        Column.of("Time", [fmt_duration(r.duration) for r in shown], right=True, drop=5),
-        Column.of("Prompts", [fmt_int(r.prompts) for r in shown], right=True, drop=2),
-        Column.of("Cost", [fmt_usd(r.cost.usd, partial=r.cost.partial) for r in shown], right=True),
-        Column.of("Ctx", [fmt_pct(r.ctx_peak) for r in shown], right=True, drop=3),
-        *lines_columns([r.lines_added for r in shown], [r.lines_removed for r in shown], theme, drop=4),
-        Column.of("ID", [r.session_id[:ID_LENGTH] for r in shown]),
-    ]
-    return [_heading("Sessions", notes, theme, width), layout_table(fit_columns(columns, width), width, theme)]
 
 
 # The verdict

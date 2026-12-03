@@ -34,8 +34,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from ..render.export import to_jsonable
 from .aggregate import Money, percentile, session_peak_fill, token_totals
-from .projects import NO_PROJECT
-from .sessions import _hidden_projects  # the names `ccs stat projects --anonymize` gives, by the same rank
+from .projects import NO_PROJECT, hidden_projects
 
 if TYPE_CHECKING:
     from ..pricing import PriceTable
@@ -198,7 +197,7 @@ def _base_context(ds: Dataset, main: list[Msg], anonymize: bool) -> list[tuple[s
         began = ds.sessions.get(sid)
         if began is not None and began.first_ts is not None and began.first_ts >= start:
             contexts[began.project].append(context)
-    hidden = _hidden_projects(ds) if anonymize else {}
+    hidden = hidden_projects(ds) if anonymize else {}
     rows = [(hidden[path] if anonymize else NO_PROJECT if path is None else ds.labels.get(path, path),
              round(median(values))) for path, values in contexts.items()]
     return sorted(rows, key=lambda row: (-row[1], row[0].casefold(), row[0]))

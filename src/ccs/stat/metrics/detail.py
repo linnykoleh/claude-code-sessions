@@ -7,10 +7,10 @@ screens for that project alone.
   them; one that none matches is no error: the detail says so (project None), and so does the screen.
 - The numbers come from the builders of the other screens, run on the Dataset narrowed to the project (_Narrowed),
   so they are the numbers of the tables: the project's row of `ccs stat projects` (made from the whole period, which
-  its share of all projects needs), its sessions' rows (metrics.sessions), the views of `ccs stat code`,
-  `ccs stat tools` and `ccs stat models`, and the verdict of the habit checks on the project alone.
-- With anonymize, the project is named project-a and its sessions' titles session-a…, as `--project … --anonymize`
-  names them in every other command; the path and the name asked for are left out.
+  its share of all projects needs), the views of `ccs stat code`, `ccs stat tools` and `ccs stat models`, and the
+  verdict of the habit checks on the project alone.
+- With anonymize, the project is named project-a, as `--project … --anonymize` names it in every other command; the
+  path and the name asked for are left out.
 
 Each builder reads the tables it needs, so build the detail before the archive is closed."""
 
@@ -30,7 +30,6 @@ from .context import turn_context
 from .dataset import Dataset
 from .models import ModelRow, build_models
 from .projects import ProjectRow, anonymized_label, build_projects
-from .sessions import SessionRow, build_sessions
 from .tools import ToolsView, build_tools
 
 if TYPE_CHECKING:
@@ -58,7 +57,6 @@ class ProjectDetail:
     tokens: TokenTotals
     long_turns: float | None  # the share of the turns of every thread over 200K tokens; None without turns
     daily_cost: list[tuple[date, float | None]]  # USD on each day of the period; None: no data
-    sessions: list[SessionRow]  # every session of the project in the period, costliest first
     models: list[ModelRow]  # costliest first
     code: CodeView
     tools: ToolsView
@@ -88,7 +86,6 @@ def build_project_detail(ds: Dataset, name: str, *, anonymize: bool = False, con
     path = find_project(ds, name)
     part = _Narrowed(ds, None if path is None else lambda fact: fact.project == path)
     empty = not (part.msgs or part.prompts or part.edits)
-    sessions = build_sessions(part, anonymize=anonymize)
     row = None if empty else next((r for r in build_projects(ds) if r.path == path), None)
     label = None if path is None else anonymized_label(0) if anonymize else ds.labels.get(path, path)
     if anonymize and row is not None:
@@ -109,7 +106,6 @@ def build_project_detail(ds: Dataset, name: str, *, anonymize: bool = False, con
         tokens=token_totals(part.msgs),
         long_turns=turn_context(part.msgs).share_over_200k,
         daily_cost=list(daily_metric(part, "cost").items()),
-        sessions=sessions,
         models=build_models(part),
         code=build_code(part, anonymize=anonymize),
         tools=build_tools(part),
@@ -129,7 +125,7 @@ class _Narrowed(Dataset):
     def __init__(self, parent: Dataset, keep: Callable[[Any], bool] | None) -> None:
         sessions = {} if keep is None else {sid: s for sid, s in parent.sessions.items() if keep(s)}
         super().__init__(parent.period, parent.prices, parent.coverage, sessions, parent.labels,
-                         loader=parent._loader, keep=sessions.__contains__)  # the loader: verify reads cost-state
+                         loader=parent._loader, keep=sessions.__contains__)
         self._parent = parent
         self._take = keep
         self.previous = None if parent.previous is None else _Narrowed(parent.previous, keep)

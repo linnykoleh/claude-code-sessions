@@ -34,7 +34,7 @@ In a terminal, `ccs stat` opens one window with a tab for each screen:
 |---|---|
 | Overview | tiles with trends against the previous period (cost, sessions and prompts, tokens, code, context, active days), cost per day, a calendar of the last 12 months, the top projects, models, spend by kind of token, the limits and the [verdict](#the-verdict) |
 | Habits | the [habit checks](#the-verdict) in four dimensions: the verdict, up to three strengths and three opportunities with what to do and the share of your usage each is about, the trend against the previous period, and every check in detail with its docs page |
-| Projects | each project: cost and share, sessions, cost per session, context, lines added and removed, files changed, cost in each of the last 12 weeks. Enter opens the project under the cursor: its cost, sessions, tokens, code and context, its cost per day, its costliest sessions, models, tools and the habit checks on it alone |
+| Projects | each project: cost and share, sessions, cost per session, context, lines added and removed, files changed, cost in each of the last 12 weeks. Enter opens the project under the cursor: its cost, sessions, tokens, code and context, its cost per day, its models, tools and the habit checks on it alone |
 | Models | each model's cost, share and tokens, and its cost by kind of agent (main thread, subagents, workflows) and by effort |
 | Time | a calendar of the last 12 months, prompts by weekday and hour, active days, streaks, the most active day, and the time Claude worked beside your active time |
 | Code | lines added and removed per day as bars on both sides of one axis, by project and by kind of agent, files created and edited, commits, pushes, pull requests, web pages fetched and the cost per 100 lines |
@@ -65,7 +65,6 @@ overview, as it does with `--json` or `--csv` in a terminal. A command prints on
 | `ccs stat overview`, `habits`, `projects`, `models`, `time`, `code`, `tools`, `context`, `limits` | the screen of that tab |
 | `ccs stat project NAME` | one project, found by its name or part of it, as Enter opens it |
 | `ccs stat daily`, `weekly`, `monthly` | a table of each day, week or month with its tokens by kind and its cost: the last 30 days, 12 weeks or 12 months |
-| `ccs stat verify` | each session's cost and lines against what Claude Code recorded itself, the spread of the ratios with the sessions far below it flagged, and a check against [ccusage](https://github.com/ccusage/ccusage) when it is installed |
 | `ccs stat html` | the screens on one HTML page, with charts that show each value on hover, opened in your browser ([HTML report](#html-report)) |
 | `ccs stat narrate` | a few paragraphs on the period, written by Claude through your Claude Code from aggregates alone ([/insights and narrate](#insights-and-narrate)) |
 | `ccs stat prices` | the price table behind every dollar figure; `ccs stat prices update` fetches newer prices ([Newer prices](#newer-prices)) |
@@ -82,7 +81,7 @@ The window and every command take these flags:
 | `--since`, `--until YYYY-MM-DD` | the first and the last day, both included |
 | `--project NAME` | only the projects named NAME or whose path contains it |
 | `--model MODEL` | only a model id or a family: `opus`, `sonnet`, `haiku`… |
-| `--json`, `--csv` | print the screen's numbers as JSON, or its table as CSV (every screen but the overview and `prices`); `html` takes neither |
+| `--json`, `--csv` | print the screen's numbers as JSON, or its table as CSV (every screen but the overview, a project and `prices`); `html` takes neither |
 | `--compact` | fit a terminal of 24 rows |
 | `--anonymize` | show project-a, project-b… and session-a… in place of project names, paths and titles, for screenshots and pages you share |
 | `--tz ZONE` | count days in this time zone, such as `Europe/Kyiv`, not the system's |
@@ -90,9 +89,8 @@ The window and every command take these flags:
 | `--refresh` | read every transcript again |
 
 `ccs stat` and `ccs stat time` take `--metric prompts|sessions|cost|tokens|hours|lines` for the calendar, and
-`ccs stat time` takes `--year 2026`. `ccs stat projects` takes `--sort` and `--top N`,
-`ccs stat verify` takes `--top N` and `--no-ccusage`, and `ccs stat daily`, `weekly` and `monthly` take `--breakdown`
-for each model's cost under each row. `ccs stat habits --insights` adds how Claude Code's `/insights` judged the
+`ccs stat time` takes `--year 2026`. `ccs stat projects` takes `--sort` and `--top N`, and `ccs stat daily`,
+`weekly` and `monthly` take `--breakdown` for each model's cost under each row. `ccs stat habits --insights` adds how Claude Code's `/insights` judged the
 sessions ([/insights and narrate](#insights-and-narrate)). `--no-advice` leaves the verdict out of the overview and of a
 project, and the strengths, opportunities and advice out of the habits, in the window as on a printed screen.
 `ccs stat COMMAND --help` lists everything.
@@ -168,7 +166,7 @@ in a terminal ([`demo/stat/record_gif.py`](../demo/stat/record_gif.py)), also as
 
 A project opened from it with Enter, here payments-api.
 
-![A project in detail: the payments-api project's cost and share, sessions, tokens, code and context, its cost per day, its costliest sessions with their ids, its models and tools, and the verdict of the habit checks on it alone](../demo/stat/project.svg)
+![A project in detail: the payments-api project's cost and share, sessions, tokens, code and context, its cost per day, its models and tools, and the verdict of the habit checks on it alone](../demo/stat/project.svg)
 
 **Models**: what each model cost, by kind of agent and by effort.
 
@@ -332,7 +330,7 @@ Claude Code 2.1.334); without it, narrate says so and exits 1. A period without 
 - **Against Claude Code's own figure.** For the same tokens these rates give exactly the dollars that Claude Code
   records for a session. But some calls, such as Claude Code's background calls to Haiku, never reach the
   transcripts: in the author's data the transcripts hold about 97 % of what Claude Code counted, so expect `ccs stat` a
-  few percent below `/usage`. `ccs stat verify` compares the two for each session.
+  few percent below `/usage`.
 - **Lines added and removed** are counted as Claude Code counts them in its own records: the lines of each Edit,
   Write, MultiEdit and NotebookEdit, by the session and its agents, and every line of a file Claude creates, where a
   final newline adds one more. Checked against Claude Code's own count, the totals agree exactly in 242 of 252

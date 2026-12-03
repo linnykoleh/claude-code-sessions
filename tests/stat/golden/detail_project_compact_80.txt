@@ -9,12 +9,6 @@ Cost per day · peak $4.73 on Nov 22
 $4 ┤▄     █       ▄    █
    │█     █       █ ▂  █ ▁▂▁
 $0 ┼█▇▃▁▁▁█▁▃▁▇▁▁▁█▁█▁▁█▂███▁▁▁▁█▁
-Sessions · the costliest 3 of 18
-Start         Title                   Time   Cost  Ctx  +Lines  −Lines  ID
-────────────────────────────────────────────────────────────────────────────────
-Nov 22 09:16  Review pull request     1h57  $3.58  27%     +96      −6  00000000
-Nov 17 14:45  Upgrade database driv…  6h40  $3.33  25%     +21      −7  00000000
-Nov 3 13:23   Add dark mode toggle    1h13  $3.08  24%     +60      −6  00000000
 Models      opus-5-5 99% · sonnet-5-5 1% · haiku-5-5 <1%
 Tools       197 calls in 6 tools · 4 errors (2.0%) · 2 denied · Edit 55
 Verdict     limits ▲ · quality ▲ · autonomy ▲ · spend ✓
