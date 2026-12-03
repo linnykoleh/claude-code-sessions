@@ -1,0 +1,3 @@
+Project · last 30 days (Nov 3 – Dec 2)
+No project matches 'zeta'.
+ccstat projects --period all lists every project.
