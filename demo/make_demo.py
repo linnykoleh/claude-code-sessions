@@ -47,7 +47,9 @@ PROMPTS = ["fix the failing test", "why is this slow?", "add a unit test for the
 BASH = ["pytest -q", "npm test", "ruff check .", "make build", "git commit -m 'wip'", "git push", "ls -la",
         "git status", "go test ./...", "cargo build"]
 EFFORTS = (["max", "high", "xhigh", "medium"], [5, 3, 2, 1])
-PRICES = PriceTable.load()  # ccstat's own price table, for the totals of priced_cost_state
+# the shipped prices, for the totals of priced_cost_state: not what `ccstat prices update` left in this machine's
+# cache, which a demo drawn again would bake in
+PRICES = PriceTable.bundled()
 
 
 @dataclass

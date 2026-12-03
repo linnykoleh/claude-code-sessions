@@ -824,3 +824,90 @@ def test_check_prices_compares_the_bundled_table_not_a_cache(check_prices, capsy
     saved = tmp_path / "pricing.md"
     saved.write_text(PAGE, encoding="utf-8")
     assert check_prices.main(["--page", str(saved)]) == 0
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# a price cache on the developer's machine never reaches the tests, the demo or the scripts
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def poisoned_cache() -> None:
+    """A cache like the one `ccstat prices update` leaves, newer than the shipped table, with a model the table lacks
+    and a rate that differs from the shipped one."""
+    update = PriceTable.from_litellm({
+        "claude-opus-9-9": litellm_row(6, 30, 7.5, 12, 0.6),
+        "claude-opus-5-5": litellm_row(100, 500, 125, 200, 10),
+    }, FETCHED)
+    write_cache(update)
+    assert PriceTable.load().lookup("claude-opus-9-9") is not None  # the cache is in use unless something says no
+
+
+def load_script(monkeypatch, name: str, relative: str):
+    """A fresh copy of a file outside the package, as it is when imported now, with the cache of this test."""
+    spec = importlib.util.spec_from_file_location(name, ROOT / relative)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, name, module)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize("cache", ["new-model", "broken"])
+def test_a_test_module_that_loads_prices_when_imported_never_sees_the_developers_price_cache(tmp_path, cache):
+    """Test modules build their PriceTable at import, before any fixture runs: conftest must point the cache at an
+    empty folder by then. This runs a pytest of its own, with the copy of tests/conftest.py and a developer's cache."""
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "conftest.py").write_text((ROOT / "tests" / "conftest.py").read_text(encoding="utf-8"), encoding="utf-8")
+    (project / "test_import_time.py").write_text(
+        "from ccstat.pricing import PriceTable\n"
+        "PRICES = PriceTable.load()\n\n\n"
+        "def test_the_table_is_the_shipped_one():\n"
+        "    assert PRICES.lookup('claude-opus-9-9') is None\n"
+        "    assert PRICES.models() == PriceTable.bundled().models()\n", encoding="utf-8")
+    developers_cache = tmp_path / "developers-cache"
+    (developers_cache / "ccstat").mkdir(parents=True)
+    update = PriceTable.from_litellm({"claude-opus-9-9": litellm_row(6, 30, 7.5, 12, 0.6)}, FETCHED)
+    (developers_cache / "ccstat" / CACHE_NAME).write_text(
+        json.dumps(update.to_dict()) if cache == "new-model" else "{not json", encoding="utf-8")
+    src = str(Path(ccstat.__file__).resolve().parents[1])
+
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-q", "-s", "--rootdir", str(project), str(project)],
+        cwd=project, capture_output=True, text=True,
+        env={**os.environ, "XDG_CACHE_HOME": str(developers_cache), "PYTHONPATH": src})
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "ignoring the price cache" not in result.stdout + result.stderr  # not even a warning during collection
+
+
+def test_the_demo_prices_its_cost_state_with_the_shipped_table_whatever_cache_this_machine_has(monkeypatch):
+    poisoned_cache()
+
+    demo = load_script(monkeypatch, "make_demo_under_test", "demo/make_demo.py")
+
+    assert demo.PRICES.models() == BUNDLED.models()
+    assert demo.PRICES.lookup("claude-opus-5-5") == BUNDLED.lookup("claude-opus-5-5")
+
+
+def test_check_cost_state_prices_with_the_shipped_table_whatever_cache_this_machine_has(monkeypatch, tmp_path, capsys):
+    from ccstat import paths
+    from ccstat.ingest.store import Store
+    from ccstat.ingest.sync import sync
+
+    demo = load_script(monkeypatch, "make_demo_under_test", "demo/make_demo.py")
+    script = load_script(monkeypatch, "check_cost_state_under_test", "scripts/check_cost_state.py")
+    root = demo.make_demo(tmp_path / "claude", days=10, today=date(2026, 12, 2), priced_cost_state=True)
+    store = Store.open(paths.archive_path(paths.config_dir(), Path(os.environ["CCSTAT_DATA_DIR"])))
+    sync(store, root)
+    store.close()
+
+    script.main()
+    without_cache = capsys.readouterr().out
+    poisoned_cache()
+    script.main()
+    with_cache = capsys.readouterr().out
+
+    assert "transcripts explain" in without_cache
+    assert with_cache == without_cache

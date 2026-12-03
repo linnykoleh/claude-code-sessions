@@ -31,7 +31,7 @@ def main() -> int:
     config = paths.config_dir()
     data = Path(os.environ["CCSTAT_DATA_DIR"])
     store = Store.open(paths.archive_path(config, data))
-    prices = PriceTable.load()
+    prices = PriceTable.bundled()  # the shipped prices, which the release is checked against: not a price cache
     ours: dict[tuple[str, str], list[float]] = defaultdict(lambda: [0, 0, 0, 0, 0, 0.0])
     for sid, model, i, o, w5, w1, r, speed, geo, ws in store.conn.execute(
             "SELECT session_id, model, input, output, cache_write_5m, cache_write_1h, cache_read, speed, geo, "
