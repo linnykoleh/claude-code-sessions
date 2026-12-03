@@ -38,7 +38,7 @@ from render_svg import NOW, make_data  # demo/ is the script's folder, so it is 
 
 HERE = Path(__file__).resolve().parent
 SRC = HERE.parents[1] / "src"
-COLS, ROWS = 110, 45  # the Code tab, the tallest page below, takes 42 rows; the tabs and the footer 3 more
+COLS, ROWS = 110, 50  # the Overview tab, the tallest page below, takes 46 rows; the tabs and the footer 3 more
 COMMAND = "ccs stat"  # typed at the prompt: its window opens on the Overview tab
 # (keys pressed in the window, what the page then starts with, seconds it shows). The command's typing is shown at the
 # end, before the loop starts over with the first page, which is also what a viewer that does not play the animation

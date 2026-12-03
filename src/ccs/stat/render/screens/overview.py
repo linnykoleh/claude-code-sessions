@@ -90,11 +90,34 @@ def render_overview(ov: Overview, theme: Theme, *, width: int, compact: bool = F
     limits = _limits(ov.limits, days, theme, width)
     verdict = _verdict(ov.verdict, theme, width)
     results = VERDICT_LINES - len(verdict) - (len(fast) + len(limits) if width < THREE_TILES else 0)
-    return Group(*_title(ov.title, theme, width), *_tiles(ov.kpis, theme, width),
-                 *_cost_chart(ov.daily_cost, ov.cost_per_active_day, theme, width, CHART_ROWS),
-                 _calendar(ov, theme, width), *_projects(ov.top_projects, theme, width),
-                 *_models(ov.models, theme, width), *_spend(ov.spend_mix, theme, width), *fast, *limits, *verdict,
-                 *results_table(ov.verdict, width, rows=max(0, results)))
+    tiles = _tiles(ov.kpis, theme, width)
+    # A blank line between the parts, and between the rows of tiles, so that one part does not run into the next
+    return Group(*_title(ov.title, theme, width),
+                 *_apart([[row] for row in tiles],
+                         _cost_chart(ov.daily_cost, ov.cost_per_active_day, theme, width, CHART_ROWS),
+                         [_calendar(ov, theme, width)],
+                         _projects(ov.top_projects, theme, width),
+                         [*_models(ov.models, theme, width), *_spend(ov.spend_mix, theme, width), *fast, *limits],
+                         [*verdict, *results_table(ov.verdict, width, rows=max(0, results))]))
+
+
+def _apart(*parts: Sequence[RenderableType] | list[Sequence[RenderableType]]) -> list[RenderableType]:
+    """The parts one under the other with a blank line between two, leaving out a part that is empty. A part is a
+    list of renderables, or a list of such lists (the rows of tiles), each of which stands apart too."""
+    blocks: list[Sequence[RenderableType]] = []
+    for part in parts:
+        if part and isinstance(part[0], list):
+            blocks.extend(part)
+        else:
+            blocks.append(part)
+    lines: list[RenderableType] = []
+    for block in blocks:
+        if not block:
+            continue
+        if lines:
+            lines.append(Text(""))
+        lines.extend(block)
+    return lines
 
 
 class _Fitted:
@@ -263,7 +286,8 @@ def _projects(rows: Sequence[ProjectRow], theme: Theme, width: int) -> list[Rend
     if not rows:
         return [Text.assemble("Top projects", (" · no activity in this period", theme.muted))]
     columns = [
-        Column.of("Top projects", [row.label for row in rows], narrowest=12),
+        Column.of(f"Top {len(rows)} projects" if len(rows) > 1 else "Top project", [row.label for row in rows],
+                  narrowest=12),
         Column.of("Cost", [fmt_usd(row.cost.usd, partial=row.cost.partial) for row in rows], right=True),
         Column.of("Share", [fmt_pct(row.share) for row in rows], right=True),
         Column("", [Bar(row.share, 1.0, BAR_WIDTH, style=theme.accent) for row in rows], BAR_WIDTH, drop=4),

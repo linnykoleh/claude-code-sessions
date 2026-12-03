@@ -11,11 +11,11 @@ Cost per day · $3.56 per active day · peak $14.80 on Dec 2
 $8 ┤ ▇            ▅     ▇        █
    │▂█    ▇ █     █    ▆█        █
 $0 ┼██▅▄▁▁█▂█▁▄▂▁▁█▁▅▂▁██▇▇▅▂▁▁▁▄█
-Top projects    Cost  Share            Sessions  +Lines  −Lines  12 weeks
-─────────────────────────────────────────────────────────────────────────────
-payments-api  $26.88    38%  ███             18    +523     −55        ▄▆▅▄█▃
-mobile-app    $17.00    24%  █▉               7    +211     −27        ▂▂▃▁██
-ml-pipeline   $12.78    18%  █▍               5    +474     −33        ▂█▂▁▁▃
+Top 3 projects    Cost  Share            Sessions  +Lines  −Lines  12 weeks
+───────────────────────────────────────────────────────────────────────────────
+payments-api    $26.88    38%  ███             18    +523     −55        ▄▆▅▄█▃
+mobile-app      $17.00    24%  █▉               7    +211     −27        ▂▂▃▁██
+ml-pipeline     $12.78    18%  █▍               5    +474     −33        ▂█▂▁▁▃
 Models      opus-5-5 83% · fable-5-2 12% · sonnet-5-5 6% · other <1%
 Spend by    output 52% · cache read 20% · cache write 28% · input <1%
 Limits      4 limit hits in 30 days                          see ccs stat limits

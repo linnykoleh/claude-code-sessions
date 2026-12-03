@@ -448,7 +448,7 @@ def test_overview_renders_at_60_80_100_120_columns(demo, golden, width):
     full = draw(replace(ov, fast=Money(usd=1.5, partial=False), limits=LIMITS, verdict=VERDICT), width)
 
     golden(f"overview_{width}", text)
-    budget = 40 if width >= 92 else 45
+    budget = 46 if width >= 92 else 52  # with a blank line between the parts
     for shown in (text, full):  # the demo, and with every optional line: fast mode, two lines of limits, a verdict
         lines = shown.splitlines()
         assert max(len(line) for line in lines) <= width  # golden() ignores trailing spaces, so check the width
@@ -567,7 +567,7 @@ def test_model_colours_follow_the_family_in_the_price_table(archive):
 
 def test_top_projects_show_the_lines_added_and_removed_in_two_columns(demo):
     text = draw(overview(demo), 120)
-    header, row = line_of(text, "Top projects"), line_of(text, "payments-api")
+    header, row = line_of(text, "Top 5 projects"), line_of(text, "payments-api")
 
     assert "  +Lines  −Lines  " in header  # − is the minus sign, U+2212
     for title, cell in (("+Lines", "+523"), ("−Lines", "−55")):  # right-aligned, so the digits line up
@@ -632,7 +632,8 @@ def test_no_advice_leaves_out_the_verdict(fake_claude, ccstat):
     screen = ccstat().splitlines()
     block = screen.index(line_of("\n".join(screen), "Verdict"))
     assert [row.split()[:2] for row in screen[block + 1:]] == [["✓", "GOOD"]] * 3  # nothing fails: strengths
-    assert ccstat(no_advice=True).splitlines() == screen[:block]  # the verdict and its results, and nothing else
+    assert screen[block - 1] == ""  # a blank line before the verdict, which goes with it
+    assert ccstat(no_advice=True).splitlines() == screen[:block - 1]  # the verdict and its results, and nothing else
     assert "per active day" in line_of("\n".join(screen[:block]), "Cost per day")  # a fact of the cost, kept
     assert json.loads(ccstat(json=True, no_advice=True))["verdict"] is None
 
