@@ -1,12 +1,15 @@
-"""The screen of `ccstat time`: tiles for the active days, the streak and the most active day, a calendar of the
-period in the chosen metric, and the prompts by weekday and hour with the busiest hour and the shares of late and
-weekend prompts. A period that no source covers gets a short message instead.
+"""The screen of `ccstat time`: tiles for the active days, the streak, the most active day and the time Claude
+worked beside your active time, a calendar of the period in the chosen metric, and the prompts by weekday and hour
+with the busiest hour and the shares of late and weekend prompts. A period that no source covers gets a short message
+instead.
 
-The three tiles share the width, up to the 110 columns a whole year's calendar takes; the calendar keeps its newest
-weeks when the year does not fit. Days without data stay blank and hours without data are not drawn as zero.
+The four tiles stand in a row from FOUR_TILES columns, within the 110 columns a whole year's calendar takes, and in
+two rows of two below; the calendar keeps its newest weeks when the year does not fit. Days without data stay blank
+and hours without data are not drawn as zero.
 
---compact fits a 24-row terminal: the tiles become a line each, the blank rows between the parts go, and the cost
-caption stays on the title line, which then cuts the period short when it has to. No line ever wraps."""
+--compact fits a 24-row terminal: the tiles become three lines, the streak on the line of the active days, the blank
+rows between the parts go, and the cost caption stays on the title line, which then cuts the period short when it
+has to. No line ever wraps."""
 
 from __future__ import annotations
 
@@ -17,14 +20,16 @@ from rich.table import Table
 from rich.text import Text
 
 from ...metrics.timeview import LATE_HOUR
-from ..fmt import DASH, fmt_count, fmt_day, fmt_int, fmt_metric, fmt_pct
+from ..fmt import DASH, fmt_count, fmt_day, fmt_duration, fmt_int, fmt_metric, fmt_pct
 from ..widgets import ROW_LABEL, WEEKDAYS, CalendarHeatmap, PunchCard, Tile
 
 if TYPE_CHECKING:
     from ...metrics.timeview import TimeView
     from ..theme import Theme
 
-TILE_WIDTH = 36  # three tiles in a row span 110 columns, as the calendar of a whole year does
+TILE_WIDTH = 26  # four tiles in a row span 107 columns, within the 110 of a whole year's calendar
+FOUR_TILES = 92  # the width from which the four tiles stand in a row; two rows of two below it
+PAIR_WIDTH = 36  # a tile in a row of two
 COST_CAPTION = "cost = API-equivalent at list price"
 NAMES = {"prompts": "Prompts", "sessions": "Sessions", "cost": "Cost", "tokens": "Tokens", "hours": "Active time",
          "lines": "Lines changed"}
@@ -41,7 +46,7 @@ def render_time(tv: TimeView, theme: Theme, *, width: int, compact: bool = False
                      Text("Try another --year, or --period all.", style=theme.muted))
     if compact:  # 1 + 3 + 10 + 10 rows
         return Group(*title, _stat_lines(tv, theme), _calendar(tv, theme), *_hours(tv, theme))
-    return Group(*title, _tiles(tv, theme, width), Text(), _calendar(tv, theme), Text(), *_hours(tv, theme))
+    return Group(*title, *_tiles(tv, theme, width), Text(), _calendar(tv, theme), Text(), *_hours(tv, theme))
 
 
 def _title(tv: TimeView, theme: Theme, width: int, compact: bool) -> list[Text]:
@@ -60,39 +65,52 @@ def _title(tv: TimeView, theme: Theme, width: int, compact: bool) -> list[Text]:
 
 
 def _stats(tv: TimeView, theme: Theme) -> list[tuple[str, Text, Text]]:
-    """The title, the value in bold and a muted note of the active days, the streak and the most active day."""
+    """The title, the value in bold and a muted note of the active days, the streak, the most active day and the time
+    Claude worked, whose note is your active time."""
     top = tv.most_active_day
     if top is None:
         day, amount = DASH, "no data" if tv.total is None else _amount(tv.metric, 0.0)
     else:
         day, amount = f"{WEEKDAYS[top[0].weekday()]}, {fmt_day(top[0])}", _amount(tv.metric, top[1], tv.partial)
+    claude = DASH if tv.claude_time is None else fmt_duration(tv.claude_time)
+    yours = "no data" if tv.active_time is None else f"you {fmt_duration(tv.active_time)} active"
     return [
         ("Active days", Text.assemble((fmt_int(tv.active_days), "bold"), f" of {fmt_int(tv.days_with_data)}"),
          Text("days with data", style=theme.muted)),
         ("Streak", Text(fmt_count(tv.current_streak, "day"), style="bold"),
          Text(f"longest {fmt_count(tv.longest_streak, 'day')}", style=theme.muted)),
         ("Most active day", Text(day, style="bold"), Text(amount, style=theme.muted)),
+        ("Claude time", Text(claude, style="bold"), Text(yours, style=theme.muted)),
     ]
 
 
-def _tiles(tv: TimeView, theme: Theme, width: int) -> Table:
-    """The stats as three tiles in a row that share the width."""
-    size = min(TILE_WIDTH, (width - 2) // 3)
-    row = Table.grid(padding=(0, 1, 0, 0))
-    tiles = [Tile(title, [value, note], width=size) for title, value, note in _stats(tv, theme)]
-    for _ in tiles:
-        row.add_column(no_wrap=True)
-    row.add_row(*tiles)
-    return row
+def _tiles(tv: TimeView, theme: Theme, width: int) -> list[Table]:
+    """The stats as tiles that share the width: four in a row from FOUR_TILES columns, two rows of two below."""
+    per_row = 4 if width >= FOUR_TILES else 2
+    size = min(TILE_WIDTH if per_row == 4 else PAIR_WIDTH, (width - per_row + 1) // per_row)
+    stats = _stats(tv, theme)
+    rows = []
+    for start in range(0, len(stats), per_row):
+        row = Table.grid(padding=(0, 1, 0, 0))
+        tiles = [Tile(title, [value, note], width=size) for title, value, note in stats[start:start + per_row]]
+        for _ in tiles:
+            row.add_column(no_wrap=True)
+        row.add_row(*tiles)
+        rows.append(row)
+    return rows
 
 
 def _stat_lines(tv: TimeView, theme: Theme) -> Table:
-    """The stats for --compact, a line each: the title, the value and the note in columns."""
+    """The stats for --compact, a line each, the title, the value and the note in columns; the streak and the longest
+    one take the note of the active days, so the four fit in three lines."""
+    (title, value, _), _, *others = _stats(tv, theme)
+    streak = Text(f"streak {fmt_count(tv.current_streak, 'day')}, longest {fmt_count(tv.longest_streak, 'day')}",
+                  style=theme.muted)
     grid = Table.grid(padding=(0, 2, 0, 0))
     for _ in range(3):
         grid.add_column(no_wrap=True, overflow="ellipsis")
-    for title, value, note in _stats(tv, theme):
-        grid.add_row(title, value, note)
+    for name, amount, note in [(title, value, streak), *others]:
+        grid.add_row(name, amount, note)
     return grid
 
 

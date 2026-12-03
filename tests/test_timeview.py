@@ -1,7 +1,7 @@
 """The time view and `ccstat time`: the calendar of a year in each metric, prompts by local weekday and hour, active
-days, streaks and the most active day, the edges of a year and the nights the clocks change, the year a period is,
-the empty state, the --json and --csv output and its flags, and the screen at 60 to 120 columns, in the units of
-each metric and over a leap year."""
+days, streaks and the most active day, Claude's time beside your active time, the edges of a year and the nights the
+clocks change, the year a period is, the empty state, the --json and --csv output and its flags, and the screen at
+60 to 120 columns, in the units of each metric and over a leap year."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from ccstat.ingest.history import import_history
 from ccstat.ingest.sync import sync
 from ccstat.metrics.dataset import Dataset
 from ccstat.metrics.period import parse_period
-from ccstat.metrics.timeview import TimeView, build_time
+from ccstat.metrics.timeview import TimeView, build_time, claude_time
 from ccstat.pricing import PriceTable
 from ccstat.render.console import make_console
 from ccstat.render.screens.time import render_time
@@ -52,11 +52,16 @@ def opus(**tokens: int) -> float:
                                              "cache_read": 0, **tokens})
 
 
+def dataset(store, since: str, until: str | None = None, *, tz=UTC, now: datetime = NOW) -> Dataset:
+    """The facts of the days from `since` through `until` (or today), counted in `tz`."""
+    period = parse_period(period=None, since=since, until=until, now=now, tz=tz, data_start=None)
+    return Dataset.load(store, period, PRICES, with_previous=False)
+
+
 def view(store, since: str, until: str | None = None, *, tz=UTC, now: datetime = NOW,
          metric: str = "prompts") -> TimeView:
     """The time view of the days from `since` through `until` (or today), counted in `tz`."""
-    period = parse_period(period=None, since=since, until=until, now=now, tz=tz, data_start=None)
-    return build_time(Dataset.load(store, period, PRICES, with_previous=False), metric=metric)
+    return build_time(dataset(store, since, until, tz=tz, now=now), metric=metric)
 
 
 def every_cell(cells: dict[tuple[int, int], int]) -> dict[tuple[int, int], int]:
@@ -226,6 +231,47 @@ def test_the_year_of_the_view_comes_from_its_period(fake_claude, store):
     assert view(store, "2026-01-01", tz=KYIV).year == 2026
 
 
+def test_claude_time_merges_overlapping_turns_and_caps_at_24h(fake_claude, store):
+    a = fake_claude.session("/work/alpha", "a")
+    a.prompt(T)
+    a.system("turn_duration", T + 10 * MIN, durationMs=10 * 60_000)  # 10:00–10:10
+    a.prompt(T + 60 * MIN)
+    a.system("turn_duration", T + 90 * MIN, durationMs=30 * 60_000)  # 11:00–11:30
+    b = fake_claude.session("/work/beta", "b")
+    b.prompt(T + 5 * MIN)
+    b.system("turn_duration", T + 20 * MIN, durationMs=15 * 60_000)  # 10:05–10:20, beside a's first turn
+    # Oct 25 in Kyiv is 25 hours long, as the clocks go back an hour; a turn runs through all of it.
+    c = fake_claude.session("/work/gamma", "c")
+    begun, ended = datetime(2026, 10, 24, 21, tzinfo=KYIV), datetime(2026, 10, 26, 2, tzinfo=KYIV)
+    c.prompt(begun)
+    c.system("turn_duration", ended, durationMs=(ended.timestamp() - begun.timestamp()) * 1000)  # 30 hours
+    sync(store, fake_claude.root)
+
+    # Parallel turns count once: 10:00–10:20 and 11:00–11:30.
+    assert claude_time(dataset(store, "2026-11-20", "2026-11-20")) == {nov(20): 50 * 60.0}
+    # 21:00 to midnight, the whole day but at most 24 hours of it, and midnight to 02:00.
+    assert claude_time(dataset(store, "2026-10-24", "2026-10-26", tz=KYIV)) == {
+        date(2026, 10, 24): 3 * 3600.0, date(2026, 10, 25): 24 * 3600.0, date(2026, 10, 26): 2 * 3600.0}
+
+
+def test_claude_time_is_cut_to_its_session_and_split_at_local_midnight(fake_claude, store):
+    d = fake_claude.session("/work/alpha", "d")
+    d.prompt(T)  # 10:00, the session's first record
+    d.system("turn_duration", T + 30 * MIN, durationMs=2 * 3600_000)  # says 08:30–10:30, before the session began
+    d.system("turn_duration", T + 40 * MIN)  # without a duration: nothing to count
+    e = fake_claude.session("/work/beta", "e")
+    late = datetime(2026, 11, 21, 23, 50, tzinfo=KYIV)
+    e.prompt(late)
+    e.system("turn_duration", late + 30 * MIN, durationMs=30 * 60_000)  # 23:50–00:20 in Kyiv
+    sync(store, fake_claude.root)
+
+    assert claude_time(dataset(store, "2026-11-20", "2026-11-20")) == {nov(20): 30 * 60.0}
+    assert claude_time(dataset(store, "2026-11-21", tz=KYIV)) == {nov(21): 10 * 60.0, nov(22): 20 * 60.0}
+    assert claude_time(dataset(store, "2026-11-22", tz=KYIV)) == {nov(22): 20 * 60.0}  # the period's part of it
+    assert claude_time(dataset(store, "2026-11-21", "2026-11-21")) == {nov(21): 30 * 60.0}  # all of it in UTC
+    assert claude_time(dataset(store, "2026-11-10", "2026-11-15")) == {}
+
+
 # The command
 
 
@@ -259,6 +305,7 @@ def test_time_with_no_data_says_so(tmp_path, run_time, golden):
     doc = json.loads(out)
     assert (code, err, doc["empty"], doc["total"], doc["active_days"], doc["most_active_day"]) == (
         0, "", True, None, 0, None)
+    assert (doc["active_time"], doc["claude_time"]) == (None, None)
     assert (len(doc["heatmap"]), set(doc["heatmap"].values()), doc["punch"]) == (365, {None}, [])  # no hours
 
 
@@ -324,6 +371,31 @@ def test_time_takes_a_year_a_period_and_a_metric(fake_claude, run_time):
     assert run_time("--year", "2027") == (1, "", "ccstat: --year needs a year from 1 to 2026, got 2027\n")
 
 
+def test_claude_time_stands_beside_your_active_time(fake_claude, store, run_time):
+    s = fake_claude.session("/work/alpha")
+    s.prompt(T)
+    s.assistant(T + MIN, output=10)
+    s.assistant(T + 3 * MIN, output=10)
+    s.system("turn_duration", T + 3 * MIN, durationMs=3 * 60_000)  # Claude worked 10:00–10:03
+    s.prompt(T + 10 * MIN)  # 7 minutes later: 5 of them count as your active time
+    s.assistant(T + 12 * MIN, output=10)
+    s.system("turn_duration", T + 12 * MIN, durationMs=2 * 60_000)
+    sync(store, fake_claude.root)
+
+    tv = view(store, "2026-11-16")
+    assert (tv.claude_time, tv.active_time) == (300.0, pytest.approx(600.0))  # 3 + 2 minutes; 1 + 2 + 5 + 2
+    assert tv.active_time == pytest.approx(view(store, "2026-11-16", metric="hours").total * 3600)  # the calendar's
+    idle = view(store, "2026-11-21", "2026-11-22")  # the transcripts cover these days: nothing is zero
+    before = view(store, "2026-11-01", "2026-11-05")  # and not these: no data
+    assert (idle.claude_time, idle.active_time, before.claude_time, before.active_time) == (0.0, 0.0, None, None)
+
+    doc = json.loads(run_time("--json")[1])
+    assert (doc["claude_time"], doc["active_time"]) == (300.0, pytest.approx(600.0))
+    screen_text = run_time()[1]
+    for shown in ("╭ Claude time", "│ 5m ", "│ you 10m active"):
+        assert shown in screen_text
+
+
 def test_time_compact_reaches_the_screen_and_no_line_wraps(fake_claude, run_time):
     fake_claude.history(datetime(2026, 11, 10, 9, tzinfo=UTC), "fix the test", "/work/alpha")  # hours since Nov 15
     s = fake_claude.session("/work/alpha")
@@ -335,12 +407,14 @@ def test_time_compact_reaches_the_screen_and_no_line_wraps(fake_claude, run_time
     code, out, err = run_time("--width", "60", "--metric", "cost", "--compact")
     lines = out.splitlines()
 
-    # 2 + 4 + 1 + 10 + 1 + 10 rows: the title and the caption, the tiles, a blank row, the calendar, a blank row and
-    # the hours; with --compact 1 + 3 + 10 + 10: the caption shares the title line, a line per tile, no blank rows.
-    assert (code, err, len(full), len(lines)) == (0, "", 28, 24)
+    # 2 + 8 + 1 + 10 + 1 + 10 rows: the title and the caption, two rows of two tiles, a blank row, the calendar, a
+    # blank row and the hours; with --compact 1 + 3 + 10 + 10: the caption shares the title line, the stats take
+    # three lines, the streak beside the active days, and there are no blank rows.
+    assert (code, err, len(full), len(lines)) == (0, "", 32, 24)
     assert max(cell_len(line) for line in full + lines) <= 60
     assert lines[0] == "Time · last 12 months… · cost = API-equivalent at list price"  # the period gives way
-    assert [line.split("  ")[0] for line in lines[1:4]] == ["Active days", "Streak", "Most active day"]
+    assert [line.split("  ")[0] for line in lines[1:4]] == ["Active days", "Most active day", "Claude time"]
+    assert lines[1].rstrip().endswith("   streak 1 day, longest 1 day")  # the grid pads its last column
     for drawn in (full, lines):  # the hours' head and summary stay a line each around the punch card's 8 rows
         assert drawn[-10] == "Prompts by weekday and hour · since Nov 15"
         assert drawn[-1] == "     busiest hour 22:00 · 100% after 22:00 · 100% on weeken…"  # 61 wide, so cut
@@ -426,13 +500,21 @@ def test_time_screen_with_little_data_keeps_no_data_apart_from_zero(fake_claude,
     sync(store, fake_claude.root)
     import_history(store, fake_claude.root)
 
-    text = screen(view(store, "2025-11-23"), 60)
+    tv = view(store, "2025-11-23")
+    text = screen(tv, 60)
     golden("time_little_data_60", text)
+    # A response without a recorded turn: Claude's time is not known, which is not zero; yours is a minute.
+    assert (tv.claude_time, tv.active_time) == (None, pytest.approx(60.0))
     assert max(cell_len(line) for line in text.splitlines()) <= 60
 
     history_only = screen(view(store, "2026-11-10", "2026-11-12", metric="cost"), 80)  # days without the hours
     for shown in ("1 of 3", "│ —", "│ no data", "Cost per day · no data", "no data: no transcript covers these days"):
         assert shown in history_only
+    rows = history_only.splitlines()  # nor the time Claude worked or you were active
+    top = next(i for i, line in enumerate(rows) if "╭ Claude time" in line)
+    column = rows[top].index("╭ Claude time")
+    assert (rows[top + 1][column:].split(), rows[top + 2][column:].split()) == (["│", "—", "│"],
+                                                                                ["│", "no", "data", "│"])
     idle = screen(view(store, "2026-11-21", "2026-11-22"), 80)  # covered days without a prompt: zeros
     for shown in ("0 of 2", "longest 0 days", "0 prompts", "Prompts per day · 0 in all", "no prompts on these days"):
         assert shown in idle

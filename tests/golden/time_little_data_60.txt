@@ -1,8 +1,12 @@
 Time · Nov 23, 2025 – Nov 22, 2026
-╭ Active days ────╮ ╭ Streak ─────────╮ ╭ Most active day ╮
-│ 2 of 13         │ │ 0 days          │ │ Tue, Nov 10     │
-│ days with data  │ │ longest 1 day   │ │ 1 prompt        │
-╰─────────────────╯ ╰─────────────────╯ ╰─────────────────╯
+╭ Active days ──────────────╮ ╭ Streak ───────────────────╮
+│ 2 of 13                   │ │ 0 days                    │
+│ days with data            │ │ longest 1 day             │
+╰───────────────────────────╯ ╰───────────────────────────╯
+╭ Most active day ──────────╮ ╭ Claude time ──────────────╮
+│ Tue, Nov 10               │ │ —                         │
+│ 1 prompt                  │ │ you 1m active             │
+╰───────────────────────────╯ ╰───────────────────────────╯
 
 Prompts per day · 2 in all
      May   Jun       Jul     Aug       Sep     Oct     Nov

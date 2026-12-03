@@ -1,9 +1,13 @@
 Time · last 12 months (Dec 3, 2025 – Dec 2, 2026)
 cost = API-equivalent at list price
-╭ Active days ───────────╮ ╭ Streak ────────────────╮ ╭ Most active day ───────╮
-│ 85 of 120              │ │ 2 days                 │ │ Wed, Dec 2             │
-│ days with data         │ │ longest 12 days        │ │ $14.80                 │
-╰────────────────────────╯ ╰────────────────────────╯ ╰────────────────────────╯
+╭ Active days ─────────────────────╮ ╭ Streak ──────────────────────────╮
+│ 85 of 120                        │ │ 2 days                           │
+│ days with data                   │ │ longest 12 days                  │
+╰──────────────────────────────────╯ ╰──────────────────────────────────╯
+╭ Most active day ─────────────────╮ ╭ Claude time ─────────────────────╮
+│ Wed, Dec 2                       │ │ 9h25                             │
+│ $14.80                           │ │ you 23h07 active                 │
+╰──────────────────────────────────╯ ╰──────────────────────────────────╯
 
 Cost per day · $109 in all
      Mar   Apr     May     Jun       Jul     Aug       Sep     Oct     Nov
