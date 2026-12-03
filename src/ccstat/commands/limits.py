@@ -29,8 +29,9 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
     from ._common import emit_csv, emit_json, load_dataset, load_store, show, theme_for
 
     store = load_store(ctx)
-    try:  # the view reads the tables it needs as it is built, so build it before the archive is closed
-        view = build_limits(load_dataset(ctx, args, store, with_previous=False), now=ctx.now)
+    try:  # the view reads the tables it needs as it is built, so build it before the archive is closed; the
+        # previous period's responses tell where a block that reaches into the period began
+        view = build_limits(load_dataset(ctx, args, store), now=ctx.now)
     finally:
         store.close()
     if getattr(args, "json", False):

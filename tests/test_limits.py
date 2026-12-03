@@ -1,5 +1,6 @@
-"""The plan's limits and `ccstat limits`: 5-hour blocks of the responses, requests refused for each window, the
-windows' peaks from the status line's snapshots, the screen that says so when there are no snapshots, the L2 check,
+"""The plan's limits and `ccstat limits`: 5-hour blocks of the responses, anchored where they began also when that
+is before the period, requests refused for each window, the windows' peaks from the status line's snapshots, the
+screen that says so when there are no snapshots, the L2 check with its rule from checks.toml and its minimum sample,
 the overview's limits line, --json and --csv with the screen's numbers, the empty state, and the screen from 60 to
 120 columns and in 24 rows."""
 
@@ -26,7 +27,7 @@ from ccstat.ingest.snapshots import import_snapshots
 from ccstat.ingest.store import Store
 from ccstat.ingest.sync import sync
 from ccstat.metrics.aggregate import Money
-from ccstat.metrics.checks import run_checks, verdict
+from ccstat.metrics.checks import load_rules, run_checks, verdict
 from ccstat.metrics.dataset import Dataset
 from ccstat.metrics.limits import (
     LimitsSummary,
@@ -35,6 +36,7 @@ from ccstat.metrics.limits import (
     five_hour_blocks,
     limits_checks,
     limits_summary,
+    window_of,
 )
 from ccstat.metrics.overview import build_overview
 from ccstat.metrics.period import parse_period
@@ -159,6 +161,32 @@ def test_five_hour_blocks_start_on_the_hour_and_split_after_5h(archive):
     assert five_hour_blocks(ds.msgs, tz=KOLKATA)[0].start.isoformat() == "2026-12-01T14:30:00+05:30"
 
 
+def test_a_block_that_began_before_the_period_keeps_its_start_and_its_responses(archive, fake_claude, run_limits):
+    """Nov 3's blocks as ccusage and cc-statusline count them: the period's first response falls in the block that a
+    response just before midnight began, so the blocks are 22:00 to 03:00 and 03:00 to 08:00, not one from 01:00."""
+
+    def build(fake: FakeClaude) -> None:
+        s = fake.session("/work/alpha", "s1")
+        s.prompt(at(11, 2, 9, 10))
+        s.assistant(at(11, 2, 9, 10), output=10_000)  # a block from 09:00 to 14:00, over before the period
+        s.assistant(at(11, 2, 22, 30), output=20_000)  # over 5 hours later: a block from 22:00 to 03:00
+        s.assistant(at(11, 3, 1), output=30_000)  # the period's first response, in that block
+        s.assistant(at(11, 3, 3, 30), output=40_000)  # past 03:00: a block from 03:00
+
+    nov3 = days("2026-11-03", "2026-11-03")  # its previous period, Nov 2, holds the start of the first block
+    blocks = build_limits(Dataset.load(archive(build), nov3, PRICES), now=NOW).blocks
+
+    assert [(b.start, b.end, b.tokens) for b in blocks] == [(at(11, 2, 22), at(11, 3, 3), 50_000),
+                                                           (at(11, 3, 3), at(11, 3, 8), 40_000)]
+    assert blocks[0].cost == Money(pytest.approx(opus(output=50_000)), False)  # its response of Nov 2 counts
+    assert blocks[0].burn_usd_per_hour == pytest.approx(opus(output=50_000) / 2.5)  # from 22:30 to 01:00
+    build(fake_claude)  # the same responses for the command, which reads the previous period too
+    rows = run_limits("--since", "2026-11-03", "--until", "2026-11-03", "--csv")[1].splitlines()
+    assert [row.split(",")[:3] for row in rows[1:]] == [
+        ["2026-11-02T22:00:00+00:00", "2026-11-03T03:00:00+00:00", "50000"],
+        ["2026-11-03T03:00:00+00:00", "2026-11-03T08:00:00+00:00", "40000"]]
+
+
 # Refusals
 
 
@@ -179,6 +207,8 @@ def test_limit_hits_split_by_window(archive):
     ds = Dataset.load(store, last("7d"), PRICES, with_previous=False)
     view = build_limits(ds)
 
+    assert [window_of(detail) for detail in ("five_hour", "seven_day", "seven_day_opus", None, "", "other")] == [
+        "five_hour", "seven_day", "seven_day", None, None, None]  # the windows as L1 counts them too
     assert limits_summary(ds) == LimitsSummary(five_hour_peak=None, five_hour_peak_day=None, seven_day_peak=None,
                                                hits=5, hits_five_hour=2, hits_seven_day=2, has_snapshots=False)
     assert (view.hits, view.hits_five_hour, view.hits_seven_day) == (5, 2, 2)
@@ -269,19 +299,27 @@ def test_l2_check_statuses(archive, monkeypatch):
         (result,) = limits_checks(dataset(*snapshots))
         return result
 
+    rule = load_rules()["checks"]["L2"]
     good = l2(*calm)
     watch = l2(*calm, snap(at(11, 25), 95, 85))  # both windows on one day: one day in two weeks
     fix = l2(*calm, snap(at(11, 25), 90, None), snap(at(11, 28), None, 80))  # 90% and 80% count: two days
     na = l2()
 
-    assert (good.id, good.dimension, good.title) == ("L2", "limits", "window peaks")
+    assert (rule["peak"], rule["min_days"]) == ({"five_hour": 90, "seven_day": 80}, 7)  # the lines drawn above
+    assert (good.id, good.dimension, good.title, good.target_text, good.link) == (
+        "L2", rule["dimension"], rule["title"], rule["target"], rule["link"])
     assert (good.status, good.value_text, good.impact) == ("good", "none", pytest.approx(1.0))  # every day judged
     assert (watch.status, watch.value_text, watch.impact) == ("watch", "0.5 days a week", pytest.approx(1 / 3))
     assert (fix.status, fix.value_text, fix.impact) == ("fix", "1.0 days a week", pytest.approx(1 / 3))
+    assert (good.advice, watch.advice, fix.advice) == (rule["strength"], rule["advice"], rule["advice"])
     assert (na.status, na.value_text, na.impact, na.advice) == ("na", "no snapshots", 0.0, "")
     assert l2(snap(at(11, 19))).status == "na"  # snapshots without percentages
-    assert good.target_text == "no day at 90% (5h) or 80% (weekly)"
-    assert all(r.advice and r.link and r.link.startswith("https://code.claude.com/docs/en/") for r in (watch, good))
+    # Below a week of snapshots a rate per week says too little: N/A, however full the windows ran.
+    for first in (at(12, 2), at(11, 27)):  # one day, six days
+        young = l2(snap(first, 100, 100))
+        assert (young.status, young.value_text, young.advice, young.impact) == ("na", "not enough data", "", 0.0)
+    week = l2(snap(at(11, 26), 95, None))  # seven days, one of them a peak
+    assert (week.status, week.value_text) == ("fix", "1.0 days a week")
 
     ds = dataset(*calm, snap(at(11, 25), 90, None), snap(at(11, 28), None, 80))
     found = verdict(ds)  # three sessions: too few for the other checks, so the limits are L2's
@@ -438,8 +476,8 @@ def demo_snapshots(data: Path, today: date, *, days: int = 30, seed: int = 7) ->
 @pytest.fixture(scope="module")
 def demo(tmp_path_factory) -> dict[str, LimitsView]:
     """The demo's last 30 days to Dec 2, 2026, in UTC, late in the evening of its last day, whose sessions run into
-    the night: the limits view without snapshots, then with a month of them. The folders are the fixture's own,
-    never the environment's."""
+    the night: the limits view without snapshots, then with a month of them. Each is read with the previous period,
+    as the command reads it. The folders are the fixture's own, never the environment's."""
     late = NOW.replace(hour=23, minute=30)
     root = tmp_path_factory.mktemp("limits-demo")
     make_demo(root / "claude", today=NOW.date())
@@ -447,10 +485,10 @@ def demo(tmp_path_factory) -> dict[str, LimitsView]:
     try:
         sync(store, root / "claude", workers=1)
         import_history(store, root / "claude")
-        bare = build_limits(Dataset.load(store, last("30d"), PRICES, with_previous=False), now=late)
+        bare = build_limits(Dataset.load(store, last("30d"), PRICES), now=late)
         demo_snapshots(root / "data", NOW.date())
         import_snapshots(store, paths.statusline_dir(root / "data"))
-        full = build_limits(Dataset.load(store, last("30d"), PRICES, with_previous=False), now=late)
+        full = build_limits(Dataset.load(store, last("30d"), PRICES), now=late)
     finally:
         store.close()
     return {"bare": bare, "full": full}

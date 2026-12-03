@@ -497,7 +497,7 @@ def test_limits_and_verdict_show_once_their_tasks_provide_them(archive):
     ov = overview(store, "7d")
 
     assert verdict(ds) is None and {r.status for r in run_checks(ds)} == {"na"}  # two sessions: too few to judge
-    assert (limits_summary(ds), limits_checks(ds)) == (None, [])  # stubs until Task 12
+    assert (limits_summary(ds), [(r.id, r.status) for r in limits_checks(ds)]) == (None, [("L2", "na")])
     assert not any(line.startswith(("Limits", "Verdict")) for line in draw(ov, 100).splitlines())
     text = draw(replace(ov, limits=LIMITS, verdict=VERDICT), 100)
     limits = line_of(text, "Limits")

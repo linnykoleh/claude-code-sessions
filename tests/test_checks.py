@@ -27,7 +27,7 @@ PERIOD = parse_period(period="28d", since=None, until=None, now=NOW, tz=UTC, dat
 HALF_YEAR = parse_period(period=None, since="2026-06-03", until="2026-12-02", now=NOW, tz=UTC, data_start=None)
 FIRST = datetime(2026, 11, 5, 10, 0, tzinfo=UTC)  # 10:00 on the first day of the period
 PRICES = PriceTable.load()
-CHECKS = ("L1", "A3", "C1", "D1", "E1", "A0", "A1", "A2")  # in the order of the dimensions
+CHECKS = ("L1", "A3", "L2", "C1", "D1", "E1", "A0", "A1", "A2")  # in the order of the dimensions, as in checks.toml
 BOUNDS = {"below", "at_most", "above", "at_least"}
 CODE = "/work/alpha/app.py"
 README = "/work/alpha/README.md"
@@ -399,8 +399,9 @@ def test_verdict_dimension_is_worst_status_with_data(dataset):
     found = verdict(dataset(mixed))
     quiet = verdict(dataset(efforts(0)))  # nothing but ten replies
 
-    assert {r.id: r.status for r in found.results} == {"L1": "fix", "A3": "good", "C1": "na", "D1": "watch",
-                                                       "E1": "good", "A0": "good", "A1": "good", "A2": "good"}
+    assert {r.id: r.status for r in found.results} == {"L1": "fix", "A3": "good", "L2": "na", "C1": "na",
+                                                       "D1": "watch", "E1": "good", "A0": "good", "A1": "good",
+                                                       "A2": "good"}  # L2 has no snapshots to judge
     assert found.dims == {"limits": "fix", "quality": "watch", "autonomy": "good", "spend": "good"}
     assert quiet.dims == {"limits": "good", "quality": "na", "autonomy": "na", "spend": "good"}
 
@@ -454,7 +455,7 @@ def test_muted_checks_are_skipped(dataset, monkeypatch):
     monkeypatch.setenv("CCSTAT_MUTE", " a3, D1 ,C1")
     found = verdict(ds)
 
-    assert [r.id for r in run_checks(ds)] == [r.id for r in found.results] == ["L1", "E1", "A0", "A1", "A2"]
+    assert [r.id for r in run_checks(ds)] == [r.id for r in found.results] == ["L1", "L2", "E1", "A0", "A1", "A2"]
     assert "quality" not in found.dims  # every check of it is muted: nothing to show, not even N/A
     assert found.spend_per_day is not None
     monkeypatch.setenv("CCSTAT_MUTE", "A0")
@@ -487,3 +488,5 @@ def test_rules_file_has_thresholds_texts_and_links_for_every_check():
             for bound in bounds:
                 ((name, value),) = bound.items()
                 assert name in BOUNDS and isinstance(value, int | float), check
+    peak = rules["checks"]["L2"]["peak"]  # L2's peak day, in percent of each window as the status line gives it
+    assert set(peak) == {"five_hour", "seven_day"} and all(0 < value <= 100 for value in peak.values())

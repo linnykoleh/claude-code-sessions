@@ -41,7 +41,6 @@ STATUSES = ("good", "watch", "fix", "na")
 MUTE_ENV = "CCSTAT_MUTE"
 TOP_PROBLEMS = 2  # the problems the verdict shows first, before one strength
 NOT_ENOUGH = "not enough data"
-REFUSED = 429  # the status of a request refused because a window of the plan was full
 
 Rule = Mapping[str, Any]  # a check's table in checks.toml
 
@@ -170,14 +169,14 @@ def _limit_hits(facts: _Facts, rule: Rule) -> _Finding:
     days = sum(1 for day in ds.period.days() if ds.coverage.covers(day))
     if not days or not facts.enough_sessions(rule):
         return _not_enough("L1", rule)
-    hits = [e for e in ds.events if e.kind == "api_error" and e.value == REFUSED]
+    hits = [e for e in ds.events if e.kind == "api_error" and e.value == limits.REFUSED]
     if not hits:
         return _judged("L1", rule, "good", "none", value=0.0, short=0.0, scope=0.0)
     weeks = days / 7
     found = len(hits) / weeks
     shown, text = _rate(found)
-    windows = (("5h", sum(1 for e in hits if e.detail == "five_hour") / weeks),
-               ("weekly", sum(1 for e in hits if (e.detail or "").startswith("seven_day")) / weeks))
+    named = [limits.window_of(e.detail) for e in hits]
+    windows = (("5h", named.count(limits.FIVE_HOUR) / weeks), ("weekly", named.count(limits.SEVEN_DAY) / weeks))
     split = ", ".join(f"{label} {_rate(per_week)[1]}" for label, per_week in windows if per_week)
     refused = facts.share_of_sessions(e.session_id for e in hits)
     return _judged("L1", rule, _worst(("watch", _status(shown, rule))),

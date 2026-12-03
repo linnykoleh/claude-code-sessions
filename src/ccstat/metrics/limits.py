@@ -7,17 +7,20 @@ tokens, cost and burn rate. `ccstat limits` shows all of it, the overview one li
   (None), which is not zero: the status line sees the windows only while it runs.
 - A window is full at 100%. The windows that got there are told apart by the time they reset.
 - A refusal counts on the days the transcripts cover: for the 5-hour window, for a weekly one (any 'seven_day' kind)
-  or, when it names neither, in the total alone.
+  or, when it names neither, in the total alone. checks.py counts L1's refusals with REFUSED and window_of too.
 - A block starts on the full hour of the first response after the previous block and lasts five hours. The hour is
   UTC's, as ccusage and cc-statusline count it, so where the clocks are a half hour off UTC it starts on a half hour.
-  Its burn rate is its cost per hour from its first response to its last."""
+  Its burn rate is its cost per hour from its first response to its last. Where a block starts depends on the
+  responses before it back to a pause of five hours, so the blocks of a period are found from the responses of the
+  previous period on: a block that began before the period keeps its start and its responses.
+- L2's thresholds, texts and link are in checks.toml, with the other checks'."""
 
 from __future__ import annotations
 
 import math
-from collections import defaultdict
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections import Counter, defaultdict
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, tzinfo
 from operator import attrgetter, itemgetter
 from typing import TYPE_CHECKING, NamedTuple
@@ -30,21 +33,12 @@ if TYPE_CHECKING:
 
 FULL = 100.0  # percent: a window this full refuses requests
 REFUSED = 429  # the status of a request refused because a window was full
+FIVE_HOUR = "five_hour"  # the 5-hour window, by the name Claude Code gives it
+SEVEN_DAY = "seven_day"  # the weekly window; one model's weekly window is 'seven_day_opus' and the like
 HOUR = 3600  # seconds
 BLOCK_SECONDS = 5 * HOUR
 MIN_BURN_SECONDS = 60  # a block whose responses span less has no burn rate: a burst is no rate
-
-# L2, the window peaks (spec §6.6): a day on which the 5-hour window reached PEAK_FIVE_HOUR or the weekly one
-# PEAK_SEVEN_DAY is a peak day. None is good, fewer than one a week is watch, one a week or more is fix. Its rule lives
-# here rather than in checks.toml, which describes the checks that checks.py runs itself.
-PEAK_FIVE_HOUR = 90.0  # percent (g)
-PEAK_SEVEN_DAY = 80.0  # percent (g)
-L2_TITLE = "window peaks"
-L2_TARGET = f"no day at {PEAK_FIVE_HOUR:.0f}% (5h) or {PEAK_SEVEN_DAY:.0f}% (weekly)"
-L2_ADVICE = "spread heavy runs out; check /usage"
-L2_STRENGTH = "the windows stay clear of their limits"
-L2_LINK = "https://code.claude.com/docs/en/costs#plan-usage-breakdown"
-NO_SNAPSHOTS = "no snapshots"
+NO_SNAPSHOTS = "no snapshots"  # L2's text when no snapshot of the period gives a window's use
 
 
 @dataclass(frozen=True)
@@ -95,7 +89,7 @@ class LimitsView:
 def limits_summary(ds: Dataset) -> LimitsSummary | None:
     """The peaks and the refusals of the period of `ds`, for the overview's line; None when the status line recorded
     no window and no request was refused, so there is nothing to tell."""
-    five, seven, hits = _window(ds, _FIVE_HOUR), _window(ds, _SEVEN_DAY), _hits(ds)
+    five, seven, hits = _window(ds, FIVE_HOUR), _window(ds, SEVEN_DAY), _hits(ds)
     recorded = five.peak is not None or seven.peak is not None
     if not recorded and not hits.total:
         return None
@@ -105,9 +99,10 @@ def limits_summary(ds: Dataset) -> LimitsSummary | None:
 
 
 def build_limits(ds: Dataset, *, now: datetime | None = None) -> LimitsView:
-    """The limits view of the period of `ds`. Reads the snapshots, the events and the responses. A block that `now`
-    (aware) falls inside is the active one; without `now`, none is."""
-    five, seven, hits = _window(ds, _FIVE_HOUR), _window(ds, _SEVEN_DAY), _hits(ds)
+    """The limits view of the period of `ds`. Reads the snapshots, the events and the responses, those of the
+    previous period too when `ds` has it, to find where the blocks begin. A block that `now` (aware) falls inside is
+    the active one; without `now`, none is."""
+    five, seven, hits = _window(ds, FIVE_HOUR), _window(ds, SEVEN_DAY), _hits(ds)
     recorded = five.peak is not None or seven.peak is not None
     transcripts = bool(hits.by_day)  # it has a row for each day the transcripts cover
     return LimitsView(
@@ -126,7 +121,7 @@ def build_limits(ds: Dataset, *, now: datetime | None = None) -> LimitsView:
         daily_five_hour_max=five.daily,
         daily_seven_day_max=seven.daily,
         hits_by_day=hits.by_day,
-        blocks=five_hour_blocks(ds.msgs, tz=ds.period.tz, now=now),
+        blocks=_period_blocks(ds, now),
     )
 
 
@@ -154,6 +149,14 @@ def limits_checks(ds: Dataset) -> list[CheckResult]:
     return [_window_peaks(ds)]
 
 
+def window_of(detail: str | None) -> str | None:
+    """The window a refusal names in its detail: FIVE_HOUR, SEVEN_DAY for any weekly one ('seven_day',
+    'seven_day_opus'…), or None when it names neither."""
+    if detail == FIVE_HOUR:
+        return FIVE_HOUR
+    return SEVEN_DAY if (detail or "").startswith(SEVEN_DAY) else None
+
+
 # The windows
 
 
@@ -164,8 +167,8 @@ class _Kind(NamedTuple):
     resets: Callable[[Snapshot], float | None]
 
 
-_FIVE_HOUR = _Kind(attrgetter("five_hour_pct"), attrgetter("five_hour_resets"))
-_SEVEN_DAY = _Kind(attrgetter("seven_day_pct"), attrgetter("seven_day_resets"))
+_KINDS = {FIVE_HOUR: _Kind(attrgetter("five_hour_pct"), attrgetter("five_hour_resets")),
+          SEVEN_DAY: _Kind(attrgetter("seven_day_pct"), attrgetter("seven_day_resets"))}
 
 
 class _Window(NamedTuple):
@@ -177,9 +180,10 @@ class _Window(NamedTuple):
     full: int  # windows that reached FULL
 
 
-def _window(ds: Dataset, kind: _Kind) -> _Window:
-    """A window's use on each day of the period and how often it was full. A window is known by its reset time, to
-    the minute; a full snapshot without one counts as a window of its day."""
+def _window(ds: Dataset, name: str) -> _Window:
+    """The use of the window `name` (FIVE_HOUR or SEVEN_DAY) on each day of the period and how often it was full. A
+    window is known by its reset time, to the minute; a full snapshot without one counts as a window of its day."""
+    kind = _KINDS[name]
     highest: dict[date, float] = {}
     full: set[tuple[str, object]] = set()
     for s in ds.snapshots:
@@ -209,29 +213,29 @@ class _Hits(NamedTuple):
 def _hits(ds: Dataset) -> _Hits:
     """The requests refused because a window was full, on the days the transcripts cover: in all, for each window,
     and for each window on each day."""
-    days = {day: [0, 0] for day in ds.period.days() if ds.coverage.covers(day)}
+    days: dict[date, Counter[str | None]] = {day: Counter() for day in ds.period.days() if ds.coverage.covers(day)}
     total = 0
     if days:
         for e in ds.events:
             if e.kind != "api_error" or e.value != REFUSED or e.day not in days:
                 continue
             total += 1
-            window = _window_of(e.detail)
-            if window is not None:
-                days[e.day][window] += 1
-    by_day = [(day, five, seven) for day, (five, seven) in days.items()]
+            days[e.day][window_of(e.detail)] += 1
+    by_day = [(day, refused[FIVE_HOUR], refused[SEVEN_DAY]) for day, refused in days.items()]
     return _Hits(total, sum(five for _, five, _ in by_day), sum(seven for *_, seven in by_day), by_day)
 
 
-def _window_of(detail: str | None) -> int | None:
-    """0 for a refusal of the 5-hour window, 1 for one of a weekly window ('seven_day', 'seven_day_opus'…), None for
-    one that names neither."""
-    if detail == "five_hour":
-        return 0
-    return 1 if (detail or "").startswith("seven_day") else None
-
-
 # The blocks
+
+
+def _period_blocks(ds: Dataset, now: datetime | None) -> list[Block]:
+    """The blocks that reach into the period, each anchored where it began. The scan starts with the responses of
+    the previous period, where a pause of five hours or more begins a block afresh, as it does for the plan: so a
+    block that began before the period keeps its start and its responses from then, and one that ended before the
+    period is left out. A run of responses without such a pause through the whole previous period is taken to begin
+    with its first response; without the previous period (a Dataset loaded without it), with the period's first."""
+    before = [] if ds.previous is None else ds.previous.msgs
+    return [b for b in five_hour_blocks([*before, *ds.msgs], tz=ds.period.tz, now=now) if b.end > ds.period.start]
 
 
 def _block(msgs: list[Msg], start: float, tz: tzinfo, now: datetime | None) -> Block:
@@ -248,35 +252,32 @@ def _block(msgs: list[Msg], start: float, tz: tzinfo, now: datetime | None) -> B
 
 
 def _window_peaks(ds: Dataset) -> CheckResult:
-    """L2: the days on which the 5-hour window reached PEAK_FIVE_HOUR or the weekly one PEAK_SEVEN_DAY, per week of
-    the period's days that the snapshots cover; N/A when no snapshot of the period gives a window's use. The rate is
-    judged as shown, so a status never disagrees with its text. Impact: the cost of the peak days on a watch or fix,
-    of the days judged on a good result."""
-    from .checks import CheckResult  # checks imports this module, so not at the top
+    """L2: the days on which the 5-hour window or a weekly one reached its line of checks.toml (rule['peak']), per
+    week of the period's days that the snapshots cover; N/A when no snapshot of the period gives a window's use, and
+    below rule['min_days'] days covered. The rate is judged as shown, by the rule's bounds, as checks.py judges the
+    others. Impact: the cost of the peak days on a watch or fix, of the days judged on a good result."""
+    from .checks import _judged, _not_enough, _rate, _status, load_rules  # checks imports this module: not at the top
 
-    five, seven = _window(ds, _FIVE_HOUR), _window(ds, _SEVEN_DAY)
-    judged = {day for day in ds.period.days() if ds.coverage.covers(day, "snapshots")}
-    if (five.peak is None and seven.peak is None) or not judged:
-        return CheckResult(id="L2", dimension="limits", title=L2_TITLE, status="na", value_text=NO_SNAPSHOTS,
-                           target_text=L2_TARGET, advice="", impact=0.0, link=L2_LINK)
-    peaks = ({day for day, used in five.daily if used is not None and used >= PEAK_FIVE_HOUR}
-             | {day for day, used in seven.daily if used is not None and used >= PEAK_SEVEN_DAY})
-    shown, text = _per_week(len(peaks) / (len(judged) / 7))
-    status = "good" if not peaks else "watch" if shown < 1 else "fix"
+    rule = load_rules()["checks"]["L2"]
+    windows = {name: _window(ds, name) for name in _KINDS}
+    if all(window.peak is None for window in windows.values()):
+        return replace(_not_enough("L2", rule).result, value_text=NO_SNAPSHOTS)
+    judged = [day for day in ds.period.days() if ds.coverage.covers(day, "snapshots")]
+    if len(judged) < rule["min_days"]:
+        return _not_enough("L2", rule).result
+    peaks = {day for name, window in windows.items() for day, used in window.daily
+             if used is not None and used >= rule["peak"][name]}
+    found = len(peaks) / (len(judged) / 7)
+    shown, text = _rate(found)
     spent: dict[date, float] = defaultdict(float)
     for m in ds.msgs:
         spent[m.day] += m.cost
     whole = sum(spent.values())
-    about = judged if status == "good" else peaks
-    return CheckResult(id="L2", dimension="limits", title=L2_TITLE, status=status,
-                       value_text="none" if status == "good" else f"{text} days a week", target_text=L2_TARGET,
-                       advice=L2_STRENGTH if status == "good" else L2_ADVICE,
-                       impact=min(1.0, sum(spent[day] for day in about) / whole) if whole > 0 else 0.0, link=L2_LINK)
 
+    def share(days: Iterable[date]) -> float:
+        """The cost of these days as a share of the period's cost; 0 when nothing was spent."""
+        return min(1.0, sum(spent[day] for day in days) / whole) if whole > 0 else 0.0
 
-def _per_week(rate: float) -> tuple[float, str]:
-    """(the rate as shown, its text): one decimal, and '<0.1' for a rate above zero that would show as none."""
-    if 0 < rate < 0.05:
-        return rate, "<0.1"
-    shown = round(rate, 1)
-    return shown, f"{shown:.1f}"
+    status = _status(shown, rule)
+    return _judged("L2", rule, status, "none" if status == "good" else f"{text} days a week", value=found,
+                   short=share(peaks), scope=share(judged)).result

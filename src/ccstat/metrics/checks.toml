@@ -43,6 +43,21 @@ advice = "try /effort high; ultrathink for one turn"
 strength = "max effort only for the turns that need it"
 link = "https://code.claude.com/docs/en/best-practices#change-the-model-and-effort"
 
+[checks.L2]
+dimension = "limits"
+title = "window peaks"
+# peak days per week of the period's days that the status line's snapshots cover; a peak day is one on which the
+# 5-hour window reached `peak.five_hour` or a weekly window `peak.seven_day`, in percent as the status line gives
+# them. ccstat.metrics.limits runs it; it is N/A without snapshots and below `min_days`.
+peak = { five_hour = 90, seven_day = 80 }  # (g)
+good = { at_most = 0 }
+fix = { at_least = 1 }  # (g)
+min_days = 7  # days the snapshots cover: a week, as the rate is per week
+target = "no day at 90% (5h) or 80% (weekly)"
+advice = "spread heavy runs out; check /usage"
+strength = "the windows stay clear of their limits"
+link = "https://code.claude.com/docs/en/costs#plan-usage-breakdown"
+
 # Quality: whether the work is checked and the tools work.
 
 [checks.C1]

@@ -6,9 +6,10 @@ kinds of token the money went to; then, when there are any, fast mode, the limit
 
 Nothing wraps. A title too long for one line goes on at a ' · '; a tile drops its trend's 'vs prev', then the
 trend, before its value is cut; the projects table drops columns by priority; a row of shares drops its bars, then
-goes on to a second line; so does the verdict, and a result under it gives way. --compact fits a 24-row terminal:
-a tile becomes one line, the calendar goes, and the optional parts after the tiles are left out, the least useful
-first, until a row is left for the shell prompt."""
+goes on to a second line; so does the verdict, and a result under it gives way. Below THREE_TILES columns, where
+the tiles take a row more, the limits take the place of results too. --compact fits a 24-row terminal: a tile
+becomes one line, the calendar goes, and the optional parts after the tiles are left out, the least useful first,
+until a row is left for the shell prompt."""
 
 from __future__ import annotations
 
@@ -50,7 +51,8 @@ CHART_ROWS = 4  # the cost of each day; one row less with --compact
 COMPACT_ROWS = 23  # a 24-row terminal, less the row of the shell prompt
 COMPACT_TEXT = 30  # a tile's texts in --compact, before its chart
 COMPACT_PROJECTS = 3
-VERDICT_LINES = 4  # the verdict and its results: three, or two when the verdict takes two lines (--compact: one)
+VERDICT_LINES = 4  # the verdict and its results: three, or two when the verdict takes two lines (--compact: one);
+# below THREE_TILES columns the limits' lines count among them
 BAR_WIDTH = 8  # the projects' share bars, as `ccstat projects` draws them
 TREND_WEEKS = 12
 HOT_CONTEXT = 0.8  # a project whose p90 peak context reaches this share of the window gets a '!'
@@ -84,13 +86,14 @@ def render_overview(ov: Overview, theme: Theme, *, width: int, compact: bool = F
             (6, _limits(ov.limits, days, theme, width)),
             (5, [*_verdict(ov.verdict, theme, width), *_results(ov.verdict, width, rows=1)]),
         ], COMPACT_ROWS)
+    limits = _limits(ov.limits, days, theme, width)
     verdict = _verdict(ov.verdict, theme, width)
+    results = VERDICT_LINES - len(verdict) - (len(limits) if width < THREE_TILES else 0)
     return Group(*_title(ov.title, theme, width), *_tiles(ov.kpis, theme, width),
                  *_cost_chart(ov.daily_cost, theme, CHART_ROWS), _calendar(ov, theme),
                  *_projects(ov.top_projects, theme, width), *_models(ov.models, theme, width),
-                 *_spend(ov.spend_mix, theme, width), *_fast(ov.fast, theme, width),
-                 *_limits(ov.limits, days, theme, width), *verdict,
-                 *_results(ov.verdict, width, rows=VERDICT_LINES - len(verdict)))
+                 *_spend(ov.spend_mix, theme, width), *_fast(ov.fast, theme, width), *limits, *verdict,
+                 *_results(ov.verdict, width, rows=max(0, results)))
 
 
 class _Fitted:

@@ -43,4 +43,3 @@ Limits      4 limit hits in 30 days        see ccstat limits
 Verdict     limits ▲ · quality ✗ · autonomy ▲
             spend ▲ $3.56 per active day
 ✗ FIX    quality  tool errors: edits 2.3%, github 13%
-▲ WATCH  quality  tests after the last edit: 40%
