@@ -1,21 +1,33 @@
 """Project rows for the overview's top projects and `ccstat projects`: cost and share, active sessions, the 90th
 percentile of the sessions' peak context, lines and files changed, the cost of each of the 12 weeks that end with
-the period, the sort orders and --top, and labels hidden behind project-a, project-b… by cost."""
+the period, the sort orders and --top, and labels hidden behind project-a, project-b… by cost; and the table of
+`ccstat projects` that draws them (golden files at 60 to 111 columns, --json, --csv, the empty state)."""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+import csv
+import io
+import json
+from datetime import UTC, date, datetime
 
 import pytest
+from demo.make_demo import make_demo
 
+from ccstat.cli import main
 from ccstat.ingest.store import Store
 from ccstat.ingest.sync import sync
+from ccstat.metrics.aggregate import Money, total_cost
 from ccstat.metrics.dataset import Dataset
 from ccstat.metrics.period import parse_period
-from ccstat.metrics.projects import anonymized_label, build_projects
+from ccstat.metrics.projects import ProjectRow, anonymized_label, build_projects
 from ccstat.pricing import PriceTable
+from ccstat.render.console import make_console
+from ccstat.render.fmt import fmt_usd
+from ccstat.render.screens.projects import render_projects
+from ccstat.render.theme import DARK, LIGHT
 
 NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
+NOW_ENV = "2026-12-02T12:00:00+00:00"
 PRICES = PriceTable.load()
 
 
@@ -157,3 +169,226 @@ def test_no_projects_without_data(tmp_path):
         assert (build_projects(ds), ds.trail()) == ([], [])  # the trail is read while the store is open
     finally:
         store.close()
+
+
+# The screen and `ccstat projects`
+
+
+def plain(renderable, width):
+    console = make_console(color="never", width=width, record=True, file=io.StringIO())
+    console.print(renderable)
+    return console.export_text()
+
+
+def screen(rows, width, theme=DARK, **options):
+    return plain(render_projects(rows, theme, width=width, **options), width)
+
+
+def escape(color):
+    """The truecolor escape code that starts text in `color` ('#rrggbb')."""
+    r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+    return f"\x1b[38;2;{r};{g};{b}m"
+
+
+def line_of(text, label):
+    return next(line for line in text.splitlines() if line.startswith(label))
+
+
+@pytest.fixture
+def demo(tmp_path):
+    """The demo's 120 days as the Claude Code folder `ccstat` reads, and an archive of the same files to compare
+    with."""
+    make_demo(tmp_path / "claude", today=date(2026, 12, 2))
+    archive = Store.open(tmp_path / "expected.db")
+    sync(archive, tmp_path / "claude")
+    yield archive
+    archive.close()
+
+
+def run_cli(capsys, monkeypatch, *argv):
+    monkeypatch.setenv("CCSTAT_NOW", NOW_ENV)
+    code = main(["--tz", "UTC", *argv])
+    out = capsys.readouterr()
+    return code, out.out, out.err
+
+
+def test_project_rows_sum_to_overview_cost(store):
+    ds = Dataset.load(store, period("7d"), PRICES)
+    rows = build_projects(ds)
+    overview = total_cost(ds.msgs)  # what the overview's cost tile adds up
+
+    assert sum(r.cost.usd for r in rows) == pytest.approx(overview.usd)
+    assert any(r.cost.partial for r in rows) is overview.partial is True  # gamma's unpriced model
+    assert sum(r.share for r in rows) == pytest.approx(1.0)
+    text = screen(rows, 111)
+    for row in rows:  # the screen prints the numbers of the rows
+        assert fmt_usd(row.cost.usd, partial=row.cost.partial) in line_of(text, row.label).split()
+    only_alpha = build_projects(Dataset.load(store, period("7d"), PRICES, project="alpha"))
+    assert [r.label for r in only_alpha] == ["alpha"] and only_alpha[0].share == 1.0  # the filter leaves one project
+
+
+def test_json_carries_the_rows_and_their_cost(demo, capsys, monkeypatch):
+    ds = Dataset.load(demo, period("30d"), PRICES)
+    rows = build_projects(ds)
+
+    code, out, err = run_cli(capsys, monkeypatch, "projects", "--json")
+
+    document = json.loads(out)
+    assert (code, err, document["schema_version"]) == (0, "", 1)
+    assert document["sort"] == "cost" and document["period"]["label"].startswith("last 30 days")
+    assert (document["period"]["since"], document["period"]["until"]) == ("2026-11-03", "2026-12-02")
+    assert sum(p["cost"]["usd"] for p in document["projects"]) == pytest.approx(total_cost(ds.msgs).usd)
+    assert sum(p["share"] for p in document["projects"]) == pytest.approx(1.0)
+    assert [p["label"] for p in document["projects"]] == [r.label for r in rows]
+    assert [p["cost"]["usd"] for p in document["projects"]] == pytest.approx([r.cost.usd for r in rows])
+    assert [(p["sessions"], p["files"]) for p in document["projects"]] == [(r.sessions, r.files) for r in rows]
+    assert [p["cost_per_session"] for p in document["projects"]] == pytest.approx(
+        [r.cost.usd / r.sessions for r in rows])
+
+
+def test_weekly_sparkline_blank_for_weeks_without_data(store):
+    rows = build_projects(Dataset.load(store, period("7d"), PRICES))
+    text = screen(rows, 111)
+
+    # The transcripts begin on Oct 10, so the first 4 of the 12 weeks have no data: blank cells, not ▁. After that a
+    # week without spend is ▁ and the busiest week of the project is █.
+    assert line_of(text, "alpha")[-12:] == "    ▄▃▁▁▁▁▁█"  # 2.0 and 1.5 against 4.26 a week
+    assert line_of(text, "beta")[-12:] == "    ▁▁▁▁▁▁▁█"
+    assert line_of(text, "gamma")[-12:] == "    ▁▁▁▁▁▁▁█"
+    assert " ▁" not in line_of(text, "alpha")[-12:-8]
+    for line in (line_of(text, label) for label in ("alpha", "beta", "gamma")):
+        assert len(line) == len(line_of(text, "alpha"))  # the columns line up
+
+
+def test_screen_prints_dashes_where_a_value_is_unknown(store):
+    rows = build_projects(Dataset.load(store, period("7d"), PRICES))
+    text = screen(rows, 111)
+
+    assert "n/a" not in line_of(text, "alpha")
+    assert fmt_usd(rows[2].cost.usd, partial=True) in line_of(text, "gamma")  # '$…+': a lower bound
+    assert "+16 -3" in line_of(text, "alpha") and "+0 -0" in line_of(text, "beta")
+
+
+def test_added_and_removed_lines_take_the_diff_colours(store):
+    rows = build_projects(Dataset.load(store, period("7d"), PRICES))
+    for theme in (DARK, LIGHT):
+        out = io.StringIO()
+        console = make_console(color="always", width=111, file=out, env={"TERM": "xterm", "COLORTERM": "truecolor"})
+        console.print(render_projects(rows, theme, width=111))
+
+        assert escape(theme.added) in out.getvalue() and escape(theme.removed) in out.getvalue()
+        assert escape(theme.accent) in out.getvalue()  # the bars and the latest week
+
+
+def test_screen_at_each_width_matches_its_golden_file(demo, golden):
+    rows = build_projects(Dataset.load(demo, period("30d"), PRICES, with_previous=False))
+    assert len(rows) == 6
+
+    for width in (111, 100, 80, 60):
+        text = screen(rows, width, title="Projects · last 30 days (Nov 3 – Dec 2)")
+        golden(f"projects_{width}", text)
+        assert max(len(line) for line in text.splitlines()) <= width  # golden() ignores trailing spaces
+        assert len(text.splitlines()) == 6 + 4  # the title, the header, its rule, 6 rows and the caption
+
+
+def test_screen_drops_columns_by_priority_and_keeps_the_trend(demo):
+    rows = build_projects(Dataset.load(demo, period("30d"), PRICES, with_previous=False))
+    headers = {}
+    for width in (111, 100, 80, 60):
+        lines = screen(rows, width).splitlines()
+        headers[width] = lines[0]
+        assert len(lines) == 6 + 3 and max(len(line) for line in lines) <= width
+    assert all(name in headers[111] for name in ("Project", "Cost", "Share", "Sessions", "$/sess", "Ctx p90", "Lines",
+                                                 "Files", "Trend"))
+    assert "Files" not in headers[80] and "$/sess" not in headers[80] and "Ctx p90" in headers[80]
+    assert "Ctx p90" not in headers[60] and "Lines" not in headers[60]
+    assert all(name in headers[60] for name in ("Project", "Cost", "Share", "Trend"))
+
+
+def test_csv_round_trip_gives_same_numbers(demo, capsys, monkeypatch):
+    expected = build_projects(Dataset.load(demo, period("30d"), PRICES), sort="lines", top=4)
+
+    code, out, err = run_cli(capsys, monkeypatch, "projects", "--csv", "--sort", "lines", "--top", "4")
+
+    assert (code, err) == (0, "")
+    table = list(csv.DictReader(io.StringIO(out)))
+    assert list(table[0]) == ["label", "path", "cost_usd", "cost_partial", "share", "sessions", "ctx_p90",
+                              "lines_added", "lines_removed", "files", "weekly", "cost_per_session"]
+    assert [r["label"] for r in table] == [r.label for r in expected]
+    for got, row in zip(table, expected, strict=True):
+        assert (got["path"], got["cost_partial"]) == (row.path, "true" if row.cost.partial else "false")
+        assert float(got["cost_usd"]) == pytest.approx(row.cost.usd)
+        assert float(got["share"]) == pytest.approx(row.share)
+        assert float(got["cost_per_session"]) == pytest.approx(row.cost.usd / row.sessions)
+        assert float(got["ctx_p90"]) == pytest.approx(row.ctx_p90)
+        assert [int(got[k]) for k in ("sessions", "lines_added", "lines_removed", "files")] == [
+            row.sessions, row.lines_added, row.lines_removed, row.files]
+        weekly = json.loads(got["weekly"])
+        assert [w is None for w in weekly] == [w is None for w in row.weekly]
+        assert [w for w in weekly if w is not None] == pytest.approx([w for w in row.weekly if w is not None])
+
+
+def test_hidden_names_reach_every_output(demo, capsys, monkeypatch):
+    shown = [r.label for r in build_projects(Dataset.load(demo, period("30d"), PRICES))]
+
+    for flag in ([], ["--json"], ["--csv"]):
+        code, out, err = run_cli(capsys, monkeypatch, "projects", "--anonymize", *flag)
+        assert (code, err) == (0, "")
+        assert "project-a" in out
+        assert not any(label in out for label in shown) and "/Users/demo" not in out
+
+
+def test_projects_command_prints_the_screen(demo, capsys, monkeypatch):
+    code, out, err = run_cli(capsys, monkeypatch, "projects")
+
+    assert (code, err) == (0, "")
+    lines = out.splitlines()
+    assert lines[0].startswith("Projects · last 30 days (Nov 3 – Dec 2)")
+    assert "payments-api" in out and "API-equivalent at list price" in out
+    assert max(len(line) for line in lines) <= 80  # into a pipe the screen is 80 columns wide
+    assert "\x1b" not in out
+    code, out, err = run_cli(capsys, monkeypatch, "projects", "--top", "2", "--sort", "name", "--width", "60")
+    assert (code, err, len(out.splitlines())) == (0, "", 2 + 4)
+    assert max(len(line) for line in out.splitlines()) <= 60
+    with pytest.raises(SystemExit) as refused:
+        run_cli(capsys, monkeypatch, "projects", "--sort", "size")
+    assert refused.value.code == 2 and "invalid choice: 'size'" in capsys.readouterr().err
+
+
+def test_tables_with_no_data_say_so(capsys, monkeypatch, tmp_path):
+    text = screen([], 80, title="Projects · last 30 days (Nov 3 – Dec 2)")
+    assert text.splitlines()[0] == "Projects · last 30 days (Nov 3 – Dec 2)"
+    assert "No projects" in text and "--period" in text
+    assert max(len(line) for line in text.splitlines()) <= 80 and "Cost" not in text
+
+    for folder in (None, "projects"):  # no Claude Code folder at all, and one that has no transcripts yet
+        if folder:
+            (tmp_path / "claude" / folder).mkdir(parents=True)
+        code, out, err = run_cli(capsys, monkeypatch, "projects")
+        assert (code, err) == (0, "") and "No projects" in out
+
+        code, out, err = run_cli(capsys, monkeypatch, "projects", "--json")
+        document = json.loads(out)
+        assert (code, err, document["projects"], document["schema_version"]) == (0, "", [], 1)
+
+        assert run_cli(capsys, monkeypatch, "projects", "--csv") == (0, "", "")
+
+
+def test_project_labels_are_shown_as_written_never_as_markup():
+    row = ProjectRow("[bold]app[/] [oops", "/work/app", Money(1.0, False), 1.0, 1, 0.5, 3, 1, 1, [None, 1.0])
+
+    assert "[bold]app[/] [oops" in screen([row], 111)
+
+
+def test_compact_screen_fits_a_24_row_terminal_and_data_outputs_ignore_it(fake_claude, capsys, monkeypatch):
+    for n in range(20):
+        fake_claude.session(f"/work/p{n:02d}", f"s{n:02d}").assistant(at(12, 1), output=1000 * (n + 1))
+
+    code, out, err = run_cli(capsys, monkeypatch, "projects")
+    assert (code, err) == (0, "") and len(out.splitlines()) == 20 + 4
+    code, out, err = run_cli(capsys, monkeypatch, "projects", "--compact")
+    assert (code, err) == (0, "") and len(out.splitlines()) == 18 + 4
+    code, out, err = run_cli(capsys, monkeypatch, "projects", "--compact", "--top", "3")
+    assert (code, err) == (0, "") and len(out.splitlines()) == 3 + 4
+    code, out, err = run_cli(capsys, monkeypatch, "projects", "--compact", "--json")
+    assert (code, err, len(json.loads(out)["projects"])) == (0, "", 20)
