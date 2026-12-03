@@ -22,10 +22,10 @@ from ccs.stat.cli import main
 from ccs.stat.commands import claude_command
 
 PLUGIN_FILES = [".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/register.ts"]
-THIS_CCSTAT = [sys.executable, "-P", "-m", "ccs.stat"]
+THIS_CCSTAT = [sys.executable, "-P", "-m", "ccs", "stat"]
 CLAUDE = shutil.which("claude")
 MODULE_TESTS = Path(__file__).with_name("claude_command.test.ts")
-MODULE_TESTS_CCSTAT = ["/opt/ccstat/bin/python", "-P", "-m", "ccs.stat"]  # the CCSTAT that claude_command.test.ts names
+MODULE_TESTS_CCSTAT = ["/opt/ccs/bin/python", "-P", "-m", "ccs", "stat"]  # the CCSTAT that claude_command.test.ts names
 
 
 @pytest.fixture
@@ -146,7 +146,7 @@ def test_install_again_says_the_plugin_is_there_and_rewrites_nothing(claude_dir,
 
 
 def test_install_updates_a_plugin_that_another_ccstat_wrote(claude_dir, capsys):
-    put(plugin(claude_dir), claude_command.plugin_files(["/old/python", "-m", "ccs.stat"]))
+    put(plugin(claude_dir), claude_command.plugin_files(["/old/python", "-m", "ccstat"]))
     put(plugin(claude_dir), {"hooks/register.ts": claude_command.MARKER + "\n// an older module\n"})
 
     code, out, _ = run(capsys, "install")
@@ -252,18 +252,18 @@ def test_status_is_what_the_command_does_without_an_action(claude_dir, capsys):
 def test_status_says_when_the_plugin_differs_from_what_this_ccstat_writes(claude_dir, tmp_path, capsys):
     other = tmp_path / "other" / "python"
     put(other.parent, {"python": ""})
-    put(plugin(claude_dir), claude_command.plugin_files([str(other), "-m", "ccs.stat"]))
+    put(plugin(claude_dir), claude_command.plugin_files([str(other), "-m", "ccstat"]))
 
     _, out, _ = run(capsys, "status")
 
-    assert out.startswith(f"/ccstat is in Claude Code: {plugin(claude_dir)}\nIt runs {other} -m ccs.stat\n")
+    assert out.startswith(f"/ccstat is in Claude Code: {plugin(claude_dir)}\nIt runs {other} -m ccstat\n")
     assert "differs from what this ccstat writes" in out
     assert out.endswith("run: ccstat claude-command install\n")
 
 
 def test_status_says_when_the_ccstat_the_plugin_runs_is_gone(claude_dir, tmp_path, capsys):
     gone = tmp_path / "gone" / "python"
-    put(plugin(claude_dir), claude_command.plugin_files([str(gone), "-m", "ccs.stat"]))
+    put(plugin(claude_dir), claude_command.plugin_files([str(gone), "-m", "ccstat"]))
 
     _, out, _ = run(capsys, "status")
 

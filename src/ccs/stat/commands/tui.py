@@ -18,7 +18,7 @@ import sys
 from typing import TYPE_CHECKING
 
 from .overview import DEFAULT_METRIC
-from .update import ARCHIVE
+from .update import ARCHIVE, PACKAGE
 
 if TYPE_CHECKING:
     from ..context import AppContext
@@ -27,7 +27,7 @@ NAME = "tui"
 HELP = "the screens in one interactive window: Enter on a project or a session opens it (needs the tui extra)"
 ORDER = 80
 NEEDS_DATA = True
-INSTALL = f"uv tool install --force 'ccstat[tui] @ {ARCHIVE}'"
+INSTALL = f"uv tool install --force '{PACKAGE}[tui] @ {ARCHIVE}'"
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:

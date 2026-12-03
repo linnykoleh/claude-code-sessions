@@ -1,7 +1,7 @@
-"""`ccstat update`: installs the latest ccstat over this one with uv, as running install.sh again does, and says what
-changed: 'Upgraded ccstat X -> Y', 'ccstat X reinstalled (already the latest version)', 'Installed ccstat Y' when uv
-had no ccstat before (one run from a clone, say), or 'Downgraded ccstat X -> Y'. The versions are the ones
-`uv tool list` gives before and after the install.
+"""`ccs stat update`: installs the latest ccs, its statistics included, over this one with uv, as running install.sh
+again does, and says what changed: 'Upgraded ccs X -> Y', 'ccs X reinstalled (already the latest version)',
+'Installed ccs Y' when uv had no ccs before (one run from a clone, say), or 'Downgraded ccs X -> Y'. The versions are
+the ones `uv tool list` gives for the package claude-code-sessions-cli before and after the install.
 
 It finds uv as install.sh does: first in the folder where uv's own installer puts it ($XDG_BIN_HOME, else
 ~/.local/bin), then each uv on PATH in turn, and takes the first one for which `uv --version` exits 0. A uv that does
@@ -9,12 +9,12 @@ not run is passed over quietly: mise's shim for uv, say, is on PATH even in a fo
 it to run.
 
 It runs `uv tool install --force --reinstall --quiet --managed-python <source>`, where the source is the tarball of the
-main branch on GitHub, or $CCSTAT_REPO when set (as install.sh takes it). An older uv without --managed-python gets
-`--python-preference only-managed`: either way uv runs ccstat on a Python of its own, never the system's. uv's own
+main branch on GitHub, or $CCS_REPO when set (as install.sh takes it). An older uv without --managed-python gets
+`--python-preference only-managed`: either way uv runs ccs on a Python of its own, never the system's. uv's own
 messages, an error among them, reach the terminal as uv prints them. Without uv, when no uv runs, or when uv fails,
 the command says so in one line and exits 1.
 
-It uses the network, which only it and `ccstat prices update` may do, and reads no Claude Code data."""
+It uses the network, which only it and `ccs stat prices update` may do, and reads no Claude Code data."""
 
 from __future__ import annotations
 
@@ -31,19 +31,20 @@ if TYPE_CHECKING:
     from ..context import AppContext
 
 NAME = "update"
-HELP = "install the latest ccstat from GitHub over this one (with uv)"
+HELP = "install the latest ccs from GitHub over this one (with uv)"
 ORDER = 99
 NEEDS_DATA = False
 
-PACKAGE = "ccstat"
-ARCHIVE = "https://github.com/linnykoleh/claude-code-stats/archive/refs/heads/main.tar.gz"
-INSTALLER = "curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-stats/main/install.sh | bash"
+PACKAGE = "claude-code-sessions-cli"  # as uv knows ccs
+COMMAND = "ccs"  # as the messages name it, as install.sh does
+ARCHIVE = "https://github.com/linnykoleh/claude-code-sessions/archive/refs/heads/main.tar.gz"
+INSTALLER = "curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-sessions/main/install.sh | bash"
 MANAGED_PYTHON = ["--managed-python"]
 MANAGED_PYTHON_OF_OLD_UV = ["--python-preference", "only-managed"]
 
 
 class UpdateError(Exception):
-    """Why ccstat could not update itself, as one line for `ccstat: <message>`."""
+    """Why ccs could not update itself, as one line for `ccs stat: <message>`."""
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -52,18 +53,18 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 def run(ctx: AppContext, args: argparse.Namespace) -> int:
     uv = find_uv(ctx.env)
-    source = ctx.env.get("CCSTAT_REPO") or ARCHIVE
+    source = ctx.env.get("CCS_REPO") or ARCHIVE
     before = installed_version(uv)
     command = [uv, "tool", "install", "--force", "--reinstall", "--quiet", *python_flags(uv), source]
-    print(f"Installing {PACKAGE} from {source}", flush=True)  # before uv's own messages, if it prints any
+    print(f"Installing {COMMAND} from {source}", flush=True)  # before uv's own messages, if it prints any
     try:
         code = subprocess.run(command, check=False).returncode
     except OSError as error:
         raise UpdateError(f"could not run {uv}: {error.strerror or error}") from None
     after = installed_version(uv)
     if code != 0:
-        still = f"; {PACKAGE} {after} is still installed" if after is not None and after == before else ""
-        raise UpdateError(f"could not install {PACKAGE} from {source}: uv exited with code {code}{still}")
+        still = f"; {COMMAND} {after} is still installed" if after is not None and after == before else ""
+        raise UpdateError(f"could not install {COMMAND} from {source}: uv exited with code {code}{still}")
     if after is None:
         raise UpdateError(f"uv installed {PACKAGE} from {source}, but `uv tool list` does not list it")
     print(outcome(before, after))
@@ -77,8 +78,8 @@ def find_uv(env: Mapping[str, str]) -> str:
         if runs(uv):
             return uv
     if not candidates:
-        raise UpdateError(f"uv is not on PATH, and ccstat updates itself with uv. Install both with: {INSTALLER}")
-    raise UpdateError(f"uv does not run: {', '.join(candidates)}. Install uv and ccstat again with: {INSTALLER}")
+        raise UpdateError(f"uv is not on PATH, and ccs updates itself with uv. Install both with: {INSTALLER}")
+    raise UpdateError(f"uv does not run: {', '.join(candidates)}. Install uv and ccs again with: {INSTALLER}")
 
 
 def uv_candidates(env: Mapping[str, str]) -> list[str]:
@@ -112,7 +113,7 @@ def python_flags(uv: str) -> list[str]:
 
 
 def installed_version(uv: str) -> str | None:
-    """The version of ccstat that uv has installed as a tool, or None when it has none (or cannot say)."""
+    """The version of ccs that uv has installed as a tool, or None when it has none (or cannot say)."""
     try:
         listed = subprocess.run([uv, "tool", "list"], capture_output=True, text=True, check=False)
     except OSError:
@@ -121,7 +122,7 @@ def installed_version(uv: str) -> str | None:
 
 
 def listed_version(listing: str) -> str | None:
-    """ccstat's version in the output of `uv tool list`: the line 'ccstat v0.1.0' gives '0.1.0'."""
+    """ccs's version in the output of `uv tool list`: the line 'claude-code-sessions-cli v0.5.0' gives '0.5.0'."""
     for line in listing.splitlines():
         fields = line.split()
         if len(fields) >= 2 and fields[0] == PACKAGE:
@@ -132,11 +133,11 @@ def listed_version(listing: str) -> str | None:
 def outcome(before: str | None, after: str) -> str:
     """The line that says what the install did, worded as install.sh words it."""
     if before is None:
-        return f"Installed {PACKAGE} {after}"
+        return f"Installed {COMMAND} {after}"
     if before == after:
-        return f"{PACKAGE} {after} reinstalled (already the latest version)"
+        return f"{COMMAND} {after} reinstalled (already the latest version)"
     verb = "Upgraded" if _version_key(after) >= _version_key(before) else "Downgraded"
-    return f"{verb} {PACKAGE} {before} -> {after}"
+    return f"{verb} {COMMAND} {before} -> {after}"
 
 
 def _version_key(version: str) -> tuple[int, ...]:

@@ -321,7 +321,7 @@ def test_debug_mode_says_why_nothing_was_recorded_but_still_exits_zero(tmp_path,
     assert out == "" and err.startswith("ccstat record: ")
 
 
-def test_record_does_not_import_rich(tmp_path):
+def test_record_does_not_import_rich_nor_the_session_list(tmp_path):
     data_dir = tmp_path / "subprocess-data"
     env = {
         **os.environ,
@@ -329,14 +329,14 @@ def test_record_does_not_import_rich(tmp_path):
         "CCSTAT_DATA_DIR": str(data_dir),
     }
     result = subprocess.run(
-        [sys.executable, "-X", "importtime", "-m", "ccs.stat", "record"],
+        [sys.executable, "-X", "importtime", "-m", "ccs", "stat", "record"],
         input=json.dumps(statusline_payload()), capture_output=True, text=True, env=env, timeout=60, check=False,
     )
     assert result.returncode == 0, result.stderr
 
     imported = [line.split("|")[-1].strip() for line in result.stderr.splitlines() if line.startswith("import time:")]
     assert "ccs.stat.record" in imported  # the recorder really ran
-    forbidden = ("rich", "ccs.stat.render", "ccs.stat.metrics", "ccs.stat.ingest", "ccs.stat.commands")
+    forbidden = ("rich", "ccs.stat.render", "ccs.stat.metrics", "ccs.stat.ingest", "ccs.stat.commands", "ccs.cli")
     leaked = [m for m in imported if m.split(".")[0] == "rich" or m in forbidden]
     assert leaked == []
 

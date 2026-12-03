@@ -33,8 +33,8 @@ from ccs.stat.tui.app import CcstatApp, DetailScreen, Pages, PageView, TabsScree
 NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
 TABS = ["overview", "projects", "sessions", "time", "code", "tools", "context", "habits", "limits"]
 WIDTH = 98  # what a page of a 100-column window has: its scrollbar keeps 2
-INSTALL = ("uv tool install --force "
-           "'ccstat[tui] @ https://github.com/linnykoleh/claude-code-stats/archive/refs/heads/main.tar.gz'")
+INSTALL = ("uv tool install --force 'claude-code-sessions-cli[tui] @ "
+           "https://github.com/linnykoleh/claude-code-sessions/archive/refs/heads/main.tar.gz'")
 
 
 def at(month: int, day: int, hour: int = 10, minute: int = 0) -> datetime:

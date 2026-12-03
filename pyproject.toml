@@ -29,7 +29,7 @@ Repository = "https://github.com/linnykoleh/claude-code-sessions"
 Issues = "https://github.com/linnykoleh/claude-code-sessions/issues"
 
 [project.scripts]
-ccs = "ccs.cli:main"
+ccs = "ccs:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.8", "textual>=8"]  # textual: the tests of `ccs stat tui`

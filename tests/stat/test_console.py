@@ -230,7 +230,7 @@ def test_a_screen_at_sixteen_colours_draws_its_heat_by_density(tmp_path, golden)
         """`ccstat time` in a process of its own: rich keeps the escape codes of a style once it has printed it,
         whatever the colours of the console, so printing here in 16 colours would change later tests' output."""
         flags = ["time", "--tz", "UTC", "--width", "80", "--theme", "dark", "--color", color]
-        result = subprocess.run([sys.executable, "-m", "ccs.stat", *flags], env=env, capture_output=True, text=True,
+        result = subprocess.run([sys.executable, "-m", "ccs", "stat", *flags], env=env, capture_output=True, text=True,
                                 check=False)
         assert (result.returncode, result.stderr) == (0, "")
         return result.stdout

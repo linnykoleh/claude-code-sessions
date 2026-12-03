@@ -78,7 +78,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         prog="ccs",
         description="Browse and resume every Claude Code session across all your projects (newest first).",
         epilog="Type to search titles, projects, branches, dates and conversations. Keys: Enter resumes the session "
-               "in its folder, Ctrl-R renames the session, Esc quits.",
+               "in its folder, Ctrl-R renames the session, Esc quits. "
+               "The statistics of your Claude Code usage: ccs stat (its commands: ccs stat --help).",
     )
     parser.add_argument("-s", "--search", nargs="+", metavar="WORD",
                         help="only sessions that have every word in their title, project, branch, date, prompts or "

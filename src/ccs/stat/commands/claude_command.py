@@ -15,9 +15,9 @@ ever writes there, and only on `ccstat claude-command install`; settings.json is
 line is MARKER: install rewrites a /ccstat whose module starts with it and leaves alone a folder that holds anything
 else, and uninstall removes the three files of such a /ccstat and the folders they leave empty, nothing else.
 
-The module runs the ccstat that installed it, as `<its Python> -P -m ccstat`, which needs nothing on Claude Code's PATH.
-Status says when that Python is gone, or when the files differ from what this ccstat writes (another version, or
-another ccstat): install again to rewrite them."""
+The module runs the ccstat that installed it, as `<its Python> -P -m ccs stat`, which needs nothing on Claude Code's
+PATH. Status says when that Python is gone, or when the files differ from what this ccstat writes (another version,
+or another ccstat): install again to rewrite them."""
 
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ MANIFEST = ".claude-plugin/plugin.json"
 TEMPLATE = "claude_command.ts"  # in the ccstat package
 MARKER = "// Written by `ccstat claude-command install`; `ccstat claude-command uninstall` removes it."
 ARGV_PREFIX = "const CCSTAT: readonly string[] = "
-ARGV_LINE = ARGV_PREFIX + "['ccstat']"  # the template's line, which install fills in
+ARGV_LINE = ARGV_PREFIX + "['ccs', 'stat']"  # the template's line, which install fills in
 DESCRIPTION = "/ccstat: statistics of your Claude Code usage from ccstat, shown to you and not sent to the model"
 HOMEPAGE = "https://github.com/linnykoleh/claude-code-stats"
 INSTALL = "ccstat claude-command install"
@@ -80,11 +80,11 @@ def plugin_folder(config_dir: Path) -> Path:
 
 
 def ccstat_argv() -> list[str]:
-    """How the module starts this ccstat: with the Python that runs it now and -m ccstat, so that it needs nothing on
+    """How the module starts this ccstat: with the Python that runs it now and -m ccs stat, so that it needs nothing on
     Claude Code's PATH, which for a session the desktop app starts may not hold ~/.local/bin. -P keeps the session's
     folder off sys.path, where `-m` alone would put it first: an argparse.py or json.py in the project would be
     imported in place of the standard library's."""
-    return [sys.executable, "-P", "-m", "ccs.stat"] if sys.executable else ["ccstat"]
+    return [sys.executable, "-P", "-m", "ccs", "stat"] if sys.executable else ["ccs", "stat"]
 
 
 def plugin_files(argv: Sequence[str]) -> dict[str, str]:

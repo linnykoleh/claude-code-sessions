@@ -6,9 +6,9 @@
 // in a code block, which the transcript's markdown leaves as it is.
 import type { Register } from 'claude-code'
 
-// The ccstat that installed this file: its Python with -P -m ccstat, so that it runs whatever PATH Claude Code has,
+// The ccstat that installed this file: its Python with -P -m ccs stat, so that it runs whatever PATH Claude Code has,
 // and no file in the session's folder stands in for a module that ccstat imports.
-const CCSTAT: readonly string[] = ['ccstat']
+const CCSTAT: readonly string[] = ['ccs', 'stat']
 // The cells before a command's output in the transcript, and one more: a terminal may wrap in its last column.
 const MARGIN = 6
 // The terminal's width when the engine does not say, as when another plugin runs the command.

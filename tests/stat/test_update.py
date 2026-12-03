@@ -1,4 +1,4 @@
-"""`ccstat update`: it installs the latest ccstat with uv the way install.sh does and names the outcome, from the
+"""`ccs stat update`: it installs the latest ccs with uv the way install.sh does and names the outcome, from the
 versions `uv tool list` gives before and after. It takes the first uv that runs, from ~/.local/bin first, then from
 PATH. Fake uvs stand in for the real one, and every test has a HOME of its own, so no test touches the network or the
 tools installed on the machine."""
@@ -13,18 +13,18 @@ import pytest
 from ccs.stat.cli import main
 from ccs.stat.commands import update
 
-ARCHIVE = "https://github.com/linnykoleh/claude-code-stats/archive/refs/heads/main.tar.gz"
-INSTALLER = "curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-stats/main/install.sh | bash"
+ARCHIVE = "https://github.com/linnykoleh/claude-code-sessions/archive/refs/heads/main.tar.gz"
+INSTALLER = "curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-sessions/main/install.sh | bash"
 
 FAKE_UV = """#!/bin/sh
-# A stand-in for uv. `--version` names it; `tool list` lists ccstat at the version in ./installed (none when the
+# A stand-in for uv. `--version` names it; `tool list` lists ccs at the version in ./installed (none when the
 # file is missing); `tool install --help` prints ./help; `tool install ...` logs its arguments to ./calls, then fails
 # with the message in ./fail when that file exists, else "installs" the version in ./latest.
 here=$(dirname "$0")
 if [ "$1" = "--version" ]; then echo "uv 0.0.0 (fake)"; exit 0; fi
 case "$1 $2" in
   "tool list")
-    if [ -f "$here/installed" ]; then printf 'ccstat v%s\\n- ccstat\\n' "$(cat "$here/installed")"; fi
+    if [ -f "$here/installed" ]; then printf 'claude-code-sessions-cli v%s\\n- ccs\\n' "$(cat "$here/installed")"; fi
     printf 'other-tool v9.9.9\\n- other-tool\\n'
     exit 0 ;;
   "tool install")
@@ -51,7 +51,7 @@ OLD_UV_HELP = "      --python-preference <PYTHON_PREFERENCE>\n"
 
 
 class FakeUv:
-    """A fake uv's folder: `installed` is the version uv has (None: ccstat is not a uv tool), `latest` the version an
+    """A fake uv's folder: `installed` is the version uv has (None: ccs is not a uv tool), `latest` the version an
     install brings, `fail` uv's error message when the install fails."""
 
     def __init__(self, folder):
@@ -98,7 +98,7 @@ def fake_uv(tmp_path, monkeypatch) -> FakeUv:
     """A working fake uv, first on PATH."""
     fake = put_uv(tmp_path / "fake-bin")
     monkeypatch.setenv("PATH", os.pathsep.join([str(fake.folder), os.defpath]))  # the shell's cat, cp and dirname
-    monkeypatch.delenv("CCSTAT_REPO", raising=False)
+    monkeypatch.delenv("CCS_REPO", raising=False)
     return fake
 
 
@@ -108,7 +108,7 @@ def test_update_prints_version_change_with_fake_uv(fake_uv, capfd, tmp_path):
     assert main(["update"]) == 0
 
     out, err = capfd.readouterr()
-    assert out.splitlines() == [f"Installing ccstat from {ARCHIVE}", "Upgraded ccstat 0.1.0 -> 0.1.1"]
+    assert out.splitlines() == [f"Installing ccs from {ARCHIVE}", "Upgraded ccs 0.1.0 -> 0.1.1"]
     assert err == ""
     assert fake_uv.calls() == [f"tool install --force --reinstall --quiet --managed-python {ARCHIVE}"]
     assert fake_uv.installed() == "0.1.1"
@@ -116,10 +116,10 @@ def test_update_prints_version_change_with_fake_uv(fake_uv, capfd, tmp_path):
 
 
 @pytest.mark.parametrize(("installed", "latest", "said"), [
-    ("0.1.0", "0.1.0", "ccstat 0.1.0 reinstalled (already the latest version)"),
-    ("0.9.0", "0.10.0", "Upgraded ccstat 0.9.0 -> 0.10.0"),  # compared as numbers, not as text
-    ("0.2.0", "0.1.1", "Downgraded ccstat 0.2.0 -> 0.1.1"),
-    (None, "0.1.1", "Installed ccstat 0.1.1"),  # a ccstat that uv did not install, such as one run from a clone
+    ("0.1.0", "0.1.0", "ccs 0.1.0 reinstalled (already the latest version)"),
+    ("0.9.0", "0.10.0", "Upgraded ccs 0.9.0 -> 0.10.0"),  # compared as numbers, not as text
+    ("0.2.0", "0.1.1", "Downgraded ccs 0.2.0 -> 0.1.1"),
+    (None, "0.1.1", "Installed ccs 0.1.1"),  # a ccs that uv did not install, such as one run from a clone
 ])
 def test_update_names_each_outcome_as_install_sh_does(fake_uv, capfd, installed, latest, said):
     fake_uv.set(installed=installed, latest=latest)
@@ -138,8 +138,8 @@ def test_update_without_uv_explains_what_to_do(tmp_path, monkeypatch, capfd):
 
     out, err = capfd.readouterr()
     assert out == ""
-    assert err == ("ccstat: uv is not on PATH, and ccstat updates itself with uv. Install both with: curl -fsSL "
-                   "https://raw.githubusercontent.com/linnykoleh/claude-code-stats/main/install.sh | bash\n")
+    assert err == ("ccstat: uv is not on PATH, and ccs updates itself with uv. Install both with: curl -fsSL "
+                   "https://raw.githubusercontent.com/linnykoleh/claude-code-sessions/main/install.sh | bash\n")
 
 
 def test_update_passes_over_a_uv_that_does_not_run_for_the_next_one_on_path(fake_uv, tmp_path, monkeypatch, capfd):
@@ -150,7 +150,7 @@ def test_update_passes_over_a_uv_that_does_not_run_for_the_next_one_on_path(fake
     assert main(["update"]) == 0
 
     out, err = capfd.readouterr()
-    assert out.splitlines() == [f"Installing ccstat from {ARCHIVE}", "Upgraded ccstat 0.1.0 -> 0.1.1"]
+    assert out.splitlines() == [f"Installing ccs from {ARCHIVE}", "Upgraded ccs 0.1.0 -> 0.1.1"]
     assert err == ""  # the broken uv's complaint is not shown
     assert shim.calls() == ["--version"]  # asked whether it runs, and nothing more
     assert fake_uv.calls() == [f"tool install --force --reinstall --quiet --managed-python {ARCHIVE}"]
@@ -170,7 +170,7 @@ def test_update_tries_the_uv_in_local_bin_before_the_ones_on_path(fake_uv, home,
 
     assert local.calls() == [f"tool install --force --reinstall --quiet --managed-python {ARCHIVE}"]
     assert fake_uv.calls() == []
-    assert capfd.readouterr().out.splitlines()[-1] == "Upgraded ccstat 0.1.0 -> 0.1.1"
+    assert capfd.readouterr().out.splitlines()[-1] == "Upgraded ccs 0.1.0 -> 0.1.1"
 
 
 def test_update_when_no_uv_runs_names_each_one_it_tried(home, tmp_path, monkeypatch, capfd):
@@ -184,7 +184,7 @@ def test_update_when_no_uv_runs_names_each_one_it_tried(home, tmp_path, monkeypa
     out, err = capfd.readouterr()
     assert out == ""
     assert err == (f"ccstat: uv does not run: {local.folder / 'uv'}, {shim.folder / 'uv'}. "
-                   f"Install uv and ccstat again with: {INSTALLER}\n")
+                   f"Install uv and ccs again with: {INSTALLER}\n")
     assert local.calls() == shim.calls() == ["--version"]
 
 
@@ -195,7 +195,7 @@ def test_update_with_an_old_uv_asks_for_its_own_python_by_preference(fake_uv, ca
 
     assert fake_uv.calls() == [
         f"tool install --force --reinstall --quiet --python-preference only-managed {ARCHIVE}"]
-    assert capfd.readouterr().out.splitlines()[-1] == "Upgraded ccstat 0.1.0 -> 0.1.1"
+    assert capfd.readouterr().out.splitlines()[-1] == "Upgraded ccs 0.1.0 -> 0.1.1"
 
 
 def test_update_that_uv_fails_leaves_uv_error_and_one_line_of_its_own(fake_uv, capfd):
@@ -204,27 +204,28 @@ def test_update_that_uv_fails_leaves_uv_error_and_one_line_of_its_own(fake_uv, c
     assert main(["update"]) == 1
 
     out, err = capfd.readouterr()
-    assert out.splitlines() == [f"Installing ccstat from {ARCHIVE}"]
+    assert out.splitlines() == [f"Installing ccs from {ARCHIVE}"]
     assert err.splitlines() == [
         "error: Failed to fetch: main.tar.gz (no network)",  # uv's own message, as uv printed it
-        f"ccstat: could not install ccstat from {ARCHIVE}: uv exited with code 2; ccstat 0.1.0 is still installed",
+        f"ccstat: could not install ccs from {ARCHIVE}: uv exited with code 2; ccs 0.1.0 is still installed",
     ]
     assert fake_uv.installed() == "0.1.0"
 
 
-def test_update_installs_from_ccstat_repo_when_it_is_set(fake_uv, capfd, monkeypatch, tmp_path):
-    clone = tmp_path / "claude-code-stats"
-    monkeypatch.setenv("CCSTAT_REPO", str(clone))
+def test_update_installs_from_ccs_repo_when_it_is_set(fake_uv, capfd, monkeypatch, tmp_path):
+    clone = tmp_path / "claude-code-sessions"
+    monkeypatch.setenv("CCS_REPO", str(clone))
     fake_uv.set(installed="0.1.0", latest="0.1.1")
 
     assert main(["update"]) == 0
 
     assert fake_uv.calls() == [f"tool install --force --reinstall --quiet --managed-python {clone}"]
-    assert capfd.readouterr().out.splitlines() == [f"Installing ccstat from {clone}", "Upgraded ccstat 0.1.0 -> 0.1.1"]
+    assert capfd.readouterr().out.splitlines() == [f"Installing ccs from {clone}", "Upgraded ccs 0.1.0 -> 0.1.1"]
 
 
 def test_update_reads_the_version_from_uv_tool_list_lines():
-    listing = "other-tool v9.9.9\n- other-tool\nccstat v0.1.0\n- ccstat\nccstat-extra v2.0.0\n- ccstat-extra\n"
+    listing = ("other-tool v9.9.9\n- other-tool\nclaude-code-sessions-cli v0.1.0\n- ccs\n"
+               "claude-code-sessions-cli-extra v2.0.0\n- ccs-extra\n")
 
     assert update.listed_version(listing) == "0.1.0"
     assert update.listed_version("other-tool v9.9.9\n- other-tool\n") is None

@@ -11,7 +11,7 @@ import type {
 import { type Engine, expect, test } from 'claude-code/testing'
 
 // The ccstat that tests/stat/test_claude_command.py installs the module with (MODULE_TESTS_CCSTAT there).
-const CCSTAT = ['/opt/ccstat/bin/python', '-P', '-m', 'ccs.stat']
+const CCSTAT = ['/opt/ccs/bin/python', '-P', '-m', 'ccs', 'stat']
 // A terminal of 100 columns: ccstat gets 94, as the transcript indents the output by 5 and the last one stays free.
 const TERMINAL: CommandPresentation = { isFullscreen: false, columns: 100 }
 // claude -p: no terminal has measured, and no surface draws the session.
@@ -186,7 +186,7 @@ for (const [printed, shown] of SILENT) {
 }
 
 test('a ccstat that cannot start says why, how to put it right, and how to take /ccstat away', async ($, on) => {
-  const { runs, ccstat } = await session($, on, ['terminal'], 'spawn /opt/ccstat/bin/python ENOENT')
+  const { runs, ccstat } = await session($, on, ['terminal'], 'spawn /opt/ccs/bin/python ENOENT')
 
   const shown = await ccstat('limits')
 
@@ -195,7 +195,7 @@ test('a ccstat that cannot start says why, how to put it right, and how to take 
   expect(shown.text).toMatch(new RegExp([
     '^',
     '```text',
-    'could not run /opt/ccstat/bin/python -P -m ccs.stat: .*spawn /opt/ccstat/bin/python ENOENT',
+    'could not run /opt/ccs/bin/python -P -m ccs stat: .*spawn /opt/ccs/bin/python ENOENT',
     'If ccstat has moved, run: ccstat claude-command install\\. To take /ccstat away, delete /.+/skills/ccstat',
     '```$',
   ].join('\n')))

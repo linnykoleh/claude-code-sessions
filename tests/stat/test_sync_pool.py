@@ -195,7 +195,7 @@ def test_concurrent_syncs_do_not_corrupt(fake_claude):
             s.assistant(T + k * MIN, output=k + 1)
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, [str(SRC), os.environ.get("PYTHONPATH")]))}
 
-    runs = [subprocess.Popen([sys.executable, "-m", "ccs.stat", "sync", "-v"], env=env, stdout=subprocess.PIPE,
+    runs = [subprocess.Popen([sys.executable, "-m", "ccs", "stat", "sync", "-v"], env=env, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, text=True) for _ in range(4)]
     outputs = [run.communicate(timeout=120) for run in runs]
 
