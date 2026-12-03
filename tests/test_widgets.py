@@ -10,6 +10,7 @@ from datetime import date, timedelta
 
 import pytest
 from rich.color import Color, ColorSystem
+from rich.console import Console
 from rich.text import Text
 
 from ccstat.render.console import make_console
@@ -185,7 +186,7 @@ def test_calendar_heatmap_blank_for_no_data_dot_for_zero(golden):
     assert heat_cell(drawn, start, date(2026, 10, 5)) == " "  # not in the mapping
     assert heat_cell(drawn, start, date(2026, 10, 13)) == " "  # None
     assert heat_cell(drawn, start, date(2026, 10, 17)) == "·"  # zero
-    assert heat_cell(drawn, start, date(2026, 10, 19)) == "■"
+    assert heat_cell(drawn, start, date(2026, 10, 19)) == "▒"  # 7 prompts, past the first quartile; no colour
     assert "blank = no data" in drawn[9]
 
 
@@ -199,7 +200,7 @@ def test_calendar_heatmap_fits_width_by_dropping_old_weeks():
     narrow = lines(heatmap, width=60)
     assert max(len(row) for row in narrow) <= 60
     assert len(narrow[2][LABEL::2]) == 28
-    assert all(row[LABEL::2] == "■" * 28 for row in narrow[2:9])  # the old, zero weeks are the ones dropped
+    assert all(row[LABEL::2] == "░" * 28 for row in narrow[2:9])  # the old, zero weeks are the ones dropped
     assert narrow[1].rstrip().endswith("Nov")
 
     wide = lines(heatmap, width=120)
@@ -232,8 +233,8 @@ def test_calendar_heatmap_of_a_few_days_has_no_empty_month_row():
 
     assert [row.rstrip() for row in lines(heatmap)] == [
         "prompts per day",  # the weekdays follow the label, with no blank row of months between them
-        "Mon  ■", "     ·", "Wed  ■", "", "Fri", "", "",
-        "     · 0  ■ ≤2  ■ >2   blank = no data",
+        "Mon  ░", "     ·", "Wed  █", "", "Fri", "", "",
+        "     · 0  ░ ≤2  █ >2   blank = no data",
     ]
     # Three days over two weeks have two columns, room enough for the month's name: its row stays.
     sat, mon = date(2026, 11, 7), date(2026, 11, 9)
@@ -253,7 +254,7 @@ def test_punch_card_has_7_rows_and_24_columns():
     assert [row[:3] for row in out[1:]] == ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     grid = [row[LABEL::2] for row in out[1:]]
     assert all(len(hours) == 24 for hours in grid)
-    assert grid[1][14] == grid[1][15] == grid[4][9] == "■"
+    assert (grid[1][14], grid[1][15], grid[4][9]) == ("█", "▒", "░")  # without colour, by density
     assert grid[0] == "·" * 24
     assert cells(card)[2][LABEL + 2 * 14] == ("■", THEME.heat[4])
 
@@ -261,7 +262,7 @@ def test_punch_card_has_7_rows_and_24_columns():
 def test_punch_card_squeezes_to_one_cell_per_hour_when_narrow():
     out = lines(PunchCard({(0, 23): 1.0}, theme=THEME), width=40)
     assert max(len(row) for row in out) <= 40
-    assert out[1] == "Mon  " + "·" * 23 + "■"
+    assert out[1] == "Mon  " + "·" * 23 + "░"
 
 
 # 16 colours
@@ -295,6 +296,27 @@ def test_sixteen_colours_draw_density_glyphs(golden):
     assert max(len(row) for row in text.splitlines()) == 53
     assert [heat_cell(text.splitlines(), date(2026, 10, 5), day) for day in (
         date(2026, 10, 5), date(2026, 10, 13), date(2026, 10, 17))] == [" ", " ", "·"]
+
+
+def test_without_colour_the_heat_levels_are_drawn_by_density():
+    """A pipe, NO_COLOR, --color never and a dumb terminal draw no colour at all, so the calendar, the punch card and
+    the legend tell the levels apart as 16 colours do, by density: · ░ ▒ ▓ █. So does a console that keeps a colour
+    system but drops its colours (no_color)."""
+    start, end = date(2026, 11, 16), date(2026, 11, 29)
+    days = {day: float(i + 1) if i < 8 else 0.0 for i, day in enumerate(days_between(start, end))}
+    heatmap = CalendarHeatmap(days, start=start, end=end, theme=THEME, legend_fmt=fmt_int, label="prompts")
+    card = PunchCard({(1, 14): 9.0, (1, 15): 3.0, (4, 9): 1.0, (4, 10): 6.0}, theme=THEME)
+    out = io.StringIO()
+    Console(file=out, width=60, no_color=True, color_system="truecolor", force_terminal=True).print(heatmap)
+
+    for drawn in (lines(heatmap), out.getvalue().replace("\x1b[0m", "").splitlines()):
+        levels = [1, 1, 2, 2, 3, 3, 4, 4] + [0] * 6
+        for day, level in zip(days_between(start, end), levels, strict=True):
+            assert heat_cell(drawn, start, day) == DENSITY[level], day
+        assert drawn[9].rstrip() == "     · 0  ░ ≤2  ▒ ≤4  ▓ ≤6  █ >6   blank = no data"
+    grid = [row[LABEL::2] for row in lines(card)[1:]]
+    assert (grid[4][9], grid[1][15], grid[4][10], grid[1][14]) == ("░", "▒", "▓", "█")
+    assert grid[0] == "·" * 24
 
 
 def test_sixteen_colours_keep_the_words_of_statuses():
@@ -372,8 +394,8 @@ def test_widgets_draw_nan_and_infinity_as_no_data():
     assert lines(chart) == ["4 ┤█  ", "0 ┼█  "]
     heatmap = CalendarHeatmap({day: nan, day + timedelta(days=1): inf, day + timedelta(days=2): 1.0}, start=day,
                               end=day + timedelta(days=6), theme=THEME, legend_fmt=fmt_int, label="prompts")
-    assert [row[LABEL] for row in lines(heatmap)[1:4]] == [" ", " ", "■"]  # one week: no row of months
-    assert lines(PunchCard({(0, 0): nan, (0, 1): 1.0}, theme=THEME))[1].startswith("Mon    ■ ·")
+    assert [row[LABEL] for row in lines(heatmap)[1:4]] == [" ", " ", "░"]  # one week: no row of months
+    assert lines(PunchCard({(0, 0): nan, (0, 1): 1.0}, theme=THEME))[1].startswith("Mon    ░ ·")
     bar = SegmentedBar([("lost", inf, BLUE), ("kept", 1.0, GRAY), ("unknown", nan, BLUE)], 10)
     assert lines(bar) == ["█" * 10, "■ kept 100%"]
 

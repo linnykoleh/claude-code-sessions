@@ -234,13 +234,10 @@ def test_a_screen_at_sixteen_colours_draws_its_heat_by_density(tmp_path, golden)
     golden("time_16_80", text)
     assert max(len(line) for line in text.splitlines()) <= 80
 
-    # The screen is the plain one but for the heat cells: each ■ there is a level's glyph here, both in the
-    # calendar and in the punch card, and in the legend.
+    # The text is the plain screen's, heat cells and all: without colour the levels are drawn by density too, in
+    # the calendar, in the punch card and in the legend.
     rows = [row.rstrip() for row in text.splitlines()]
-    plain_rows = [row.rstrip() for row in ccstat("never").splitlines()]
-    assert len(rows) == len(plain_rows)
-    changed = {(a, b) for row, plain_row in zip(rows, plain_rows, strict=True)
-               for a, b in zip(row, plain_row, strict=True) if a != b}
-    assert {b for _, b in changed} == {"■"} and {a for a, _ in changed} == set(HEAT)
+    assert rows == [row.rstrip() for row in ccstat("never").splitlines()]
+    assert set(HEAT) <= set(text) and "■" not in text
     legends = [row for row in rows if "blank = no data" in row]
     assert len(legends) == 1 and all(f"{glyph} " in legends[0] for glyph in "·" + HEAT)

@@ -484,7 +484,11 @@ def test_the_themes_change_the_colours_and_nothing_else(demo):
         return console.file.getvalue(), console.export_text()
 
     (dark, dark_text), (light, light_text) = colored("dark"), colored("light")
-    assert dark_text == light_text == draw(ov, 100)
+    assert dark_text == light_text
+    # The plain screen is the same but for the heat cells, which without colour draw their levels by density.
+    changed = {(a, b) for row, plain_row in zip(dark_text.splitlines(), draw(ov, 100).splitlines(), strict=True)
+               for a, b in zip(row, plain_row, strict=True) if a != b}
+    assert {a for a, _ in changed} == {"■"} and {b for _, b in changed} <= set("░▒▓█")
     assert "\x1b[" in dark and dark != light
     assert "38;2;132;185;243" in light  # #84b9f3, the light calendar's lowest level
     assert "38;2;27;100;190" in dark  # #1b64be, the dark calendar's lowest level

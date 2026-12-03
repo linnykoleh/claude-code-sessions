@@ -570,9 +570,9 @@ def test_time_screen_of_active_time_and_lines_shows_their_units(fake_claude, sto
     hours, lines = view(store, "2026-11-16", metric="hours"), view(store, "2026-11-16", metric="lines")
 
     want = {  # the calendar's caption, the most active day's tile and the legend
-        "hours": (hours, ["Active time per day · 4m in all", "│ Fri, Nov 20", "│ 3m active", "· 0s  ■ ≤1m  ■ >1m"],
+        "hours": (hours, ["Active time per day · 4m in all", "│ Fri, Nov 20", "│ 3m active", "· 0s  ░ ≤1m  █ >1m"],
                   "Most active day  Fri, Nov 20  3m active"),
-        "lines": (lines, ["Lines changed per day · 3 in all", "│ Fri, Nov 20", "│ 3 lines", "· 0  ■ ≤3"],
+        "lines": (lines, ["Lines changed per day · 3 in all", "│ Fri, Nov 20", "│ 3 lines", "· 0  ░ ≤3"],
                   "Most active day  Fri, Nov 20  3 lines"),
     }
     for metric, (tv, shown, compact_line) in want.items():
@@ -601,7 +601,7 @@ def test_time_screen_draws_every_day_of_a_leap_year(fake_claude, store, year):
     assert max(cell_len(line) for line in drawn) <= 120
     top = next(i for i, line in enumerate(drawn) if line.startswith("Prompts per day")) + 2  # past the months
     grid = [row[5::2] for row in drawn[top:top + 7]]  # Monday to Sunday: a cell every other column
-    assert sum(len(row.replace(" ", "")) for row in grid) == 366  # each day a '·' or a '■', none cut off
+    assert sum(len(row.replace(" ", "")) for row in grid) == 366  # each day a '·' or a mark, none cut off
     first_monday = date(year, 1, 1) - timedelta(days=date(year, 1, 1).weekday())
-    assert grid[leap_day.weekday()][(leap_day - first_monday).days // 7] == "■"
+    assert grid[leap_day.weekday()][(leap_day - first_monday).days // 7] == "░"  # its one level, by density
     assert len(grid[0]) == (54 if year == 2012 else 53)  # the weeks, through the Monday of Dec 31 or Dec 30

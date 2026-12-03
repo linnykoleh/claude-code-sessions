@@ -11,13 +11,13 @@ Time · Nov 23, 2025 – Nov 22, 2026
 Prompts per day · 2 in all
      May   Jun       Jul     Aug       Sep     Oct     Nov
 Mon                                                        ·
-                                                         ■ ·
+                                                         ░ ·
 Wed                                                      · ·
                                                          · ·
-Fri                                                      · ■
+Fri                                                      · ░
                                                          · ·
                                                          · ·
-     · 0  ■ ≤1   blank = no data
+     · 0  ░ ≤1   blank = no data
 
 Prompts by weekday and hour · since Nov 20
      0     3     6     9     12    15    18    21
@@ -25,7 +25,7 @@ Mon  · · · · · · · · · · · · · · · · · · · · · · · ·
 Tue  · · · · · · · · · · · · · · · · · · · · · · · ·
 Wed  · · · · · · · · · · · · · · · · · · · · · · · ·
 Thu  · · · · · · · · · · · · · · · · · · · · · · · ·
-Fri  · · · · · · · · · · ■ · · · · · · · · · · · · ·
+Fri  · · · · · · · · · · ░ · · · · · · · · · · · · ·
 Sat  · · · · · · · · · · · · · · · · · · · · · · · ·
 Sun  · · · · · · · · · · · · · · · · · · · · · · · ·
      busiest hour 10:00 · 0% after 22:00 · 0% on weekends

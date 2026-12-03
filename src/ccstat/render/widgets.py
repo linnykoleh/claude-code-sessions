@@ -5,9 +5,10 @@ Badge and Tile.
 - Never wrap. Each widget fits the width it is given; when that is too narrow, it keeps the newest data.
 - No data is never drawn as zero: a blank cell is no data, '·' (or '▁' in columns) is zero.
 - Colour sits on the marks only. Labels and legends keep text colours, so the output reads the same without
-  colour, except for the heat levels, which need it.
-- In 16 colours the heat ramp's blues fall on one or two of the terminal's colours, so there the heat levels are
-  drawn by how much of the cell they fill, · ░ ▒ ▓ █, all in the accent colour.
+  colour.
+- The heat levels are the one thing colour would have to tell apart: in 16 colours the heat ramp's blues fall on one
+  or two of the terminal's colours, and without colour there is no ramp at all, so there the heat levels are drawn by
+  how much of the cell they fill, · ░ ▒ ▓ █, in the accent colour when there is one.
 - Values are printed beside the marks (legends, axis labels, the peak), since a terminal has no tooltips."""
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ UP = "▁▂▃▄▅▆▇█"  # 1 to 8 eighths of a cell, filled from the bot
 RIGHT = "▏▎▍▌▋▊▉█"  # 1 to 8 eighths of a cell, filled from the left
 SQUARE = "■"
 ZERO = "·"
-DENSITY = "·░▒▓█"  # the heat levels in 16 colours, from zero to the top level, by how much of the cell they fill
+DENSITY = "·░▒▓█"  # the heat levels in 16 colours or none, from zero to the top level, by how much of a cell they fill
 SIXTEEN_COLORS = ("standard", "windows")  # rich's names for a terminal of the 16 standard colours
 MARK = "▲"
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -100,12 +101,14 @@ class _Levels:
 
 
 def _dense(console: Console) -> bool:
-    """Whether the heat levels are drawn by density: in 16 colours, where the ramp cannot show them."""
-    return console.color_system in SIXTEEN_COLORS
+    """Whether the heat levels are drawn by density: in 16 colours, where the ramp cannot show them, and without
+    colour (a pipe, NO_COLOR, --color never, a dumb terminal), where it is not drawn at all."""
+    return console.no_color or console.color_system in (None, *SIXTEEN_COLORS)
 
 
 def _heat_mark(level: int, theme: Theme, *, dense: bool) -> tuple[str, str]:
-    """The mark of a heat level above zero: ■ in the ramp's colour, or in 16 colours its density in the accent."""
+    """The mark of a heat level above zero: ■ in the ramp's colour, or in 16 colours or none its density in the
+    accent."""
     return (DENSITY[level], theme.accent) if dense else (SQUARE, theme.heat[level])
 
 
@@ -273,7 +276,7 @@ class CalendarHeatmap:
     columns, so a span of a few days, which has no name to show, has no row of months either.
 
     A day with no data (None, or not in `days`) is blank and a zero day is '·'; the others are ■ in four levels
-    at the quartiles of the active days in start..end, whatever part is shown (in 16 colours ░ ▒ ▓ █). When the
+    at the quartiles of the active days in start..end, whatever part is shown (in 16 colours or none ░ ▒ ▓ █). When the
     weeks do not fit the width, the newest weeks are kept."""
 
     def __init__(self, days: Mapping[date, float | None], *, start: date, end: date, theme: Theme,
@@ -333,7 +336,7 @@ class CalendarHeatmap:
         return _line((" " * ROW_LABEL + names, self.theme.muted)) if names.strip() else None
 
     def _legend(self, max_width: float, *, dense: bool = False) -> Text:
-        """'· 0  ■ ≤2  ■ ≤4  ■ ≤6  ■ >6   blank = no data' (in 16 colours '· 0  ░ ≤2  ▒ ≤4  ▓ ≤6  █ >6 …'),
+        """'· 0  ■ ≤2  ■ ≤4  ■ ≤6  ■ >6   blank = no data' (in 16 colours or none '· 0  ░ ≤2  ▒ ≤4  ▓ ≤6  █ >6 …'),
         without the last part when it does not fit."""
         theme = self.theme
         line = _line(" " * ROW_LABEL, (ZERO, theme.muted), (f" {self.legend_fmt(0.0)}", theme.muted))
@@ -350,7 +353,7 @@ class CalendarHeatmap:
 class PunchCard:
     """Activity by weekday and hour: 7 rows (Mon to Sun) by 24 columns (0 to 23), the hours labelled every 3.
     The marks are the calendar's: '·' for zero, ■ in four levels at the quartiles of the non-zero cells (in 16
-    colours ░ ▒ ▓ █). Below 52 columns the hours lose the spaces between them and are labelled every 6."""
+    colours or none ░ ▒ ▓ █). Below 52 columns the hours lose the spaces between them and are labelled every 6."""
 
     def __init__(self, grid: Mapping[tuple[int, int], float], *, theme: Theme) -> None:
         self.grid = grid
