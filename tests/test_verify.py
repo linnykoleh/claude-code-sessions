@@ -308,6 +308,20 @@ def test_ccusage_does_not_run_when_it_is_turned_off(fake_claude, archive, tmp_pa
     assert not log.exists() and (view.ccusage, view.ccusage_note) == (None, None)
 
 
+def test_ccusage_is_skipped_under_a_project_filter_because_it_covers_every_project(fake_claude, archive, tmp_path,
+                                                                                  monkeypatch):
+    ledgered(fake_claude, [1.0])
+    log = fake_ccusage(tmp_path, monkeypatch, stdout=json.dumps({"daily": [{"date": "2026-12-01", "totalCost": 99.0}]}))
+
+    view = view_of(archive, project_filtered=True)
+
+    assert not log.exists() and view.ccusage is None
+    assert view.ccusage_note == "ccusage covers every project, so --project skips it"
+    assert view_of(archive, project_filtered=True, with_ccusage=False).ccusage_note is None  # turned off: no note
+    for width in (80, 60):  # the note fits the narrowest screen whole
+        assert plain(render_verify(view, DARK, width=width), width).splitlines()[-1] == view.ccusage_note
+
+
 def test_ccusage_days_are_compared_with_the_days_of_the_transcripts(fake_claude, archive, tmp_path, monkeypatch):
     ledgered(fake_claude, [1.0, 1.0], day=1)  # $20 of ours on Dec 1
     other = fake_claude.session("/work/alpha", "nov30")
@@ -486,6 +500,45 @@ def test_the_screen_colours_the_changed_lines_and_names_the_price_basis(demo_sto
     assert "API-equivalent at list price" in screen(view, 100)
 
 
+def test_a_screen_with_no_flagged_session_still_names_the_price_basis(fake_claude, archive, golden):
+    ledgered(fake_claude, [0.90, 0.91, 0.92, 0.93, 0.94])  # healthy: every ratio is at least 0.85
+    view = view_of(archive)
+    assert (view.compared, view.flagged) == (5, 0)
+
+    for width, compact in ((120, False), (100, False), (80, False), (60, False), (120, True), (80, True), (60, True)):
+        text = screen(view, width, compact=compact)
+        lines = text.splitlines()
+        assert "$" in text and "Flagged" not in text
+        assert lines.count("API-equivalent at list price") == 1, (width, compact)
+        assert lines[lines.index("API-equivalent at list price") - 1].startswith("No session is below 0.850")
+        assert max(len(line) for line in lines) <= width and len(lines) <= (24 if compact else 40)
+        if (width, compact) == (80, False):
+            golden("verify_no_flag_80", text)
+        if (width, compact) == (60, True):
+            golden("verify_no_flag_compact_60", text)
+
+
+def test_the_price_basis_is_named_once_when_the_only_dollars_are_ccusages(fake_claude, archive, tmp_path,
+                                                                        monkeypatch):
+    odd = fake_claude.session("/work/alpha", "unpriced")  # no ratio, so no cost line, and nothing to flag
+    odd.prompt(at(12, 1, 9))
+    odd.assistant(at(12, 1, 9), model="claude-future-9", output=1000)
+    odd.cost_state(LEDGER)
+    other = fake_claude.session("/work/alpha", "no-ledger")  # priced, but Claude Code keeps no total for it
+    other.prompt(at(12, 2, 9))
+    other.assistant(at(12, 2, 9), output=500_000)
+    fake_ccusage(tmp_path, monkeypatch, stdout=json.dumps({"daily": [{"date": "2026-12-02", "totalCost": 10.0}]}))
+
+    view = view_of(archive)
+
+    assert (view.compared, view.ccusage["compared_days"]) == (0, 1)
+    for compact in (False, True):
+        lines = screen(view, 80, compact=compact).splitlines()
+        money = next(n for n, line in enumerate(lines) if line.startswith("ccusage") and "$10.00" in line)
+        assert lines.count("API-equivalent at list price") == 1
+        assert lines.index("API-equivalent at list price") < money  # the label comes before the first dollar figure
+
+
 def test_a_screen_without_sessions_in_the_period_says_so(archive, golden):
     view = view_of(archive)
 
@@ -634,6 +687,26 @@ def test_verify_project_filter_compares_only_that_projects_sessions(fake_claude,
     document = json.loads(out)
     assert (code, err, document["compared"]) == (0, "", 1)
     assert document["sessions"][0]["project"] == "beta"
+
+
+def test_verify_under_project_does_not_compare_one_project_with_ccusage_of_every_project(fake_claude, capsys,
+                                                                                         monkeypatch, tmp_path):
+    ledgered(fake_claude, [1.0, 0.9], project="/work/alpha")
+    ledgered(fake_claude, [0.5], project="/work/beta", day=2)
+    log = fake_ccusage(tmp_path, monkeypatch, stdout=json.dumps(
+        {"daily": [{"date": "2026-12-01", "totalCost": 19.0}, {"date": "2026-12-02", "totalCost": 5.0}]}))
+    note = "ccusage covers every project, so --project skips it"
+
+    code, out, err = run_cli(capsys, monkeypatch, "verify", "--project", "beta")
+    assert (code, err, log.exists()) == (0, "", False)
+    assert out.splitlines()[-1] == note and "days within" not in out
+
+    code, out, err = run_cli(capsys, monkeypatch, "verify", "--project", "beta", "--json")
+    document = json.loads(out)
+    assert (code, err, document["ccusage"], document["ccusage_note"]) == (0, "", None, note)
+
+    code, out, err = run_cli(capsys, monkeypatch, "verify", "--json")  # without the filter it runs
+    assert (code, err, log.exists(), json.loads(out)["ccusage"] is not None) == (0, "", True, True)
 
 
 def test_verify_no_ccusage_flag_leaves_ccusage_alone(fake_claude, capsys, monkeypatch, tmp_path):

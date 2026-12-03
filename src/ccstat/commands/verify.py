@@ -5,8 +5,9 @@ when ccusage is already installed, also a day-by-day check of the cost against i
 --json prints the whole view, with every compared session; --csv prints those sessions as rows; --compact fits the
 screen in 24 rows. Sessions that began before the period or go on after it are left out, and --model does not apply:
 Claude Code's totals cover every model. --top sets how many flagged sessions the screen lists; --no-ccusage skips the
-ccusage run, which can take a while. ccusage counts its days in the system's time zone, so with another --tz the days
-it shares with ccstat can differ at their ends."""
+ccusage run, which can take a while; under --project it is skipped anyway, since ccusage covers every project.
+ccusage counts its days in the system's time zone, so with another --tz the days it shares with ccstat can differ at
+their ends."""
 
 from __future__ import annotations
 
@@ -54,7 +55,8 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
     store = load_store(ctx)
     try:
         ds = load_dataset(ctx, args, store, with_previous=False)
-        view = build_verify(ds, anonymize=args.anonymize, env=ctx.env, with_ccusage=not args.no_ccusage)
+        view = build_verify(ds, anonymize=args.anonymize, env=ctx.env, with_ccusage=not args.no_ccusage,
+                            project_filtered=args.project is not None)
     finally:
         store.close()
     if args.json:

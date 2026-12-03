@@ -12,8 +12,9 @@ session is flagged when its ratio is below the 10th percentile of the spread, or
 instead of a fixed share, which would flag most sessions.
 
 ccusage runs only when it is already on PATH, as `ccusage daily --json --offline` with its telemetry switched off;
-any failure skips it with a note. ccstat never installs it. The cost-state rows are read from the archive, so build
-the view before the store is closed."""
+any failure skips it with a note. It also covers every project, so a view narrowed with --project does not use it: its
+cost would be set against the cost of one project. ccstat never installs it. The cost-state rows are read from the
+archive, so build the view before the store is closed."""
 
 from __future__ import annotations
 
@@ -44,6 +45,7 @@ CCUSAGE_ARGS = ("daily", "--json", "--offline")
 CCUSAGE_ENV = {"DO_NOT_TRACK": "1", "CCUSAGE_TELEMETRY": "0"}
 CCUSAGE_TIMEOUT = 60.0  # seconds
 CCUSAGE_CLOSE = 0.005  # a day within this share of ccusage's counts as matching
+CCUSAGE_PROJECT_NOTE = "ccusage covers every project, so --project skips it"
 _SPANS = ((None, 0.70), (0.70, 0.80), (0.80, 0.90), (0.90, 0.97), (0.97, 1.03), (1.03, None))  # the spread's bins
 _COST_STATE_SQL = "SELECT session_id, total_cost, lines_added, lines_removed, unknown_model_cost FROM cost_state"
 
@@ -92,10 +94,11 @@ class VerifyView:
 
 
 def build_verify(ds: Dataset, *, anonymize: bool = False, env: Mapping[str, str] | None = None,
-                 with_ccusage: bool = True) -> VerifyView:
+                 with_ccusage: bool = True, project_filtered: bool = False) -> VerifyView:
     """Compares the sessions of the period wholly inside it with their cost-state records, then, with `with_ccusage`
-    and a ccusage on PATH in `env` (the process's environment by default), the days with ccusage's. Reads the
-    cost-state table from the archive, which must be open."""
+    and a ccusage on PATH in `env` (the process's environment by default), the days with ccusage's. Set
+    `project_filtered` when the Dataset was loaded under --project: ccusage covers every project, so it is skipped,
+    with a note. Reads the cost-state table from the archive, which must be open."""
     ledgers = _cost_states(ds)
     msgs, edits = _by_session(ds.msgs), _by_session(ds.edits)
     active = ds.active_session_ids()
@@ -127,7 +130,12 @@ def build_verify(ds: Dataset, *, anonymize: bool = False, env: Mapping[str, str]
     compared = [row for row in rows if row.ratio is not None]
     total_ours, total_ledger = sum(row.ours.usd for row in compared), sum(row.ledger for row in compared)
     same, close = _lines_agreement(rows)
-    result, note = _ccusage(ds, env) if with_ccusage else (None, None)
+    if not with_ccusage:
+        result, note = None, None
+    elif project_filtered:
+        result, note = None, CCUSAGE_PROJECT_NOTE
+    else:
+        result, note = _ccusage(ds, env)
     return VerifyView(
         sessions=rows, total_ours=total_ours, total_ledger=total_ledger,
         total_ratio=total_ours / total_ledger if total_ledger else None,

@@ -5,7 +5,9 @@ below the flag threshold, and, when ccusage is installed, its day-by-day check.
 The table keeps to the width it is drawn in (render.table): when that is short, the four line columns go first,
 then the start and the project; what tells a flagged session apart (id, both costs, the ratio) stays. With
 `compact` the screen drops its blank lines and its explanation and shows fewer flagged sessions, to fit 24 rows.
-Without sessions, or without totals of Claude Code's to compare with, it says so."""
+The price label sits under the flagged table; with no flagged session there is no table, so it gets a line of its own
+wherever the screen shows a dollar figure. Without sessions, or without totals of Claude Code's to compare with, it
+says so."""
 
 from __future__ import annotations
 
@@ -18,7 +20,7 @@ from rich.text import Text
 
 from ...metrics.verify import COMPACT_TOP, DEFAULT_TOP, VerifyRow, VerifyView
 from ..fmt import DASH, NA, fmt_count, fmt_day, fmt_int, fmt_pct, fmt_usd
-from ..table import MINUS, Column, caption, empty_screen, fit_columns, heading, layout_table
+from ..table import MINUS, PRICE_LABEL, Column, caption, empty_screen, fit_columns, heading, layout_table
 from ..widgets import Bar
 
 if TYPE_CHECKING:
@@ -49,6 +51,8 @@ def render_verify(view: VerifyView, theme: Theme, *, width: int, compact: bool =
     parts: list[RenderableType] = [*heading(title), *gap, *_summary(view, theme, compact)]
     if view.compared:
         parts += [*gap, *_spread(view, theme, width), *gap, *_flagged(view, theme, width, shown_top)]
+    if not view.flagged and _shows_dollars(view):  # the flagged table's caption would have said it
+        parts.append(Text(PRICE_LABEL, style=theme.muted, no_wrap=True, overflow="ellipsis"))
     if not compact:
         parts += [Text(""), Text(EXPLANATION, style=theme.muted)]
     parts += _ccusage(view, theme, compact)
@@ -63,6 +67,11 @@ def _nothing_to_compare(view: VerifyView) -> str:
                 f"{'has' if view.without_ledger == 1 else 'have'} no cost-state record from Claude Code, "
                 "so there is nothing to compare with.")
     return "No session lies wholly inside this period: those that began before it or go on after it are left out."
+
+
+def _shows_dollars(view: VerifyView) -> bool:
+    """Whether the screen has a dollar figure: the cost line, or a day of ccusage's that was compared."""
+    return bool(view.compared or (view.ccusage and view.ccusage["compared_days"]))
 
 
 def _summary(view: VerifyView, theme: Theme, compact: bool) -> list[Text]:
