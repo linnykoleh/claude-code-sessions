@@ -11,7 +11,7 @@ make_demo's 120 days to Dec 2, 2026 and a month of status-line snapshots, seen a
 terminal of 110 columns with 24-bit colour and a dark background. The shell starts with an empty environment and a
 '$ ' prompt, so nothing of the computer it runs on reaches the frames, and the ccs stat it runs is this checkout's.
 It types the command and opens the window; each step presses its keys, waits for the page it opens and captures the
-screen (tmux capture-pane -e); then q closes the window. The SVG shows the frames one after another with a CSS
+screen (tmux capture-pane -e); then Esc closes the window. The SVG shows the frames one after another with a CSS
 animation, which GitHub plays in a README; block characters are drawn as rectangles, so a bar has no seams whatever
 the font, with a thin gap between rows.
 For the GIF, headless Chrome draws each frame to a PNG and ffmpeg joins them with one palette. Record both again
@@ -146,7 +146,7 @@ def record(root: Path) -> list[tuple[list[list[Cell]], float]]:
             pane.wait_for(lambda shown, starts=starts: any(line.startswith(starts) for line in shown[:3]),
                           f"the page '{starts}'")
             frames.append((pane.capture(), seconds))
-        pane.keys("q")
+        pane.keys("Escape")
         pane.wait_for(lambda shown: bool(shown) and shown[-1].rstrip() == "$", "the prompt after the window")
         pane.clear()
         frames.extend(pane.type(COMMAND))

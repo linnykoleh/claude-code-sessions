@@ -47,9 +47,8 @@ In a terminal, `ccs stat` opens one window with a tab for each screen:
 | left, right, or 1 to 9 | change the tab |
 | up, down, or k, j | move the cursor over the projects; on the other pages, scroll |
 | Enter | open the project under the cursor |
-| Esc | go back |
+| Esc | go back from a project; on the tabs, quit |
 | PgUp, PgDn, Home, End | scroll |
-| q | quit |
 
 Sessions have no tab, and a project's sessions open nothing: `ccs`, the session list, shows each session with its
 conversation. Each tab is drawn for the width of the window, and again when the window changes; with `--theme light`

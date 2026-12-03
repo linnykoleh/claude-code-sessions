@@ -1,8 +1,8 @@
 """The window of `ccs stat`, drawn with Textual. A tab each for the overview, habits, projects, models, time, code,
 tools, context and limits, each showing the screen its command prints: drawn for the width of the window, again when
 that changes, and scrolled when it is taller. Enter on a project opens it as `ccs stat project` shows it; Esc goes back
-and q quits; left and right, or 1 to 9, change the tab. Sessions have no tab and open from no page: ccs itself, the
-session list, shows each session.
+from it, and on the tabs Esc quits, as it quits the list of ccs; left and right, or 1 to 9, change the tab. Sessions
+have no tab and open from no page: ccs itself, the session list, shows each session.
 
 Pages builds each page as the command builds its screen: the same view models from the same flags, drawn by the same
 render functions, with the glue the commands share (commands._common: the periods, the rows a table shows, the
@@ -299,6 +299,7 @@ class TabsScreen(Screen[None]):
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("left", "step(-1)", "Previous tab", show=False),
         Binding("right", "step(1)", "Tabs", key_display="left/right"),
+        Binding("escape", "app.quit", "Quit"),
         *(Binding(str(number), f"show({number - 1})", show=False) for number in range(1, len(TABS) + 1)),
     ]
 
@@ -349,7 +350,6 @@ class CcstatApp(App[None]):
         height: 1fr;
     }
     """
-    BINDINGS: ClassVar[list[BindingType]] = [Binding("q", "quit", "Quit")]
 
     def __init__(self, pages: Pages) -> None:
         super().__init__()

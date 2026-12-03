@@ -7,7 +7,8 @@ The releases of ccs up to 0.5.0 are described in their commits (`git log`); this
 The statistics of your Claude Code usage, until now a separate tool named ccstat, are part of ccs.
 
 - **`ccs stat`** opens one window with a tab for each screen, which was `ccstat tui`: Overview, Habits, Projects,
-  Models (new), Time, Code, Tools, Context and Limits, by left and right or 1 to 9; Enter opens a project. In a
+  Models (new), Time, Code, Tools, Context and Limits, by left and right or 1 to 9; Enter opens a project, and Esc
+  goes back from it or, on the tabs, closes the window, as it closes the list of ccs (q does nothing). In a
   pipe, inside Claude Code (`/ccstat`) and with `--json` or `--csv`, `ccs stat` prints the overview, and
   `ccs stat COMMAND` prints one screen, as ccstat's commands did: `habits`, `projects`, `project`, `code`, `context`,
   `tools`, `models`, `daily`, `weekly`, `monthly`, `time`, `limits`, `html`, `narrate`, `prices`, `record`,

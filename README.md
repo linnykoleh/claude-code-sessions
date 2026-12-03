@@ -194,7 +194,7 @@ ccs stat html          # everything on one HTML page with charts, opened in your
 | ← → or 1–9 | the tabs: Overview, Habits, Projects, Models, Time, Code, Tools, Context, Limits |
 | ↑ ↓ | move over the projects; the other tabs scroll |
 | Enter | open the project under the cursor; Esc goes back |
-| q | quit |
+| Esc | quit |
 
 Sessions have no tab: `ccs` shows each session. In a pipe and inside Claude Code (`/ccstat`), `ccs stat` prints the overview, and `ccs stat --json` gives its numbers to a script. What each tab shows, the screens one by one, the HTML page, `/ccstat` and how each number is computed: [docs/stat.md](docs/stat.md).
 

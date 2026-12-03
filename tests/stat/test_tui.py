@@ -217,19 +217,19 @@ def test_a_page_is_drawn_again_at_the_new_width_when_the_window_changes(demo, tu
     assert before == ccstat(118, "overview") and after == ccstat(70, "overview")
 
 
-def test_left_and_right_go_through_the_tabs_esc_stays_and_q_quits(tui):
+def test_left_and_right_go_through_the_tabs_q_does_nothing_and_esc_quits(tui):
     app = tui()
 
     async def scenario(pilot: Pilot) -> None:
         tabs = app.screen.query_one(TabbedContent)
-        assert offered(app) == ["left/right Tabs", "q Quit"]  # Enter only where a row opens something
+        assert offered(app) == ["esc Quit", "left/right Tabs"]  # Enter only where a row opens something
         await keys(pilot, "right")
         assert tabs.active == "habits" and page(app) is tabs.active_pane.query_one(PageView)
         await keys(pilot, "left", "left")
         assert tabs.active == "limits"
-        await keys(pilot, "escape")
-        assert isinstance(app.screen, TabsScreen)
-        await pilot.press("q")
+        await keys(pilot, "q")
+        assert isinstance(app.screen, TabsScreen) and app.is_running  # q is no key of the window
+        await pilot.press("escape")
 
     drive(app, scenario)
     assert app.return_code == 0
@@ -281,10 +281,10 @@ def test_enter_on_a_project_opens_it_its_sessions_open_nothing_and_esc_goes_back
 
     async def scenario(pilot: Pilot) -> None:
         await keys(pilot, PROJECTS)
-        assert offered(app) == ["enter Open", "left/right Tabs", "q Quit"]
+        assert offered(app) == ["enter Open", "esc Quit", "left/right Tabs"]
         await keys(pilot, "down", "enter")  # the second costliest project
         assert isinstance(app.screen, DetailScreen)
-        assert offered(app) == ["esc Back", "q Quit"]  # its sessions open nothing: ccs shows them
+        assert offered(app) == ["esc Back"]  # its sessions open nothing: ccs shows them
         shown.append(text(page(app)))
         await keys(pilot, "enter")
         assert isinstance(app.screen, DetailScreen) and text(page(app)) == shown[0]
