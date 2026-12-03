@@ -6,7 +6,8 @@ So opening it is careful:
 - an archive written by a newer ccstat is refused (ArchiveTooNew) and left as it is;
 - an older one is copied to <db>.bak-v<old> first, then brought up to date by the steps in MIGRATIONS;
 - a damaged one, or one whose tables lack columns this version writes (an archive from before a release), is moved
-  aside to <db>.corrupt-<epoch>, never deleted, with a warning on stderr, and a new one takes its place;
+  aside to <db>.corrupt-<epoch>, never deleted, with a warning on stderr, and a new one takes its place, but only by
+  a ccstat that holds the sync lock: without it, another ccstat may be syncing into the archive;
 - a busy one is only waited for: an error that does not show damage never sets an archive aside."""
 
 from __future__ import annotations
@@ -23,11 +24,13 @@ from contextlib import contextmanager
 from dataclasses import dataclass, fields
 from operator import attrgetter
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from . import parse
 from .discover import TranscriptFile
 from .facts import CostStateFact, EditFact, EventFact, FileFacts, MessageFact, PromptFact, SessionFacts, ToolCallFact
+
+_T = TypeVar("_T")
 
 SCHEMA_VERSION: int = 1
 BUSY_TIMEOUT_MS = 5000  # how long a statement waits for another connection's write to end
@@ -160,19 +163,16 @@ class Store:
         self.conn = conn
 
     @classmethod
-    def open(cls, path: Path) -> Store:
+    def open(cls, path: Path, *, set_aside_unusable: bool = True) -> Store:
         """The archive at `path`, created with its tables when missing and migrated when older. One written by a
         newer ccstat raises ArchiveTooNew and is left as it is. One that is damaged or of an unknown layout is set
-        aside (see set_aside) and a new one is opened in its place."""
+        aside (see set_aside) and a new one is opened in its place; with `set_aside_unusable` False, which a ccstat
+        that does not hold the sync lock passes, it stays where it is and the error that showed the problem is
+        raised: another ccstat may be syncing into it."""
         path.parent.mkdir(parents=True, exist_ok=True)
-        try:
+        if not set_aside_unusable:
             return cls._open(path)
-        except (sqlite3.DatabaseError, _UnknownLayout) as exc:
-            problem = unusable(exc)
-            if problem is None:
-                raise
-            set_aside(path, problem)
-            return cls._open(path)
+        return retry_if_unusable(path, lambda: cls._open(path))
 
     @classmethod
     def _open(cls, path: Path) -> Store:
@@ -297,6 +297,21 @@ class Store:
         if table not in _TABLES:
             raise ValueError(f"no table {table!r} in the archive")
         return {row[1] for row in self.conn.execute(f"PRAGMA table_info({table})")}
+
+
+def retry_if_unusable(path: Path, attempt: Callable[[], _T]) -> _T:
+    """attempt(), which opens the archive at `path` or works in it. When it fails with an error that shows the
+    archive is unusable (see unusable), the archive is set aside (see set_aside) and attempt() runs once more, on a
+    new archive. Any other error, and any error of the second attempt, is raised as it is. attempt() closes what it
+    opened before it fails, so the archive can be moved."""
+    try:
+        return attempt()
+    except (sqlite3.DatabaseError, _UnknownLayout) as exc:
+        problem = unusable(exc)
+        if problem is None:
+            raise
+    set_aside(path, problem)
+    return attempt()
 
 
 def unusable(exc: BaseException) -> str | None:

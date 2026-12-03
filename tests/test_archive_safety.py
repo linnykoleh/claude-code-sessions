@@ -1,12 +1,14 @@
 """Once Claude Code cleans its transcripts up the archive is the only copy, so ccstat is careful with it: an archive
 from a newer ccstat is refused and left as it is, a migration copies the archive first, the columns of each schema
 version are pinned so that changing them takes a new version and a migration, a damaged archive or one from before a
-release is moved aside (never deleted) and built anew, a busy archive is never taken for a damaged one, and
---refresh never drops the rows of vanished transcripts."""
+release is moved aside (never deleted) and built anew, but only by a ccstat that holds the sync lock, a busy archive
+is never taken for a damaged one, and --refresh never drops the rows of vanished transcripts."""
 
 from __future__ import annotations
 
 import argparse
+import fcntl
+import os
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
@@ -16,6 +18,7 @@ import pytest
 from ccstat import cli
 from ccstat.context import AppContext
 from ccstat.ingest import store as store_module
+from ccstat.ingest import sync as sync_module
 from ccstat.ingest.store import SCHEMA_VERSION, ArchiveTooNew, Store
 from ccstat.ingest.sync import open_synced_store, sync
 from ccstat.paths import archive_path
@@ -275,6 +278,72 @@ def test_an_archive_of_an_unknown_layout_is_set_aside_and_rebuilt(fake_claude, c
 
     assert len(copies_set_aside(path)) == 1
     assert f"ccstat: the archive has an unknown layout ({reason}); moved it to " in capsys.readouterr().err
+
+
+def count_tables(path: Path) -> int:
+    """How many tables and indexes the archive at `path` has, read through a connection that is closed either way."""
+    conn = sqlite3.connect(path)
+    try:
+        return conn.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()[0]
+    finally:
+        conn.close()
+
+
+def test_an_unusable_archive_is_set_aside_once_and_the_work_tried_again_on_a_new_one(tmp_path, capsys):
+    path = tmp_path / "archive.db"
+    junk = b"not an archive, " * 512
+    path.write_bytes(junk)
+
+    assert store_module.retry_if_unusable(path, lambda: count_tables(path)) == 0  # a new, empty archive
+
+    [aside] = copies_set_aside(path)
+    assert aside.read_bytes() == junk
+    assert capsys.readouterr().err.startswith("ccstat: the archive is damaged (file is not a database); moved it to ")
+
+    attempts = []
+
+    def damaged_every_time() -> int:
+        attempts.append(1)
+        path.write_bytes(junk)
+        return count_tables(path)
+
+    with pytest.raises(sqlite3.DatabaseError, match="file is not a database"):  # the second error is raised
+        store_module.retry_if_unusable(path, damaged_every_time)
+    assert len(attempts) == 2 and len(copies_set_aside(path)) == 2
+
+    def busy() -> int:
+        attempts.append(1)
+        raise sqlite3.OperationalError("database is locked")
+
+    with pytest.raises(sqlite3.OperationalError, match="locked"):  # not a sign of damage: raised at once
+        store_module.retry_if_unusable(path, busy)
+    assert len(attempts) == 3 and len(copies_set_aside(path)) == 2
+
+
+@pytest.mark.parametrize("unlocked", ["--no-sync", "another ccstat holds the lock"])
+def test_an_archive_is_never_set_aside_without_the_sync_lock(fake_claude, monkeypatch, unlocked):
+    fake_claude.session().assistant(T, output=5)
+    path = the_archive()
+    path.parent.mkdir(parents=True)
+    junk = b"not an archive, " * 512
+    path.write_bytes(junk)
+    monkeypatch.setattr(sync_module, "LOCK_WAIT", 0.1)
+    held = os.open(f"{path}.lock", os.O_RDWR | os.O_CREAT)
+    try:
+        if unlocked != "--no-sync":
+            fcntl.flock(held, fcntl.LOCK_EX)  # it may be syncing into this very archive
+        with pytest.raises(sqlite3.DatabaseError, match="file is not a database"):
+            open_synced_store(context(no_sync=unlocked == "--no-sync"))
+    finally:
+        os.close(held)
+    assert copies_set_aside(path) == [] and path.read_bytes() == junk
+
+    store = open_synced_store(context())  # a sync holds the lock: it sets the archive aside
+    try:
+        assert count(store, "messages") == 1
+    finally:
+        store.close()
+    assert len(copies_set_aside(path)) == 1
 
 
 def test_a_busy_archive_is_not_taken_for_a_damaged_one(fake_claude, monkeypatch):

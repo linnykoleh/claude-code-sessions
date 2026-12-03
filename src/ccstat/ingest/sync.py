@@ -3,10 +3,13 @@ skipped; a changed one is read again in full, and the rows it gave before are re
 rather than appended to. Files that disappear keep their rows, even with --refresh: the archive outlives Claude
 Code's cleanup. The Claude Code folder is taken by its real path, so a symlinked spelling of it reads nothing twice.
 
-When at least 8 files need reading, a pool of processes (one per CPU, at most 8) parses them while this process
-writes what they found, file by file in the order of their paths, so the archive comes out the same as when one
-process does it all. One ccstat syncs an archive at a time, holding `<db>.lock`; another one waits up to 30 s for
-it, then reads the archive as it is.
+When at least 8 files need reading, a pool of processes (one per CPU this process may use, at most 8) parses them
+while this process writes what they found, file by file in the order of their paths, so the archive comes out the
+same as when one process does it all. Where a pool cannot start or breaks down, this process parses what it did not.
+
+One ccstat syncs an archive at a time, holding `<db>.lock`; another one waits up to 30 s for it, then reads the
+archive as it is and never sets it aside, as the first one may be syncing into it (`ccstat sync`, a hook, waits 2 s
+and does nothing). On a file system that cannot lock, the sync goes on without the lock.
 
 Known limits of a rewrite:
 - the file's rows are deleted before its new facts are stored, so a row that another, unchanged file also gives
@@ -21,7 +24,6 @@ import fcntl
 import hashlib
 import os
 import signal
-import sqlite3
 import sys
 import time
 from collections.abc import Callable, Iterator
@@ -37,7 +39,7 @@ from .facts import FileFacts
 from .history import import_history
 from .snapshots import import_snapshots
 from .stats_cache import import_stats_cache
-from .store import FileRow, Store, set_aside, unusable
+from .store import FileRow, Store, retry_if_unusable
 
 if TYPE_CHECKING:
     from ..context import AppContext
@@ -60,15 +62,15 @@ class SyncReport:
     files_parsed: int
     files_gone: int
     seconds: float
-    workers: int = 1  # the processes that parsed the files; 1 is this one
+    workers: int = 1  # the processes that parsed the files; 1 is this one, also when a pool could not do it all
 
 
 def sync(store: Store, config_dir: Path, *, full: bool = False,
          progress: Callable[[int, int], None] | None = None, workers: int | None = None) -> SyncReport:
     """Reads into the archive every transcript that changed since the last sync, or with `full` every one on disk;
-    the rows of files that are gone stay either way. `workers` processes parse the files: by default min(8, CPU
-    count) when at least 8 need reading, else 1, which means this process. `progress(done, total)` is called after
-    each file that needed reading."""
+    the rows of files that are gone stay either way. `workers` processes parse the files: by default min(8, the CPUs
+    this process may use) when at least 8 need reading, else 1, which means this process. `progress(done, total)` is
+    called after each file that needed reading."""
     started = time.monotonic()
     config_dir = config_dir.resolve()  # files are keyed, and record ids made, by path: one spelling per folder
     found = discover(config_dir)
@@ -77,8 +79,13 @@ def sync(store: Store, config_dir: Path, *, full: bool = False,
     todo = [(tf, index.get(str(tf.path))) for tf in found]
     todo = [(tf, row) for tf, row in todo if full or _changed(tf, row, version)]
     workers = _worker_count(workers, len(todo))
+
+    def parse_here() -> None:  # the pool could not start or broke down: this process parses the rest
+        nonlocal workers
+        workers = 1
+
     parsed = 0
-    with closing(_parse_all([tf for tf, _ in todo], workers)) as results:
+    with closing(_parse_all([tf for tf, _ in todo], workers, parse_here)) as results:
         for start in range(0, len(todo), WRITE_BATCH):
             with store.transaction():  # a commit per file would cost about as much as parsing the file
                 for done, (tf, row) in enumerate(todo[start:start + WRITE_BATCH], start + 1):
@@ -106,27 +113,30 @@ def open_synced_store(ctx: AppContext) -> Store:
 
 
 def sync_archive(ctx: AppContext) -> tuple[Store, SyncReport | None]:
-    """Opens the archive of ctx's Claude Code folder and brings it up to date: the transcripts (every one again with
-    --refresh), then what is new in the prompt history, the stats cache (and the copies of it in the imports folder)
-    and the status-line snapshots. Returns the archive and the report of its transcripts' sync, which is None when
-    nothing was synced: with --no-sync, or when another ccstat held the archive for LOCK_WAIT seconds, after which
-    the archive is read as it is. Damage that shows only while syncing sets the archive aside, as opening does, and
-    the sync starts over in a new one."""
+    """Opens the archive of ctx's Claude Code folder and brings it up to date (see try_sync_archive). Returns the
+    archive and the report of its transcripts' sync, which is None when nothing was synced: with --no-sync, or when
+    another ccstat held the archive for LOCK_WAIT seconds, after which the archive is read as it is. Opened so,
+    without the lock, an archive that is damaged or of an unknown layout is not set aside, as another ccstat may be
+    syncing into it: the error that showed the problem is raised."""
+    if not getattr(ctx.args, "no_sync", False):
+        synced = try_sync_archive(ctx, LOCK_WAIT)
+        if synced is not None:
+            return synced
+        print("ccstat: another ccstat is updating the archive; reading it as it is", file=sys.stderr)
+    return Store.open(paths.archive_path(ctx.config_dir, ctx.data_dir), set_aside_unusable=False), None
+
+
+def try_sync_archive(ctx: AppContext, wait: float) -> tuple[Store, SyncReport] | None:
+    """Opens the archive of ctx's Claude Code folder and brings it up to date while holding its sync lock: the
+    transcripts (every one again with --refresh), then what is new in the prompt history, the stats cache (and the
+    copies of it in the imports folder) and the status-line snapshots. Returns the archive and the report of its
+    transcripts' sync; None, having opened nothing, when another ccstat held the lock for `wait` seconds. Damage that
+    shows only while syncing sets the archive aside, as opening does, and the sync starts over in a new one."""
     path = paths.archive_path(ctx.config_dir, ctx.data_dir)
-    if getattr(ctx.args, "no_sync", False):
-        return Store.open(path), None
-    with _sync_lock(path, LOCK_WAIT) as locked:
-        if not locked:
-            print("ccstat: another ccstat is updating the archive; reading it as it is", file=sys.stderr)
-            return Store.open(path), None
-        try:
-            return _open_and_sync(path, ctx)
-        except sqlite3.DatabaseError as exc:
-            problem = unusable(exc)
-            if problem is None:
-                raise
-            set_aside(path, problem)
-            return _open_and_sync(path, ctx)
+    with _sync_lock(path, wait) as free:
+        if not free:
+            return None
+        return retry_if_unusable(path, lambda: _open_and_sync(path, ctx))
 
 
 def _open_and_sync(path: Path, ctx: AppContext) -> tuple[Store, SyncReport]:
@@ -146,8 +156,8 @@ def _open_and_sync(path: Path, ctx: AppContext) -> tuple[Store, SyncReport]:
 
 @contextmanager
 def _sync_lock(archive: Path, wait: float) -> Iterator[bool]:
-    """Holds `<db>.lock`, an advisory lock beside the archive, while the archive is synced. Yields False when
-    another process held it for `wait` seconds."""
+    """Holds `<db>.lock`, an advisory lock beside the archive, while the archive is synced. Yields whether this
+    process may sync it (see _acquire): False when another process held the lock for `wait` seconds."""
     archive.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(f"{archive}.lock", os.O_RDWR | os.O_CREAT, 0o644)
     try:
@@ -157,7 +167,9 @@ def _sync_lock(archive: Path, wait: float) -> Iterator[bool]:
 
 
 def _acquire(fd: int, wait: float) -> bool:
-    """Takes the lock on `fd`, trying again every 50 ms for `wait` seconds; False when it stayed taken."""
+    """Takes the lock on `fd`, trying again every 50 ms for `wait` seconds; False when it stayed taken. Where the
+    file system cannot lock, such as some network ones (ENOLCK, EOPNOTSUPP), it says so on stderr and returns True:
+    the sync goes on without the lock."""
     deadline = time.monotonic() + wait
     while True:
         try:
@@ -167,6 +179,10 @@ def _acquire(fd: int, wait: float) -> bool:
             if time.monotonic() >= deadline:
                 return False
             time.sleep(0.05)
+        except OSError as exc:
+            print(f"ccstat: cannot lock the archive ({exc.strerror or exc}); syncing it without the lock",
+                  file=sys.stderr)
+            return True
 
 
 class _TerminalProgress:
@@ -202,25 +218,44 @@ def _is_terminal(stream: object) -> bool:
 def _worker_count(requested: int | None, files: int) -> int:
     """How many processes parse `files` files; 1 means this one."""
     if requested is None:
-        requested = min(POOL_MAX_WORKERS, os.cpu_count() or 1) if files >= POOL_MIN_FILES else 1
+        requested = min(POOL_MAX_WORKERS, _cpu_count()) if files >= POOL_MIN_FILES else 1
     return max(1, min(requested, files))
 
 
-def _parse_all(files: list[TranscriptFile], workers: int) -> Iterator[Parsed | None]:
-    """The parse of each file, in the order of `files`: in this process when `workers` is 1, else in a pool of that
-    many processes. Closing the iterator early stops the pool."""
-    if workers == 1:
-        yield from map(_parse, files)
-        return
-    from concurrent.futures import ProcessPoolExecutor  # only a sync of many files needs it
+def _cpu_count() -> int:
+    """The CPUs this process may run on, which a container or a CPU affinity can make fewer than the machine's; 1
+    when that is unknown."""
+    if hasattr(os, "process_cpu_count"):  # Python 3.13+
+        return os.process_cpu_count() or 1
+    if hasattr(os, "sched_getaffinity"):  # Linux
+        return len(os.sched_getaffinity(0)) or 1
+    return os.cpu_count() or 1
 
-    # Sending files in chunks saves messages between the processes; four chunks a worker keep the work even.
-    chunk = max(1, min(POOL_MAX_CHUNK, len(files) // (workers * 4)))
-    pool = ProcessPoolExecutor(workers, initializer=_ignore_interrupts)
-    try:
-        yield from pool.map(_parse, files, chunksize=chunk)
-    finally:
-        pool.shutdown(cancel_futures=True)
+
+def _parse_all(files: list[TranscriptFile], workers: int,
+               fallback: Callable[[], None]) -> Iterator[Parsed | None]:
+    """The parse of each file, in the order of `files`: in this process when `workers` is 1, else in a pool of that
+    many processes. Where the pool cannot start or breaks down, it calls fallback() and this process parses the files
+    the pool did not. Closing the iterator early stops the pool."""
+    given = 0  # parses the pool gave
+    if workers > 1:
+        import concurrent.futures as futures  # only a sync of many files needs it
+
+        # Sending files in chunks saves messages between the processes; four chunks a worker keep the work even.
+        chunk = max(1, min(POOL_MAX_CHUNK, len(files) // (workers * 4)))
+        try:
+            pool = futures.ProcessPoolExecutor(workers, initializer=_ignore_interrupts)
+            try:
+                for parsed in pool.map(_parse, files, chunksize=chunk):
+                    yield parsed
+                    given += 1
+            finally:
+                pool.shutdown(cancel_futures=True)
+        except (OSError, NotImplementedError, ImportError, futures.BrokenExecutor):
+            # No working multiprocessing or semaphores here, as in some sandboxes and containers, or a worker process
+            # that could not start or was killed (BrokenProcessPool).
+            fallback()
+    yield from map(_parse, files[given:])
 
 
 def _parse(tf: TranscriptFile) -> Parsed | None:
