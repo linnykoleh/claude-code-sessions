@@ -9,10 +9,13 @@ N/A when the period has less than its minimum sample. $CCSTAT_MUTE turns checks 
 muted check does not run, and a dimension whose checks are all muted is left out of the verdict.
 
 A result's impact is the share of the period's cost that it is about: for a watch or fix the usage where the habit
-falls short, for a good result the usage the check judged. The verdict shows first up to two problems, fix before
-watch and the larger impact first, then the strength of the largest impact. A problem is shown only when it is
-about a tenth of the usage, as /usage advises, or when the failure it counts happened five times (checks.toml sets
-both)."""
+falls short, for a good result the usage the check judged. The verdict shows first the worst problem of each
+dimension that has one, fix before watch and the larger impact first, up to three, so that each mark it gives has
+its reason in view; strengths, the larger impact first, take the places left. A0 is a reference figure rather than a
+habit: its watch comes after every other, and its good is no strength. A problem is shown only when it is about a
+tenth of the usage, as /usage advises, or when the failure it counts happened five times (checks.toml sets both).
+A result's title and text fit the overview's column of 36 cells: a detail that would not, such as L1's split by
+window or the name of D1's MCP server, is in the advice instead."""
 
 from __future__ import annotations
 
@@ -31,7 +34,7 @@ from ..ingest.bash import categories
 from ..ingest.tools import EDIT_TOOLS
 from ..render.fmt import fmt_pct, fmt_usd
 from . import limits
-from .aggregate import token_totals
+from .aggregate import Money, token_totals, total_cost
 
 if TYPE_CHECKING:
     from .dataset import Dataset, Msg, Tool
@@ -39,7 +42,8 @@ if TYPE_CHECKING:
 DIMENSIONS = ("limits", "quality", "autonomy", "spend")
 STATUSES = ("good", "watch", "fix", "na")
 MUTE_ENV = "CCSTAT_MUTE"
-TOP_PROBLEMS = 2  # the problems the verdict shows first, before one strength
+TOP = 3  # the results the verdict shows first: problems, one of each dimension, then strengths
+REFERENCE = frozenset({"A0"})  # reference figures, not habits: a watch ranks after every other, a good is no strength
 NOT_ENOUGH = "not enough data"
 
 Rule = Mapping[str, Any]  # a check's table in checks.toml
@@ -66,8 +70,7 @@ class CheckResult:
 @dataclass(frozen=True)
 class Verdict:
     dims: dict[str, str]  # dimension → the worst status with data ('na' when none has data)
-    spend_per_day: float | None  # USD per active day
-    top: list[CheckResult]  # the results to show first: the worst ones and one strength
+    top: list[CheckResult]  # the results to show first: the worst problem of each failing dimension, then strengths
     results: list[CheckResult]  # every check that ran
 
 
@@ -82,9 +85,8 @@ def run_checks(ds: Dataset) -> list[CheckResult]:
 
 
 def verdict(ds: Dataset) -> Verdict | None:
-    """The verdict on `ds`: the worst status with data of each dimension that has a check, the spend per active
-    day that A0 found, and the results to show first. None when there is nothing to judge: no check ran, or none
-    had enough data."""
+    """The verdict on `ds`: the worst status with data of each dimension that has a check, and the results to show
+    first. None when there is nothing to judge: no check ran, or none had enough data."""
     rules = load_rules()
     findings = _findings(ds, rules)
     results = [finding.result for finding in findings]
@@ -92,16 +94,23 @@ def verdict(ds: Dataset) -> Verdict | None:
         return None
     dims = {dimension: _worst(r.status for r in results if r.dimension == dimension)
             for dimension in DIMENSIONS if any(r.dimension == dimension for r in results)}
-    spend = next((f.value for f in findings if f.result.id == "A0" and f.result.status != "na"), None)
-    return Verdict(dims=dims, spend_per_day=spend, top=_top(findings, rules["advice"]), results=results)
+    return Verdict(dims=dims, top=_top(findings, rules["advice"]), results=results)
+
+
+def cost_per_active_day(ds: Dataset) -> Money | None:
+    """What the period cost per active day, a day with a prompt, as a lower bound when a model without a price was
+    used; None without a prompt. A0 judges it, and the overview shows it over the cost of each day."""
+    days = {p.day for p in ds.prompts}
+    if not days:
+        return None
+    cost = total_cost(ds.msgs)
+    return Money(cost.usd / len(days), cost.partial)
 
 
 class _Finding(NamedTuple):
-    """A check's result and what the verdict needs besides: the number the check measured, unrounded (None without
-    data), and how many times the failure it counts happened."""
+    """A check's result and what the verdict weighs besides: how many times the failure it counts happened."""
 
     result: CheckResult
-    value: float | None = None
     repeats: int = 0
 
 
@@ -112,11 +121,9 @@ class _Facts:
         self.ds = ds
         self.sessions = ds.active_session_ids()
         self.cost = 0.0
-        self.partial = False  # a model without a price was used: the cost is a lower bound
         self.session_cost: dict[str, float] = defaultdict(float)
         for m in ds.msgs:
             self.cost += m.cost
-            self.partial = self.partial or not m.priced
             self.session_cost[m.session_id] += m.cost
 
     def enough_sessions(self, rule: Rule) -> bool:
@@ -146,15 +153,21 @@ def _muted() -> frozenset[str]:
 
 
 def _top(findings: Sequence[_Finding], advice: Rule) -> list[CheckResult]:
-    """Up to TOP_PROBLEMS problems worth advising, fix before watch and the larger impact first, then the strength of
-    the largest impact. A problem is worth advising when its impact reaches advice['share'] or its failure happened
-    advice['repeats'] times. Of equals, the one earlier in the order of the dimensions comes first."""
-    problems = [f.result for f in findings if f.result.status in ("fix", "watch")
-                and (f.result.impact >= advice["share"] or f.repeats >= advice["repeats"])]
-    problems.sort(key=lambda result: (-_SEVERITY[result.status], -result.impact))
-    strength = max((f.result for f in findings if f.result.status == "good"), key=lambda result: result.impact,
-                   default=None)
-    return problems[:TOP_PROBLEMS] + ([] if strength is None else [strength])
+    """The worst problem worth advising of each dimension, up to TOP of them, then the strengths in the places left.
+    Problems rank fix before watch, a REFERENCE figure after every other watch, then the larger impact first;
+    strengths, which are no REFERENCE figure, rank by the larger impact. A problem is worth advising when its impact
+    reaches advice['share'] or its failure happened advice['repeats'] times. Of equals, the one earlier in the order
+    of the dimensions comes first."""
+    problems = sorted((f.result for f in findings if f.result.status in ("fix", "watch")
+                       and (f.result.impact >= advice["share"] or f.repeats >= advice["repeats"])),
+                      key=lambda result: (-_SEVERITY[result.status], result.id in REFERENCE, -result.impact))
+    worst: dict[str, CheckResult] = {}
+    for result in problems:  # in rank order, so a dimension keeps its first
+        worst.setdefault(result.dimension, result)
+    shown = list(worst.values())[:TOP]
+    strengths = sorted((f.result for f in findings if f.result.status == "good" and f.result.id not in REFERENCE),
+                       key=lambda result: -result.impact)
+    return shown + strengths[:TOP - len(shown)]
 
 
 # The checks. Each takes the shared facts and its table of checks.toml.
@@ -162,16 +175,16 @@ def _top(findings: Sequence[_Finding], advice: Rule) -> list[CheckResult]:
 
 def _limit_hits(facts: _Facts, rule: Rule) -> _Finding:
     """L1: requests refused (429) because a window of the plan was full, per week of the period's days that the
-    transcripts cover; the 5-hour and the weekly window apart in the text. Good only without a refusal: one
-    refusal in a long period is a rate that rounds to none, and still a watch. Impact: the sessions that were
-    refused."""
+    transcripts cover; the advice heads with the 5-hour and the weekly window apart ('5h 6.2, weekly 1.5: …'). Good
+    only without a refusal: one refusal in a long period is a rate that rounds to none, and still a watch. Impact:
+    the sessions that were refused."""
     ds = facts.ds
     days = sum(1 for day in ds.period.days() if ds.coverage.covers(day))
     if not days or not facts.enough_sessions(rule):
         return _not_enough("L1", rule)
     hits = [e for e in ds.events if e.kind == "api_error" and e.value == limits.REFUSED]
     if not hits:
-        return _judged("L1", rule, "good", "none", value=0.0, short=0.0, scope=0.0)
+        return _judged("L1", rule, "good", "none", short=0.0, scope=0.0)
     weeks = days / 7
     found = len(hits) / weeks
     shown, text = _rate(found)
@@ -179,9 +192,8 @@ def _limit_hits(facts: _Facts, rule: Rule) -> _Finding:
     windows = (("5h", named.count(limits.FIVE_HOUR) / weeks), ("weekly", named.count(limits.SEVEN_DAY) / weeks))
     split = ", ".join(f"{label} {_rate(per_week)[1]}" for label, per_week in windows if per_week)
     refused = facts.share_of_sessions(e.session_id for e in hits)
-    return _judged("L1", rule, _worst(("watch", _status(shown, rule))),
-                   f"{text} a week ({split})" if split else f"{text} a week", value=found, short=refused,
-                   scope=refused, repeats=len(hits))
+    return _judged("L1", rule, _worst(("watch", _status(shown, rule))), f"{text} a week", short=refused,
+                   scope=refused, repeats=len(hits), advice=f"{split}: {rule['advice']}" if split else None)
 
 
 def _max_effort(facts: _Facts, rule: Rule) -> _Finding:
@@ -194,7 +206,7 @@ def _max_effort(facts: _Facts, rule: Rule) -> _Finding:
     at_max = sum(m.cost for m in stated if m.effort == rule["effort"])
     found = at_max / facts.cost
     shown, text = _share(found)
-    return _judged("A3", rule, _status(shown, rule), f"{text} of usage", value=found, short=facts.share(at_max),
+    return _judged("A3", rule, _status(shown, rule), f"{text} of usage", short=facts.share(at_max),
                    scope=facts.share(sum(m.cost for m in stated)))
 
 
@@ -214,7 +226,7 @@ def _checked_edits(facts: _Facts, rule: Rule) -> _Finding:
     unchecked = last_edit.keys() - checked
     found = len(checked) / len(last_edit)
     shown, text = _share(found)
-    return _judged("C1", rule, _status(shown, rule), text, value=found,
+    return _judged("C1", rule, _status(shown, rule), text,
                    short=facts.share_of_sessions(unchecked), scope=facts.share_of_sessions(last_edit),
                    repeats=len(unchecked))
 
@@ -222,27 +234,29 @@ def _checked_edits(facts: _Facts, rule: Rule) -> _Finding:
 class _Part(NamedTuple):
     """What D1 judges apart: the edits, or the calls of one MCP server."""
 
-    label: str
+    label: str  # 'edits', or the name of the server
     calls: list[Tool]
     failed: list[Tool]
     rate: float  # unrounded
-    text: str  # e.g. 'github 12%'
+    text: str  # e.g. 'edits 2.3%', or 'MCP 12%' for a server: its name, which can be long, is in the advice
     status: str
     advice: str
 
 
-def _part(label: str, calls: list[Tool], rule: Rule) -> _Part:
+def _part(label: str, calls: list[Tool], rule: Rule, *, server: bool = False) -> _Part:
     failed = [t for t in calls if t.is_error]
     rate = len(failed) / len(calls)
     shown, text = _share(rate)
-    return _Part(label, calls, failed, rate, f"{label} {text}", _status(shown, rule), rule["advice"])
+    name, advice = ("MCP", rule["advice"].format(server=label)) if server else (label, rule["advice"])
+    return _Part(label, calls, failed, rate, f"{name} {text}", _status(shown, rule), advice)
 
 
 def _tool_errors(facts: _Facts, rule: Rule) -> _Finding:
     """D1: the share of the calls that failed, of the edits (Edit, Write, MultiEdit, NotebookEdit) and of each MCP
     server, among the calls that ran: a call that was refused never ran, and one without a result has no outcome.
     Each part needs its own sample. The status is the worst part's and so is the advice, the edits' first; the text
-    gives the edits and the MCP server that fails most."""
+    gives the edits and the MCP server that fails most ('edits 2.3%, MCP 12%'), and a server's advice names it
+    ('check github in /mcp…')."""
     ran = [t for t in facts.ds.tools if t.is_error is not None and t.denial_kind is None]
     edits = [t for t in ran if t.tool in EDIT_TOOLS]
     servers: dict[str, list[Tool]] = defaultdict(list)
@@ -250,7 +264,7 @@ def _tool_errors(facts: _Facts, rule: Rule) -> _Finding:
         if t.mcp_server:
             servers[t.mcp_server].append(t)
     edit_part = [_part("edits", edits, rule["edits"])] if len(edits) >= rule["edits"]["min_calls"] else []
-    mcp = sorted((_part(server, calls, rule["mcp"]) for server, calls in servers.items()
+    mcp = sorted((_part(server, calls, rule["mcp"], server=True) for server, calls in servers.items()
                   if len(calls) >= rule["mcp"]["min_calls"]), key=lambda part: (-part.rate, part.label))
     parts = edit_part + mcp
     if not parts:
@@ -259,8 +273,7 @@ def _tool_errors(facts: _Facts, rule: Rule) -> _Finding:
     status = _worst(part.status for part in parts)
     worst = [part for part in parts if part.status == status]
     failed = [t for part in worst for t in part.failed]
-    return _judged("D1", rule, status, text, value=max(part.rate for part in worst),
-                   short=facts.share_of_sessions(t.session_id for t in failed),
+    return _judged("D1", rule, status, text, short=facts.share_of_sessions(t.session_id for t in failed),
                    scope=facts.share_of_sessions(t.session_id for part in parts for t in part.calls),
                    repeats=len(failed), advice=worst[0].advice)
 
@@ -274,22 +287,22 @@ def _permission_prompts(facts: _Facts, rule: Rule) -> _Finding:
     stopped = [t for t in calls if t.decision_source in sources or t.denial_kind in denials]
     found = 100 * len(stopped) / len(calls)
     shown, text = _rate(found)
-    return _judged("E1", rule, _status(shown, rule), f"{text} in 100 calls", value=found,
+    return _judged("E1", rule, _status(shown, rule), f"{text} in 100 calls",
                    short=facts.share_of_sessions(t.session_id for t in stopped),
                    scope=facts.share_of_sessions(t.session_id for t in calls), repeats=len(stopped))
 
 
 def _spend_per_day(facts: _Facts, rule: Rule) -> _Finding:
-    """A0: dollars per active day (a day with a prompt) against what Claude Code's docs say people spend. A large
-    spend alone is no fault, so it never gives fix, whatever the rules say. Its impact is all of the usage on a
-    watch and none on a good result: spending little is no habit to show as a strength."""
-    days = {p.day for p in facts.ds.prompts}
-    if not days or not facts.enough_sessions(rule):
+    """A0: dollars per active day (cost_per_active_day) against what Claude Code's docs say people spend. A large
+    spend alone is no fault, so it never gives fix, whatever the rules say. It is a REFERENCE figure, no habit: its
+    watch ranks after every other and its good is no strength. Its impact is all of the usage on a watch and none on
+    a good result."""
+    spent = cost_per_active_day(facts.ds)
+    if spent is None or not facts.enough_sessions(rule):
         return _not_enough("A0", rule)
-    per_day = facts.cost / len(days)
-    shown = round(per_day, 2)  # cents, as fmt_usd shows them below $100, where the threshold lies
+    shown = round(spent.usd, 2)  # cents, as fmt_usd shows them below $100, where the threshold lies
     status = "good" if _passes(shown, rule["good"]) else "watch"
-    return _judged("A0", rule, status, fmt_usd(shown, partial=facts.partial), value=per_day, short=1.0, scope=0.0)
+    return _judged("A0", rule, status, fmt_usd(shown, partial=spent.partial), short=1.0, scope=0.0)
 
 
 def _cache_hits(facts: _Facts, rule: Rule) -> _Finding:
@@ -300,18 +313,17 @@ def _cache_hits(facts: _Facts, rule: Rule) -> _Finding:
     threads: dict[str, list[Msg]] = {"main": [], "agents": []}
     for m in facts.ds.msgs:
         threads["main" if m.agent_kind == "main" else "agents"].append(m)
-    parts = []  # (share unrounded, its text, status, cost)
+    parts = []  # (its text, status, cost)
     for label, msgs in threads.items():
         found = token_totals(msgs).cache_share
         if found is not None and sum(not m.is_extra for m in msgs) >= rule["min_responses"]:
             shown, text = _share(found)
-            parts.append((found, f"{label} {text}", _status(shown, rule), sum(m.cost for m in msgs)))
+            parts.append((f"{label} {text}", _status(shown, rule), sum(m.cost for m in msgs)))
     if not parts:
         return _not_enough("A1", rule)
-    status = _worst(part_status for _, _, part_status, _ in parts)
-    return _judged("A1", rule, status, ", ".join(text for _, text, _, _ in parts),
-                   value=min(share for share, *_ in parts),
-                   short=facts.share(sum(cost for _, _, part_status, cost in parts if part_status == status)),
+    status = _worst(part_status for _, part_status, _ in parts)
+    return _judged("A1", rule, status, ", ".join(text for text, _, _ in parts),
+                   short=facts.share(sum(cost for _, part_status, cost in parts if part_status == status)),
                    scope=facts.share(sum(cost for *_, cost in parts)))
 
 
@@ -345,7 +357,7 @@ def _cache_rebuilds(facts: _Facts, rule: Rule) -> _Finding:
                         + m.cw1h * (rates.cache_write_1h - rates.cache_read)) / _PER_MILLION
     found = rebuilt / main_cost
     shown, text = _share(found)
-    return _judged("A2", rule, _status(shown, rule), text, value=found, short=facts.share(rebuilt), scope=1.0,
+    return _judged("A2", rule, _status(shown, rule), text, short=facts.share(rebuilt), scope=1.0,
                    repeats=times)
 
 
@@ -379,8 +391,8 @@ def _worst(statuses: Iterable[str]) -> str:
     return max(known, key=_SEVERITY.__getitem__) if known else "na"
 
 
-def _judged(check: str, rule: Rule, status: str, text: str, *, value: float, short: float, scope: float,
-            repeats: int = 0, advice: str | None = None) -> _Finding:
+def _judged(check: str, rule: Rule, status: str, text: str, *, short: float, scope: float, repeats: int = 0,
+            advice: str | None = None) -> _Finding:
     """A result with data. Its impact is `short`, the share of the cost where the habit falls short, on a watch or
     fix, and `scope`, the share the check judged, on a good result, which shows the rule's strength instead of
     advice."""
@@ -388,7 +400,7 @@ def _judged(check: str, rule: Rule, status: str, text: str, *, value: float, sho
     return _Finding(CheckResult(
         id=check, dimension=rule["dimension"], title=rule["title"], status=status, value_text=text,
         target_text=rule["target"], advice=rule["strength"] if good else advice or rule["advice"],
-        impact=scope if good else short, link=rule.get("link")), value, repeats)
+        impact=scope if good else short, link=rule.get("link")), repeats)
 
 
 def _not_enough(check: str, rule: Rule) -> _Finding:

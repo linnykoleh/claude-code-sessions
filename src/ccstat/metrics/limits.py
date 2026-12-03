@@ -5,15 +5,20 @@ tokens, cost and burn rate. `ccstat limits` shows all of it, the overview one li
 - A snapshot holds the account's windows at one moment, so the snapshots are never filtered by project or model. A
   window's use on a day is the highest any snapshot of the day gives; a day without such a snapshot has no value
   (None), which is not zero: the status line sees the windows only while it runs.
-- A window is full at 100%. The windows that got there are told apart by the time they reset.
+- A window is full at 100%. The windows that got there are told apart by the minute they reset in; the status line
+  may give that moment a little apart from one update to the next, so resets in neighbouring minutes are one window.
 - A refusal counts on the days the transcripts cover: for the 5-hour window, for a weekly one (any 'seven_day' kind)
   or, when it names neither, in the total alone. checks.py counts L1's refusals with REFUSED and window_of too.
 - A block starts on the full hour of the first response after the previous block and lasts five hours. The hour is
   UTC's, as ccusage and cc-statusline count it, so where the clocks are a half hour off UTC it starts on a half hour.
-  Its burn rate is its cost per hour from its first response to its last. Where a block starts depends on the
-  responses before it back to a pause of five hours, so the blocks of a period are found from the responses of the
-  previous period on: a block that began before the period keeps its start and its responses.
-- L2's thresholds, texts and link are in checks.toml, with the other checks'."""
+  Its burn rate is its cost per hour of its active span, from its first response to its last (to now in the block
+  that is open), counted as half an hour at least, so a burst of a minute is no rate of hundreds of dollars an hour;
+  a block of one response has none. Where a block starts depends on the responses before it back to a pause of five
+  hours, so the blocks of a period are found from the responses of the previous period on: a block that began before
+  the period keeps its start and its responses.
+- L2's thresholds, texts and link are in checks.toml, with the other checks'. Its peaks are the account's, but its
+  impact is the share of the cost on the peak days of the responses the filters keep (--project, --model), as the
+  other checks' impact is."""
 
 from __future__ import annotations
 
@@ -37,7 +42,7 @@ FIVE_HOUR = "five_hour"  # the 5-hour window, by the name Claude Code gives it
 SEVEN_DAY = "seven_day"  # the weekly window; one model's weekly window is 'seven_day_opus' and the like
 HOUR = 3600  # seconds
 BLOCK_SECONDS = 5 * HOUR
-MIN_BURN_SECONDS = 60  # a block whose responses span less has no burn rate: a burst is no rate
+MIN_BURN_SPAN = HOUR / 2  # seconds: a block's burn rate counts its active span as this long at least
 NO_SNAPSHOTS = "no snapshots"  # L2's text when no snapshot of the period gives a window's use
 
 
@@ -60,7 +65,7 @@ class Block:
     end: datetime  # five hours later
     tokens: int  # input, output, cache writes and cache reads of its responses, agents' included
     cost: Money
-    burn_usd_per_hour: float | None  # the cost per hour from the first response to the last; None under a minute
+    burn_usd_per_hour: float | None  # the cost per hour of its active span, half an hour at least; None: 1 response
     active: bool  # the moment the view was built falls inside it
 
 
@@ -182,10 +187,12 @@ class _Window(NamedTuple):
 
 def _window(ds: Dataset, name: str) -> _Window:
     """The use of the window `name` (FIVE_HOUR or SEVEN_DAY) on each day of the period and how often it was full. A
-    window is known by its reset time, to the minute; a full snapshot without one counts as a window of its day."""
+    window is known by the minute it resets in, and resets in neighbouring minutes are one window (_windows); a full
+    snapshot without a reset time counts as a window of its day."""
     kind = _KINDS[name]
     highest: dict[date, float] = {}
-    full: set[tuple[str, object]] = set()
+    full_days: set[date] = set()
+    full_minutes: set[int] = set()
     for s in ds.snapshots:
         used = kind.used(s)
         if used is None:
@@ -194,10 +201,21 @@ def _window(ds: Dataset, name: str) -> _Window:
             highest[s.day] = used
         if used >= FULL:
             resets = kind.resets(s)
-            full.add(("day", s.day) if resets is None else ("resets", round(resets / 60)))
+            if resets is None:
+                full_days.add(s.day)
+            else:
+                full_minutes.add(int(resets // 60))
     daily = [(day, highest.get(day)) for day in ds.period.days()]
     peak = max(((day, used) for day, used in daily if used is not None), key=itemgetter(1), default=None)
-    return _Window(daily, None if peak is None else peak[1], None if peak is None else peak[0], len(full))
+    return _Window(daily, None if peak is None else peak[1], None if peak is None else peak[0],
+                   len(full_days) + _windows(full_minutes))
+
+
+def _windows(minutes: Iterable[int]) -> int:
+    """How many windows reset in these minutes: a minute next to the one before it is the same window, whose reset
+    time the status line gave a little apart."""
+    ordered = sorted(minutes)
+    return sum(1 for n, minute in enumerate(ordered) if n == 0 or minute - ordered[n - 1] > 1)
 
 
 # The refusals
@@ -239,13 +257,17 @@ def _period_blocks(ds: Dataset, now: datetime | None) -> list[Block]:
 
 
 def _block(msgs: list[Msg], start: float, tz: tzinfo, now: datetime | None) -> Block:
+    """The block of `msgs` (in time order) from `start`. Its burn rate is its cost over its active span: from the
+    first response to the last, or to `now` in the open block, MIN_BURN_SPAN at least; one response has none."""
     cost = total_cost(msgs)
-    span = msgs[-1].ts - msgs[0].ts
     end = start + BLOCK_SECONDS
+    active = now is not None and start <= now.timestamp() < end
+    until = msgs[-1].ts
+    if now is not None and active:
+        until = max(until, now.timestamp())
+    burn = cost.usd * HOUR / max(until - msgs[0].ts, MIN_BURN_SPAN) if len(msgs) > 1 else None
     return Block(start=datetime.fromtimestamp(start, tz), end=datetime.fromtimestamp(end, tz),
-                 tokens=sum(tokens_total(m) for m in msgs), cost=cost,
-                 burn_usd_per_hour=cost.usd * HOUR / span if span >= MIN_BURN_SECONDS else None,
-                 active=now is not None and start <= now.timestamp() < end)
+                 tokens=sum(tokens_total(m) for m in msgs), cost=cost, burn_usd_per_hour=burn, active=active)
 
 
 # L2
@@ -255,7 +277,10 @@ def _window_peaks(ds: Dataset) -> CheckResult:
     """L2: the days on which the 5-hour window or a weekly one reached its line of checks.toml (rule['peak']), per
     week of the period's days that the snapshots cover; N/A when no snapshot of the period gives a window's use, and
     below rule['min_days'] days covered. The rate is judged as shown, by the rule's bounds, as checks.py judges the
-    others. Impact: the cost of the peak days on a watch or fix, of the days judged on a good result."""
+    others. Impact: the cost of the peak days on a watch or fix, of the days judged on a good result, as a share of
+    the period's cost. The peaks are the account's, since the snapshots are never filtered, but the cost is that of
+    the responses the filters keep, as in every check: under --project or --model it is the share of that usage that
+    fell on the peak days."""
     from .checks import _judged, _not_enough, _rate, _status, load_rules  # checks imports this module: not at the top
 
     rule = load_rules()["checks"]["L2"]
@@ -279,5 +304,5 @@ def _window_peaks(ds: Dataset) -> CheckResult:
         return min(1.0, sum(spent[day] for day in days) / whole) if whole > 0 else 0.0
 
     status = _status(shown, rule)
-    return _judged("L2", rule, status, "none" if status == "good" else f"{text} days a week", value=found,
-                   short=share(peaks), scope=share(judged)).result
+    return _judged("L2", rule, status, "none" if status == "good" else f"{text} days a week", short=share(peaks),
+                   scope=share(judged)).result

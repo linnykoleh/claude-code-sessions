@@ -12,13 +12,13 @@ cost = API-equivalent at list price
 │ p90 peak 25% of window    │ │ 20 of 30 · streak 2       │
 │ 20% of turns over 200K    │ │ ·■■■·■■··■·■■·■■■■■■···■■ │
 ╰───────────────────────────╯ ╰───────────────────────────╯
-Cost per day · peak $14.80 on Dec 2
+Cost per day · $3.56 per active day · peak $14.80 on Dec 2
                     $14.80 Dec 2 ▲
 $8 ┤ ▇            ▄     ▆        █
    │ █    ▃ ▅     █    ▃█        █
 $4 ┤▅█    █ █     █    ██▂▂      █
 $0 ┼██▇▆▁▁█▂█▁▅▂▁▁█▁▇▂▁████▆▂▁▁▁▆█
-Activity · prompts per day · Dec 3, 2025 – Dec 2, 2026
+Activity · prompts per day · May 25 – Dec 2, 2026
        Jun       Jul     Aug       Sep     Oct     Nov
 Mon                        · ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ · ■ ·
                            · ■ ■ ■ · ■ · ■ ■ · ■ ■ ■ ■ ■ ■ ■
@@ -40,6 +40,6 @@ Models      opus-5-5 83% · fable-5-2 12% · sonnet-5-5 6%
 Spend by    output 52% · cache read 20% · cache write 28%
             input <1%
 Limits      4 limit hits in 30 days        see ccstat limits
-Verdict     limits ▲ · quality ✗ · autonomy ▲
-            spend ▲ $3.56 per active day
-✗ FIX    quality  tool errors: edits 2.3%, github 13%
+Verdict     limits ▲ · quality ✗ · autonomy ▲ · spend ▲
+✗ FIX    quality  tool errors: edits 2.3%, MCP 13%
+▲ WATCH  limits   max effort: 47% of usage

@@ -161,6 +161,33 @@ def test_five_hour_blocks_start_on_the_hour_and_split_after_5h(archive):
     assert five_hour_blocks(ds.msgs, tz=KOLKATA)[0].start.isoformat() == "2026-12-01T14:30:00+05:30"
 
 
+def test_burn_rate_spans_half_an_hour_at_least_and_the_open_block_runs_until_now(archive):
+    """On real data a block with a minute of activity burned "$248 an hour". The rate is the cost over the block's
+    active span, its first response to its last (to now in the open block), counted as half an hour at least."""
+    def build(fake: FakeClaude) -> None:
+        s = fake.session("/work/alpha", "s1")
+        s.prompt(at(12, 1, 1))
+        s.assistant(at(12, 1, 1), output=100_000)  # $2.00, and $2.00 a minute later: a block from 01:00
+        s.assistant(at(12, 1, 1, 1), output=100_000)
+        s.assistant(at(12, 1, 6, 30), output=50_000)  # alone in a block from 06:00
+        s.assistant(at(12, 1, 13), output=100_000)  # $2.00 at 13:00 and at 15:00: two hours
+        s.assistant(at(12, 1, 15), output=100_000)
+        s.assistant(at(12, 2, 11), output=100_000)  # $2.00 at 11:00 and at 11:05 in the block open at noon
+        s.assistant(at(12, 2, 11, 5), output=100_000)
+
+    ds = Dataset.load(archive(build), days("2026-12-01"), PRICES, with_previous=False)
+    blocks = build_limits(ds, now=NOW).blocks
+
+    assert [(b.start, b.active) for b in blocks] == [(at(12, 1, 1), False), (at(12, 1, 6), False),
+                                                     (at(12, 1, 13), False), (at(12, 2, 11), True)]
+    assert [b.burn_usd_per_hour for b in blocks] == [
+        pytest.approx(4.0 / 0.5),  # a minute counts as half an hour
+        None,  # one response is no rate
+        pytest.approx(4.0 / 2),
+        pytest.approx(4.0 / 1),  # from 11:00 until noon, not the five minutes between its responses
+    ]
+
+
 def test_a_block_that_began_before_the_period_keeps_its_start_and_its_responses(archive, fake_claude, run_limits):
     """Nov 3's blocks as ccusage and cc-statusline count them: the period's first response falls in the block that a
     response just before midnight began, so the blocks are 22:00 to 03:00 and 03:00 to 08:00, not one from 01:00."""
@@ -255,6 +282,27 @@ def test_peaks_from_snapshots(archive):
                                                has_snapshots=True)
     beta = Dataset.load(store, last("7d"), PRICES, project="beta", with_previous=False)
     assert build_limits(beta).daily_seven_day_max == view.daily_seven_day_max  # the account's: never filtered
+
+
+def test_a_full_window_counts_once_across_midnight_and_a_reset_that_jitters(archive):
+    """A window is known by the minute it resets in. The status line may give that moment a little apart from one
+    update to the next, so a reset within a minute of another is the same window: this one was full at 23:30 and
+    again at 00:10 and 00:40, past midnight, until it reset at 02:00."""
+    resets = at(12, 1, 2).timestamp()
+
+    def near(seconds: float) -> datetime:
+        return datetime.fromtimestamp(resets + seconds, UTC)
+
+    store = archive(None, [
+        snap(at(11, 30, 23, 30), 100, five_resets=near(29.8)),
+        snap(at(12, 1, 0, 10), 100, five_resets=near(30.3)),  # across the half minute: rounding told them apart
+        snap(at(12, 1, 0, 40), 100, five_resets=near(-0.2)),  # across the full minute: a neighbour
+        snap(at(12, 1, 5), 100, five_resets=at(12, 1, 7)),  # the next window, full too
+    ])
+    view = build_limits(Dataset.load(store, last("7d"), PRICES, with_previous=False))
+
+    assert [used for day, used in view.daily_five_hour_max if used is not None] == [100, 100]  # Nov 30 and Dec 1
+    assert view.five_hour_full == 2
 
 
 def test_limits_without_snapshots_say_no_percent_data(archive):

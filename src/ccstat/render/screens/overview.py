@@ -1,24 +1,28 @@
 """The overview screen, `ccstat`: a period on one screen.
 
 From the top: the title (the period, the filters and what the dollars are); six tiles, three in a row from 92
-columns and two below; the cost of each day; a calendar of the year's activity; the top projects; the models and the
-kinds of token the money went to; then, when there are any, fast mode, the limits and the verdict.
+columns and two below; the cost of each day, under the cost per active day; a calendar of the year's activity; the
+top projects; the models and the kinds of token the money went to; then, when there are any, fast mode, the limits
+and the verdict: a mark for each dimension, and under it the results to act on first.
 
 Nothing wraps. A title too long for one line goes on at a ' · '; a tile drops its trend's 'vs prev', then the
-trend, before its value is cut; the projects table drops columns by priority; a row of shares drops its bars, then
-goes on to a second line; so does the verdict, and a result under it gives way. Below THREE_TILES columns, where
-the tiles take a row more, the limits take the place of results too. --compact fits a 24-row terminal: a tile
-becomes one line, the calendar goes, and the optional parts after the tiles are left out, the least useful first,
-until a row is left for the shell prompt."""
+trend, before its value is cut; the cost chart and the calendar keep the newest days and weeks that fit, and their
+headings speak of those; the projects table drops columns by priority; a row of shares drops its bars, then goes on
+to a second line; so does the verdict, and a result under it gives way. Below THREE_TILES columns, where the tiles
+take a row more, the fast mode and limits lines take the place of results too. --compact fits a 24-row terminal: a
+tile becomes one line, the calendar goes, and the optional parts after the tiles are left out, the least useful
+first, until a row is left for the shell prompt."""
 
 from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
 from rich.cells import cell_len
 from rich.console import Console, ConsoleOptions, Group, RenderableType, RenderResult
+from rich.constrain import Constrain
 from rich.measure import Measurement
 from rich.segment import Segment
 from rich.table import Table
@@ -27,18 +31,17 @@ from rich.text import Text
 from ...metrics.checks import DIMENSIONS
 from ...metrics.overview import CAPTION, TREND_KEYS
 from ..fmt import DASH, fmt_count, fmt_day, fmt_delta, fmt_int, fmt_metric, fmt_pct, fmt_usd
+from ..table import Column, fit_columns, layout_table, lines_columns
 from ..theme import STATUS
-from ..widgets import BADGES, SQUARE, ZERO, Badge, Bar, CalendarHeatmap, ColumnChart, Sparkline, Tile
-from .projects import Column, fit_columns, layout_table, lines_text
+from ..widgets import BADGES, ROW_LABEL, SQUARE, ZERO, Badge, Bar, CalendarHeatmap, ColumnChart, Sparkline, Tile
 
 if TYPE_CHECKING:
-    from datetime import date
     from pathlib import Path
 
     from ...metrics.aggregate import Money
     from ...metrics.checks import Verdict
     from ...metrics.limits import LimitsSummary
-    from ...metrics.overview import Kpi, Overview
+    from ...metrics.overview import Kpi, ModelShare, Overview
     from ...metrics.projects import ProjectRow
     from ..theme import Theme
 
@@ -52,7 +55,7 @@ COMPACT_ROWS = 23  # a 24-row terminal, less the row of the shell prompt
 COMPACT_TEXT = 30  # a tile's texts in --compact, before its chart
 COMPACT_PROJECTS = 3
 VERDICT_LINES = 4  # the verdict and its results: three, or two when the verdict takes two lines (--compact: one);
-# below THREE_TILES columns the limits' lines count among them
+# below THREE_TILES columns the lines of fast mode and the limits count among them
 BAR_WIDTH = 8  # the projects' share bars, as `ccstat projects` draws them
 TREND_WEEKS = 12
 HOT_CONTEXT = 0.8  # a project whose p90 peak context reaches this share of the window gets a '!'
@@ -78,7 +81,7 @@ def render_overview(ov: Overview, theme: Theme, *, width: int, compact: bool = F
         return _Fitted([  # (rank, part), in the order of the screen; the higher the rank, the more useful the part
             (None, _title(ov.title, theme, width)),
             (None, _tile_lines(ov.kpis, theme, width)),
-            (3, _cost_chart(ov.daily_cost, theme, CHART_ROWS - 1)),
+            (3, _cost_chart(ov.daily_cost, ov.cost_per_active_day, theme, width, CHART_ROWS - 1)),
             (7, _projects(ov.top_projects[:COMPACT_PROJECTS], theme, width)),
             (4, _models(ov.models, theme, width)),
             (2, _spend(ov.spend_mix, theme, width)),
@@ -86,13 +89,14 @@ def render_overview(ov: Overview, theme: Theme, *, width: int, compact: bool = F
             (6, _limits(ov.limits, days, theme, width)),
             (5, [*_verdict(ov.verdict, theme, width), *_results(ov.verdict, width, rows=1)]),
         ], COMPACT_ROWS)
+    fast = _fast(ov.fast, theme, width)
     limits = _limits(ov.limits, days, theme, width)
     verdict = _verdict(ov.verdict, theme, width)
-    results = VERDICT_LINES - len(verdict) - (len(limits) if width < THREE_TILES else 0)
+    results = VERDICT_LINES - len(verdict) - (len(fast) + len(limits) if width < THREE_TILES else 0)
     return Group(*_title(ov.title, theme, width), *_tiles(ov.kpis, theme, width),
-                 *_cost_chart(ov.daily_cost, theme, CHART_ROWS), _calendar(ov, theme),
-                 *_projects(ov.top_projects, theme, width), *_models(ov.models, theme, width),
-                 *_spend(ov.spend_mix, theme, width), *_fast(ov.fast, theme, width), *limits, *verdict,
+                 *_cost_chart(ov.daily_cost, ov.cost_per_active_day, theme, width, CHART_ROWS),
+                 _calendar(ov, theme, width), *_projects(ov.top_projects, theme, width),
+                 *_models(ov.models, theme, width), *_spend(ov.spend_mix, theme, width), *fast, *limits, *verdict,
                  *_results(ov.verdict, width, rows=max(0, results)))
 
 
@@ -221,24 +225,47 @@ def _second(kpi: Kpi, theme: Theme) -> RenderableType:
     return Sparkline(kpi.spark, style=theme.muted, last_style=theme.accent)
 
 
-def _cost_chart(daily: Sequence[tuple[date, float | None]], theme: Theme, rows: int) -> list[RenderableType]:
-    """'Cost per day' with the peak, then a column per day, the scale cut at the 95th percentile."""
-    known = [(day, usd) for day, usd in daily if usd is not None]
-    if not known:
+def _cost_chart(daily: Sequence[tuple[date, float | None]], per_day: Money | None, theme: Theme, width: int,
+                rows: int) -> list[RenderableType]:
+    """'Cost per day · $3.56 per active day · peak $14.80 on Dec 2', then a column per day, the scale cut at the
+    95th percentile. The chart keeps the newest days that fit in `width`, also in a wider terminal, and the peak is
+    the highest of those. A note that does not fit on the line is left out, the peak first: the chart marks a peak
+    above its scale itself."""
+    if all(usd is None for _, usd in daily):
         return [Text.assemble("Cost per day", (" · no data", theme.muted), no_wrap=True, overflow="ellipsis")]
-    day, peak = max(known, key=lambda item: item[1])  # the first day of the peak
-    note = f" · peak {fmt_usd(peak)} on {fmt_day(day)}" if peak > 0 else " · nothing spent"
-    return [Text.assemble("Cost per day", (note, theme.muted), no_wrap=True, overflow="ellipsis"),
-            ColumnChart(daily, height=rows, theme=theme, value_fmt=lambda usd: fmt_metric("cost", usd, whole=True))]
+    chart = ColumnChart(daily, height=rows, theme=theme, value_fmt=lambda usd: fmt_metric("cost", usd, whole=True))
+    drawn = daily[len(daily) - min(len(daily), max(0, width - chart.label_width - 2)):]  # as ColumnChart keeps them
+    notes = [] if per_day is None else [f"{fmt_usd(per_day.usd, partial=per_day.partial)} per active day"]
+    known = [(day, usd) for day, usd in drawn if usd is not None]
+    if known:
+        day, peak = max(known, key=lambda item: item[1])  # the first day of the peak
+        notes.append(f"peak {fmt_usd(peak)} on {fmt_day(day)}" if peak > 0 else "nothing spent")
+    line = Text("Cost per day", no_wrap=True, overflow="ellipsis")
+    for note in notes:
+        if line.cell_len + 3 + cell_len(note) > width:
+            break
+        line.append(f" · {note}", style=theme.muted)
+    return [line, Constrain(chart, width)]
 
 
-def _calendar(ov: Overview, theme: Theme) -> CalendarHeatmap:
-    """The year's calendar, its legend in the format of `ccstat time`'s for the same metric."""
-    first, last = ov.heatmap_start, ov.heatmap_end
-    label = (f"Activity · {PER_DAY[ov.heatmap_metric]} · {fmt_day(first)}, {first.year} – "
-             f"{fmt_day(last)}, {last.year}")
-    return CalendarHeatmap(ov.heatmap, start=first, end=last, theme=theme,
-                           legend_fmt=lambda value: fmt_metric(ov.heatmap_metric, value), label=label)
+def _calendar(ov: Overview, theme: Theme, width: int) -> CalendarHeatmap:
+    """The year's calendar, its legend in the format of `ccstat time`'s for the same metric, and its label naming
+    the days it draws in `width` columns."""
+    first, last = _drawn_from(ov.heatmap_start, ov.heatmap_end, width), ov.heatmap_end
+    days = f"{fmt_day(first)} – {fmt_day(last)}, {last.year}" if first.year == last.year else (
+        f"{fmt_day(first)}, {first.year} – {fmt_day(last)}, {last.year}")
+    return CalendarHeatmap(ov.heatmap, start=ov.heatmap_start, end=last, theme=theme,
+                           legend_fmt=lambda value: fmt_metric(ov.heatmap_metric, value),
+                           label=f"Activity · {PER_DAY[ov.heatmap_metric]} · {days}")
+
+
+def _drawn_from(start: date, end: date, width: int) -> date:
+    """The first day that a calendar of start..end draws in `width` columns. CalendarHeatmap keeps the newest
+    weeks that fit, a week in two cells after the row labels, from the Monday of `start`'s week."""
+    monday = start - timedelta(days=start.weekday())
+    weeks = (end - monday).days // 7 + 1
+    shown = min(weeks, max(1, (width - ROW_LABEL + 1) // 2))
+    return max(start, monday + timedelta(weeks=weeks - shown))
 
 
 def _projects(rows: Sequence[ProjectRow], theme: Theme, width: int) -> list[RenderableType]:
@@ -253,8 +280,7 @@ def _projects(rows: Sequence[ProjectRow], theme: Theme, width: int) -> list[Rend
         Column("", [Bar(row.share, 1.0, BAR_WIDTH, style=theme.accent) for row in rows], BAR_WIDTH, drop=4),
         Column.of("Sessions", [fmt_int(row.sessions) for row in rows], right=True, drop=5),
         Column.of("Ctx p90", [_context(row.ctx_p90, theme) for row in rows], right=True, drop=2),
-        Column.of("Lines", [lines_text(row.lines_added, row.lines_removed, theme) for row in rows], right=True,
-                  drop=3),
+        *lines_columns([row.lines_added for row in rows], [row.lines_removed for row in rows], theme, drop=3),
         Column.of("Files", [fmt_int(row.files) for row in rows], right=True, drop=1),
         Column("12 weeks", [Sparkline(row.weekly, width=TREND_WEEKS, style=theme.muted, last_style=theme.accent)
                             for row in rows], TREND_WEEKS),
@@ -269,11 +295,10 @@ def _context(p90: float | None, theme: Theme) -> Text:
     return Text(f"{fmt_pct(p90)}  ")
 
 
-def _models(models: Sequence[tuple[str, float]], theme: Theme, width: int) -> list[RenderableType]:
-    """The models' shares of the cost, each bar in the colour of the model's family."""
+def _models(models: Sequence[ModelShare], theme: Theme, width: int) -> list[RenderableType]:
+    """The models' shares of the cost, each bar in the colour of the model's family in the price table."""
     other = theme.family["other"]
-    return _shares("Models", [(name, share, theme.family.get(name.split("-")[0], other)) for name, share in models],
-                   width)
+    return _shares("Models", [(m.model, m.share, theme.family.get(m.family, other)) for m in models], width)
 
 
 def _spend(mix: Sequence[tuple[str, float]], theme: Theme, width: int) -> list[RenderableType]:
@@ -320,11 +345,16 @@ def _wrapped(label: str, items: Sequence[Text], width: int) -> list[Text]:
 
 
 def _fast(fast: Money | None, theme: Theme, width: int) -> list[Text]:
-    """What fast mode cost, which a subscription bills apart from the plan; nothing when it was not used."""
+    """One line: what fast mode cost and, when it fits, that a subscription bills it apart from the plan; nothing
+    when it was not used."""
     if fast is None:
         return []
-    cost = Text.assemble((fmt_usd(fast.usd, partial=fast.partial), "bold"), " of the cost")
-    return _wrapped("Fast mode", [cost, Text("billed separately on a subscription", style=theme.muted)], width)
+    line = Text.assemble("Fast mode".ljust(LABEL), (fmt_usd(fast.usd, partial=fast.partial), "bold"), " of the cost",
+                         no_wrap=True, overflow="ellipsis")
+    note = " · billed separately on a subscription"
+    if line.cell_len + cell_len(note) <= width:
+        line.append(note, style=theme.muted)
+    return [line]
 
 
 def _limits(limits: LimitsSummary | None, days: int, theme: Theme, width: int) -> list[Text]:
@@ -344,17 +374,15 @@ def _limits(limits: LimitsSummary | None, days: int, theme: Theme, width: int) -
 
 
 def _verdict(verdict: Verdict | None, theme: Theme, width: int) -> list[Text]:
-    """'Verdict     limits ✗ · quality ▲ · autonomy ✓ · spend ▲ $95.00 per active day': each dimension's status;
-    nothing without a verdict."""
+    """'Verdict     limits ✗ · quality ▲ · autonomy ✓ · spend ▲': each dimension's status and nothing else, so no
+    figure beside a mark reads as its reason (the cost per active day heads the cost chart); nothing without a
+    verdict."""
     if verdict is None:
         return []
     marks = []
     for dimension in (d for d in DIMENSIONS if d in verdict.dims):
         status = verdict.dims[dimension]
-        mark = Text.assemble(f"{dimension} ", (BADGES[status][0], STATUS[status]))
-        if dimension == "spend" and verdict.spend_per_day is not None:
-            mark.append(f" {fmt_usd(verdict.spend_per_day)} per active day")
-        marks.append(mark)
+        marks.append(Text.assemble(f"{dimension} ", (BADGES[status][0], STATUS[status])))
     return _wrapped("Verdict", marks, width)
 
 

@@ -60,8 +60,8 @@ CHECKS = [
     CheckResult(id="A1", dimension="spend", title="cache hit rate", status="good", value_text="97%",
                 target_text="90% or more", advice="long sessions reuse the cache well", impact=0.9, link=None),
 ]
-VERDICT = Verdict(dims={"limits": "fix", "quality": "watch", "autonomy": "good", "spend": "watch"},
-                  spend_per_day=95.0, top=CHECKS, results=CHECKS)
+VERDICT = Verdict(dims={"limits": "fix", "quality": "watch", "autonomy": "good", "spend": "watch"}, top=CHECKS,
+                  results=CHECKS)
 # Opus 5.5 with a long-prompt tier as well as fast rates, neither a multiple of the list rates, so the spend by kind
 # of token shows which of the three a response paid.
 TIERED = PriceTable("2026-12-01", [ModelPrice(
@@ -224,8 +224,9 @@ def test_overview_kpis_sum_costs_sessions_and_tokens(archive):
     assert (active.value, active.spark) == ("2 of 7 · streak 1", [0, 0, 0, 0, 1, 0, 2])
     assert [(row.label, row.cost.usd) for row in ov.top_projects] == [("alpha", pytest.approx(2.06)),
                                                                      ("beta", pytest.approx(0.55))]
-    assert [name for name, _ in ov.models] == ["opus-5-5", "sonnet-5-5"]
-    assert [share for _, share in ov.models] == pytest.approx([2.06 / 2.61, 0.55 / 2.61])
+    assert [(m.model, m.family) for m in ov.models] == [("opus-5-5", "opus"), ("sonnet-5-5", "sonnet")]
+    assert [m.share for m in ov.models] == pytest.approx([2.06 / 2.61, 0.55 / 2.61])
+    assert ov.cost_per_active_day == Money(pytest.approx(2.61 / 2), False)  # prompts on Nov 30 and Dec 2
     assert [kind for kind, _ in ov.spend_mix] == ["output", "cache read", "cache write", "input"]
     assert [share for _, share in ov.spend_mix] == pytest.approx([2.5 / 2.61, 0.07 / 2.61, 0.04 / 2.61, 0])
     assert (ov.fast, ov.limits, ov.verdict) == (None, None, None)  # no fast mode; Tasks 12 and 11 fill the others
@@ -258,10 +259,11 @@ def test_models_are_ranked_by_cost_with_the_rest_as_other_and_spend_follows_the_
 
     ov = overview(archive(build), "7d")
 
-    assert [name for name, _ in ov.models] == ["opus-5-5", "fable-5-2", "sonnet-5-5", "other"]
+    assert [(m.model, m.family) for m in ov.models] == [("opus-5-5", "opus"), ("fable-5-2", "fable"),
+                                                        ("sonnet-5-5", "sonnet"), ("other", "other")]
     haiku = 0.5 + (150_000 * 0.5 + 10_000 * 2.5) / 1e6  # the long-prompt rates: $0.50 and $2.50 per million
     total = 8 + 4 + 2 + haiku
-    assert [share for _, share in ov.models] == pytest.approx([8 / total, 4 / total, 2 / total, haiku / total])
+    assert [m.share for m in ov.models] == pytest.approx([8 / total, 4 / total, 2 / total, haiku / total])
     assert kpi(ov, "cost").value == f"${total:.2f}+"  # a model without a price makes the cost a lower bound
     assert dict(ov.spend_mix) == pytest.approx({"output": (total - 0.075) / total, "cache read": 0,
                                                 "cache write": 0, "input": 0.075 / total})
@@ -383,13 +385,18 @@ def test_overview_json_matches_screen_numbers(fake_claude, ccstat):
     assert f"{active['active']} of {active['days']} · streak {active['streak']}" in screen
     peak = max(document["daily_cost"], key=lambda day: day["usd"])
     assert (peak["day"], fmt_usd(peak["usd"])) == ("2026-11-30", "$2.06")
-    assert line_of(screen, "Cost per day") == "Cost per day · peak $2.06 on Nov 30"
+    per_day = document["cost_per_active_day"]
+    assert per_day == {"usd": pytest.approx(2.61 / 2), "partial": False}
+    assert line_of(screen, "Cost per day") == (f"Cost per day · {fmt_usd(per_day['usd'])} per active day · "
+                                               "peak $2.06 on Nov 30")
     for row in document["top_projects"]:
         cells = line_of(screen, row["label"]).split()
         assert cells[:2] == [row["label"], fmt_usd(row["cost"]["usd"])] and str(row["sessions"]) in cells
     models = line_of(screen, "Models")
     assert all(f"{model['model']} " in models and f" {fmt_pct(model['share'])}" in models
                for model in document["models"])
+    assert [(model["model"], model["family"]) for model in document["models"]] == [("opus-5-5", "opus"),
+                                                                                  ("sonnet-5-5", "sonnet")]
     spend = line_of(screen, "Spend by")
     assert all(f" {fmt_pct(part['share'])}" in spend for part in document["spend_mix"] if part["share"] >= 0.005)
     assert "input" not in spend  # no input tokens were paid for: a part of nothing is left out
@@ -436,13 +443,22 @@ def test_csv_is_refused_with_a_pointer_to_the_tables(ccstat):
 
 @pytest.mark.parametrize("width", [60, 80, 100, 120])
 def test_overview_renders_at_60_80_100_120_columns(demo, golden, width):
-    text = draw(overview(demo), width)
+    ov = overview(demo)
+    text = draw(ov, width)
+    full = draw(replace(ov, fast=Money(usd=1.5, partial=False), limits=LIMITS, verdict=VERDICT), width)
 
     golden(f"overview_{width}", text)
-    lines = text.splitlines()
-    assert max(len(line) for line in lines) <= width  # golden() ignores trailing spaces, so check the width
-    assert len(lines) <= (40 if width >= 92 else 45)
-    assert "API-equivalent at list price" in text
+    budget = 40 if width >= 92 else 45
+    for shown in (text, full):  # the demo, and with every optional line: fast mode, two lines of limits, a verdict
+        lines = shown.splitlines()
+        assert max(len(line) for line in lines) <= width  # golden() ignores trailing spaces, so check the width
+        assert len(lines) <= budget, (width, len(lines))
+        assert "API-equivalent at list price" in shown
+    assert [line[:12].strip() for line in full.splitlines() if line.startswith(("Fast", "Limits", "Verdict"))] == [
+        "Fast mode", "Limits", "Verdict"]
+    rows = text.splitlines()[text.splitlines().index(line_of(text, "Verdict")) + 1:]
+    shown = ov.verdict.top[:len(rows)]
+    assert rows and all(f"{r.title}: {r.value_text}" in row for r, row in zip(shown, rows, strict=True))  # whole
 
 
 def test_the_calendar_legend_prints_each_metric_as_ccstat_time_does(demo):
@@ -474,6 +490,86 @@ def test_the_themes_change_the_colours_and_nothing_else(demo):
     assert "38;2;27;100;190" in dark  # #1b64be, the dark calendar's lowest level
 
 
+def test_the_cost_per_active_day_heads_the_daily_chart_with_its_partial_flag(archive):
+    def build(fake):
+        s = fake.session("/work/alpha")
+        for day in (1, 2):
+            s.prompt(at(12, day))
+            s.assistant(at(12, day), output=100_000)  # $2.00 on each of two days
+        s.assistant(at(12, 2, 11), model="claude-future-9", output=1_000)  # no price: the cost is a lower bound
+
+    ov = overview(archive(build), "7d")
+
+    assert ov.cost_per_active_day == Money(pytest.approx(2.0), True)
+    assert overview_to_json(ov)["cost_per_active_day"] == {"usd": pytest.approx(2.0), "partial": True}
+    assert line_of(draw(ov, 100), "Cost per day") == "Cost per day · $2.00+ per active day · peak $2.00 on Dec 1"
+    # Where the line is short, the amount stays and the peak goes: the chart marks a peak above its scale itself.
+    assert line_of(draw(ov, 40), "Cost per day") == "Cost per day · $2.00+ per active day"
+
+
+def test_the_calendar_label_names_the_weeks_it_draws(demo):
+    ov = overview(demo)  # the year from Dec 3, 2025: 53 weeks from Monday, Dec 1, 2025
+
+    assert line_of(draw(ov, 120), "Activity") == "Activity · prompts per day · Dec 3, 2025 – Dec 2, 2026"
+    assert line_of(draw(ov, 80), "Activity") == "Activity · prompts per day · Mar 16 – Dec 2, 2026"  # 38 weeks
+    assert line_of(draw(ov, 60), "Activity") == "Activity · prompts per day · May 25 – Dec 2, 2026"  # 28 weeks
+    by_lines = draw(build_overview(Dataset.load(demo, last("30d"), PRICES),
+                                   Dataset.load(demo, YEAR, PRICES, with_previous=False), metric="lines"), 60)
+    assert line_of(by_lines, "Activity") == "Activity · lines changed per day · May 25 – Dec 2, 2026"  # not cut
+
+
+def test_the_cost_peak_is_the_highest_of_the_days_the_chart_draws(archive):
+    def build(fake):
+        s = fake.session("/work/alpha")
+        for when, output in ((at(8, 6), 1_500_000), (at(9, 10), 1_000_000), (at(11, 20), 100_000),
+                             (at(12, 1), 50_000)):  # $30, $20, $2 and $1
+            s.prompt(when)
+            s.assistant(when, output=output)
+
+    store = archive(build)
+    quarter = overview(store, "90d")  # Sep 4 – Dec 2: 90 columns after an axis of 5
+
+    assert line_of(draw(quarter, 120), "Cost per day").endswith(" · peak $20.00 on Sep 10")  # every day is drawn
+    assert line_of(draw(quarter, 60), "Cost per day").endswith(" · peak $2.00 on Nov 20")  # the newest 55 are
+    # A terminal wider than 120 columns gets the layout of 120: the chart too, so its newest 115 days from Aug 10.
+    wide = draw(overview(store, "120d"), 200)
+    assert line_of(wide, "Cost per day").endswith(" · peak $20.00 on Sep 10")
+    assert max(len(line) for line in wide.splitlines()) <= 120
+
+
+def test_model_colours_follow_the_family_in_the_price_table(archive):
+    """A model's bar takes its family's colour from the price table, not from the first word of its id."""
+    nova = ModelPrice(id="claude-nova-1", display="Nova 1", family="sonnet", context_window=1_000_000,
+                      rates=Rates(4, 20, 5, 8, 0.2), long_prompt=None, fast=None, fast_until=None, geo_multiplier=False)
+    table = PriceTable("2026-12-01", [*TIERED.models(), nova])
+
+    def build(fake):
+        s = fake.session("/work/alpha")
+        s.prompt(at(12, 1))
+        s.assistant(at(12, 1), output=300_000)  # Opus: $6.00
+        s.assistant(at(12, 1, 11), model="claude-nova-1", output=100_000)  # of the sonnet family: $2.00
+
+    store = archive(build)
+    ov = build_overview(Dataset.load(store, last("7d"), table), Dataset.load(store, YEAR, table, with_previous=False))
+    console = make_console(color="always", width=120, record=True, file=io.StringIO(), env={"COLORTERM": "truecolor"})
+    console.print(render_overview(ov, DARK, width=120))
+    models = next(line for line in console.file.getvalue().splitlines() if "Models" in line)
+
+    assert [(m.model, m.family) for m in ov.models] == [("opus-5-5", "opus"), ("nova-1", "sonnet")]
+    sonnet = DARK.family["sonnet"].lstrip("#")  # 'nova' is no family: by its id it would take the grey of 'other'
+    rgb = ";".join(str(int(sonnet[i:i + 2], 16)) for i in (0, 2, 4))
+    assert re.search(rf"nova-1 .*?\x1b\[38;2;{rgb}m█", models), models
+
+
+def test_top_projects_show_the_lines_added_and_removed_in_two_columns(demo):
+    text = draw(overview(demo), 120)
+    header, row = line_of(text, "Top projects"), line_of(text, "payments-api")
+
+    assert "  +Lines  −Lines  " in header  # − is the minus sign, U+2212
+    for title, cell in (("+Lines", "+523"), ("−Lines", "−55")):  # right-aligned, so the digits line up
+        assert row.index(cell) + len(cell) == header.index(title) + len(title)
+
+
 def test_overview_compact_fits_24_rows(demo, golden):
     ov = overview(demo)
     full = replace(ov, fast=Money(usd=1.5, partial=False), limits=LIMITS, verdict=VERDICT)  # every optional line
@@ -503,7 +599,10 @@ def test_limits_and_verdict_show_once_their_tasks_provide_them(archive):
     limits = line_of(text, "Limits")
     assert limits.startswith("Limits      5h peak 92% (Nov 28) · weekly peak 71% · 9 limit hits in 7 days")
     assert limits.endswith("see ccstat limits")
-    assert line_of(text, "Verdict") == "Verdict     limits ✗ · quality ▲ · autonomy ✓ · spend ▲ $95.00 per active day"
+    # The badges alone: an amount beside spend's would read as the reason for its mark. It heads the cost chart.
+    assert line_of(text, "Verdict") == "Verdict     limits ✗ · quality ▲ · autonomy ✓ · spend ▲"
+    per_day = fmt_usd(ov.cost_per_active_day.usd)
+    assert line_of(text, "Cost per day") == f"Cost per day · {per_day} per active day · peak $2.06 on Nov 30"
     rows = text.splitlines()[text.splitlines().index(line_of(text, "Verdict")) + 1:]
     assert [row.split()[:3] for row in rows] == [["✗", "FIX", "limits"], ["▲", "WATCH", "quality"],
                                                  ["✓", "GOOD", "spend"]]
@@ -528,8 +627,9 @@ def test_no_advice_leaves_out_the_verdict(fake_claude, ccstat):
     assert "no_advice" not in vars(parser.parse_args(["overview"]))  # the command reads it as False
     screen = ccstat().splitlines()
     block = screen.index(line_of("\n".join(screen), "Verdict"))
-    assert [row.split()[:2] for row in screen[block + 1:]] == [["✓", "GOOD"]]  # a strength under the verdict
+    assert [row.split()[:2] for row in screen[block + 1:]] == [["✓", "GOOD"]] * 3  # nothing fails: strengths
     assert ccstat(no_advice=True).splitlines() == screen[:block]  # the verdict and its results, and nothing else
+    assert "per active day" in line_of("\n".join(screen[:block]), "Cost per day")  # a fact of the cost, kept
     assert json.loads(ccstat(json=True, no_advice=True))["verdict"] is None
 
 

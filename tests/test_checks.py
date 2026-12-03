@@ -1,8 +1,9 @@
 """The habit checks of spec §6.6 and the verdict that the overview shows: every check's good, watch, fix and N/A on
-synthetic transcripts; each dimension's worst status with data; the results shown first and the rule that keeps a
-small problem out of them; spend that never gives fix; a refusal that is never good; a cache rebuilt after a pause
-longer than the TTL its request asked for, in the main thread and in each agent; muted checks; and the rules file
-with its thresholds, texts and links."""
+synthetic transcripts; each dimension's worst status with data; the results shown first (the worst problem of each
+failing dimension, then strengths), A0 behind every other watch, and the rule that keeps a small problem out of them;
+spend that never gives fix; a refusal that is never good; texts that fit the overview's column; a cache rebuilt
+after a pause longer than the TTL its request asked for, in the main thread and in each agent; muted checks; and the
+rules file with its thresholds, texts and links."""
 
 from __future__ import annotations
 
@@ -13,14 +14,17 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from rich.cells import cell_len
 
 from builders import FakeClaude, SessionWriter
 from ccstat.ingest.store import Store
 from ccstat.ingest.sync import sync
-from ccstat.metrics.checks import DIMENSIONS, CheckResult, load_rules, run_checks, verdict
+from ccstat.metrics.aggregate import Money
+from ccstat.metrics.checks import DIMENSIONS, CheckResult, cost_per_active_day, load_rules, run_checks, verdict
 from ccstat.metrics.dataset import Dataset
 from ccstat.metrics.period import Period, parse_period
 from ccstat.pricing import PriceTable
+from ccstat.render.screens.overview import FINDING_WIDTH
 
 NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
 PERIOD = parse_period(period="28d", since=None, until=None, now=NOW, tz=UTC, data_start=None)  # Nov 5 – Dec 2
@@ -114,6 +118,11 @@ def by_id(results: list[CheckResult]) -> dict[str, CheckResult]:
     return {result.id: result for result in results}
 
 
+def finding(result: CheckResult) -> str:
+    """What the overview prints of a result in its finding column."""
+    return f"{result.title}: {result.value_text}"
+
+
 # What each check gets to see
 
 
@@ -155,9 +164,9 @@ def after_edits(checked: int, sessions: int = 10) -> Build:
 
 
 def tool_errors(failed: int, edits: int = 30, *, server: tuple[int, int] = (0, 0), path: str = CODE,
-                rejected: bool = True) -> Build:
+                rejected: bool = True, name: str = "github") -> Build:
     """Ten sessions that edit `path` `edits` times, the first `failed` edits failing; one more edit the person
-    rejected, which is no failure of the tool; and `server` = (calls, failures) of the github MCP server."""
+    rejected, which is no failure of the tool; and `server` = (calls, failures) of the MCP server `name`."""
     def build(u: Usage) -> None:
         sessions = u.sessions(10)
         for n in range(edits):
@@ -168,7 +177,7 @@ def tool_errors(failed: int, edits: int = 30, *, server: tuple[int, int] = (0, 0
         calls, failures = server
         for n in range(calls):
             s = sessions[n % 10]
-            call(s, u.at(s, 40 + n // 10), "mcp__github__get_issue", {"number": n}, error=n < failures)
+            call(s, u.at(s, 40 + n // 10), f"mcp__{name}__get_issue", {"number": n}, error=n < failures)
     return build
 
 
@@ -229,8 +238,8 @@ def rebuilt(cold: int, *, pause: int = 90, times: int = 1, sessions: int = 10) -
 
 CASES = [
     ("L1", "good", limit_hits(0, 0), "none"),
-    ("L1", "watch", limit_hits(3, 1), "1.0 a week (5h 0.8, weekly 0.2)"),  # 4 in 4 weeks
-    ("L1", "fix", limit_hits(15, 5), "5.0 a week (5h 3.8, weekly 1.2)"),
+    ("L1", "watch", limit_hits(3, 1), "1.0 a week"),  # 4 in 4 weeks; the advice splits them by window
+    ("L1", "fix", limit_hits(15, 5), "5.0 a week"),
     ("L1", "na", limit_hits(15, 5, sessions=9), "not enough data"),  # fewer than 10 sessions
     ("A3", "good", efforts(0), "0% of usage"),
     ("A3", "watch", efforts(3), "30% of usage"),
@@ -245,7 +254,7 @@ CASES = [
     ("D1", "good", tool_errors(0), "edits 0%"),  # the rejected edit is no failure
     ("D1", "watch", tool_errors(1), "edits 3.3%"),
     ("D1", "fix", tool_errors(2), "edits 6.7%"),
-    ("D1", "fix", tool_errors(0, server=(20, 3)), "edits 0%, github 15%"),
+    ("D1", "fix", tool_errors(0, server=(20, 3)), "edits 0%, MCP 15%"),  # the advice names the server
     ("D1", "na", tool_errors(0, edits=29), "not enough data"),  # nor does the rejected edit count as a call
     ("E1", "good", permission_prompts(0), "0 in 100 calls"),
     ("E1", "watch", permission_prompts(1, calls=50), "2.0 in 100 calls"),
@@ -283,6 +292,26 @@ def test_each_check_good_watch_fix_and_na(dataset, check, status, build, value):
     else:
         assert result.advice
     assert 0.0 <= result.impact <= 1.0
+    # Whatever the overview may show (a result with data) fits its finding column whole, without '…'.
+    assert all(cell_len(finding(r)) <= FINDING_WIDTH for r in results.values() if r.status != "na"), [
+        finding(r) for r in results.values() if r.status != "na"]
+
+
+def test_finding_texts_fit_the_overview_column_and_the_advice_carries_the_detail(dataset):
+    """L1 at a high rate keeps its split by window for the advice, and D1 names a long MCP server there too, so
+    their texts stay short whatever the numbers and the names."""
+    def busy(u: Usage) -> None:
+        limit_hits(40, 17)(u)  # 14 a week: 10 for the 5-hour window, 4.2 for the weekly one
+        tool_errors(0, server=(20, 3), name="plugin_playwright_playwright")(u)
+
+    results = by_id(run_checks(dataset(busy)))
+    rules = load_rules()["checks"]
+
+    l1, d1 = results["L1"], results["D1"]
+    assert (l1.status, l1.value_text, l1.advice) == ("fix", "14 a week", f"5h 10, weekly 4.2: {rules['L1']['advice']}")
+    assert (d1.status, d1.value_text, d1.advice) == (
+        "fix", "edits 0%, MCP 15%", "check plugin_playwright_playwright in /mcp, or use its CLI")
+    assert all(cell_len(finding(r)) <= FINDING_WIDTH for r in results.values() if r.status != "na")
 
 
 def test_a_status_judges_the_number_its_text_shows(dataset):
@@ -312,8 +341,8 @@ def test_a_refusal_is_never_good_however_long_the_period(dataset):
 
     result = by_id(run_checks(dataset(build, HALF_YEAR)))["L1"]
 
-    assert (result.status, result.value_text) == ("watch", "<0.1 a week (5h <0.1)")
-    assert result.advice == load_rules()["checks"]["L1"]["advice"]
+    assert (result.status, result.value_text) == ("watch", "<0.1 a week")
+    assert result.advice == f"5h <0.1: {load_rules()['checks']['L1']['advice']}"
 
 
 def test_tool_errors_advise_on_the_part_that_fails(dataset):
@@ -321,7 +350,8 @@ def test_tool_errors_advise_on_the_part_that_fails(dataset):
     edits = by_id(run_checks(dataset(tool_errors(2))))["D1"]
     server = by_id(run_checks(dataset(tool_errors(0, server=(20, 3)))))["D1"]
 
-    assert (edits.advice, server.advice) == (rules["edits"]["advice"], rules["mcp"]["advice"])
+    assert (edits.advice, server.advice) == (rules["edits"]["advice"], rules["mcp"]["advice"].format(server="github"))
+    assert server.advice == "check github in /mcp, or use its CLI"
 
 
 def test_a_session_counts_the_edits_and_checks_of_its_agents(dataset):
@@ -406,20 +436,73 @@ def test_verdict_dimension_is_worst_status_with_data(dataset):
     assert quiet.dims == {"limits": "good", "quality": "na", "autonomy": "na", "spend": "good"}
 
 
-def test_top_shows_the_worst_by_status_and_impact_then_the_best_strength(dataset):
-    def refused_first_session(at_max: int) -> Build:
+def test_top_shows_the_worst_problem_of_each_failing_dimension_then_strengths(dataset):
+    def refused_first_session(at_max: int, *, rebuild: bool = False) -> Build:
         def build(u: Usage) -> None:
             first, *_ = [u.session(effort="max" if n < at_max else "high") for n in range(10)]
-            for n in range(20):  # 5 a week, all in the first session, a tenth of the cost: fix
+            for n in range(20):  # 5 a week, all in the first session: fix
                 first.api_error(u.at(first, 5 + n))
+            if rebuild:  # back after 90 minutes to rebuild the cache: $0.234 of $1.05, fix
+                reply(first, u.at(first, 90), effort="max", read=0, cw1h=30_000)
         return build
 
     two_fixes = verdict(dataset(refused_first_session(6)))  # max effort: 60% of usage, fix
     a_fix_and_a_watch = verdict(dataset(refused_first_session(3)))  # 30%, watch
+    # As seen on real data: two fixes of the limits used to take both places, so spend's reason never showed.
+    with_spend = verdict(dataset(refused_first_session(6, rebuild=True)))
 
-    assert [(r.id, r.status) for r in two_fixes.top] == [("A3", "fix"), ("L1", "fix"), ("A2", "good")]
-    assert [r.impact for r in two_fixes.top] == pytest.approx([0.6, 0.1, 1.0])
-    assert [(r.id, r.status) for r in a_fix_and_a_watch.top] == [("L1", "fix"), ("A3", "watch"), ("A2", "good")]
+    assert [(r.id, r.status) for r in two_fixes.top] == [("A3", "fix"), ("A2", "good")]  # one problem a dimension
+    assert [r.impact for r in two_fixes.top] == pytest.approx([0.6, 1.0])
+    assert [(r.id, r.status) for r in a_fix_and_a_watch.top] == [("L1", "fix"), ("A2", "good")]  # fix before watch
+    assert with_spend.dims == {"limits": "fix", "quality": "na", "autonomy": "na", "spend": "fix"}
+    assert [(r.id, r.impact) for r in with_spend.results if r.status == "fix"] == [
+        ("L1", pytest.approx(0.339 / 1.05)), ("A3", pytest.approx(0.734 / 1.05)), ("A2", pytest.approx(0.234 / 1.05))]
+    assert [(r.id, r.status) for r in with_spend.top] == [("A3", "fix"), ("A2", "fix")]  # A0's good is no strength
+
+
+def test_top_shows_at_most_three_problems_and_fills_the_rest_with_strengths(dataset):
+    def failing(u: Usage) -> None:
+        """Ten sessions of five replies, so that all four dimensions fail: max effort in the first reply of four of
+        them (14% of usage, watch), a test before the edit of code but none after it (C1 fix), a read allowed by
+        hand in each (E1 fix), and cache hits of 85% in all (A1 watch)."""
+        for n in range(10):
+            s = u.session(effort="max" if n < 4 else "high", **hits(0.70))
+            bash(s, u.at(s, 1), "pytest -q")
+            edit(s, u.at(s, 2))
+            call(s, u.at(s, 3), "Read", {"file_path": CODE}, decision=("accept", "user_temporary"))
+            reply(s, u.at(s, 4), **hits(0.70))
+
+    found = verdict(dataset(failing))
+    calm = verdict(dataset(efforts(0)))  # ten replies: nothing fails
+
+    assert found.dims == {"limits": "watch", "quality": "fix", "autonomy": "fix", "spend": "watch"}
+    assert [(r.id, r.status, r.impact) for r in found.top] == [  # fix before watch, the larger impact first
+        ("C1", "fix", pytest.approx(1.0)), ("E1", "fix", pytest.approx(1.0)), ("A1", "watch", pytest.approx(1.0))]
+    assert by_id(found.results)["A3"].status == "watch"  # the fourth failing dimension: no place left for it
+    # Nothing fails: the strengths take the places. A0's good is none of them: it is a reference figure, no habit.
+    assert [(r.id, r.status) for r in calm.top] == [("A3", "good"), ("A2", "good"), ("L1", "good")]
+
+
+def test_spend_per_active_day_ranks_after_every_other_watch(dataset):
+    def costly(at_max: int = 0, *, back: int = 0) -> Build:
+        """Ten sessions on days of their own, $40 of output each, the first `at_max` at max effort; the first `back`
+        come back after 90 minutes to rebuild a cache of 1M tokens, $7.80 more than a read of it."""
+        def build(u: Usage) -> None:
+            for n in range(10):
+                s = u.session(effort="max" if n < at_max else "high", output=2_000_000, read=0, cw1h=0)
+                if n < back:
+                    reply(s, u.at(s, 90), read=0, cw1h=1_000_000, output=1_000)
+        return build
+
+    with_effort = verdict(dataset(costly(at_max=3)))  # max effort: 30% of usage, watch; $40 a day, watch
+    with_rebuilds = verdict(dataset(costly(back=5)))  # rebuilds: 8.9% of the cost, five times, watch
+
+    assert {r.id: r.status for r in with_effort.results if r.status == "watch"} == {"A3": "watch", "A0": "watch"}
+    assert by_id(with_effort.results)["A0"].impact == 1.0  # all of the usage, and still after the A3 of 30%
+    assert [(r.id, r.status) for r in with_effort.top] == [("A3", "watch"), ("A0", "watch"), ("A2", "good")]
+    assert {r.id for r in with_rebuilds.results if r.status == "watch"} == {"A0", "A2"}
+    assert [(r.id, r.status) for r in with_rebuilds.top] == [("A2", "watch"), ("A3", "good"), ("L1", "good")]  # the
+    # reason of spend's mark rather than A0, and strengths in the places left
 
 
 def test_a_problem_is_advised_when_it_is_a_tenth_of_the_usage_or_repeats_five_times(dataset):
@@ -427,8 +510,8 @@ def test_a_problem_is_advised_when_it_is_a_tenth_of_the_usage_or_repeats_five_ti
     often = verdict(dataset(rebuilt(1_000, times=5)))  # 4.2%, five times
 
     assert by_id(once.results)["A2"].impact == pytest.approx(0.039 / 0.85)
-    assert (once.dims["spend"], [r.id for r in once.top]) == ("watch", ["A3"])  # only the strength
-    assert (often.dims["spend"], [r.id for r in often.top]) == ("watch", ["A2", "A3"])
+    assert (once.dims["spend"], [r.id for r in once.top]) == ("watch", ["A3", "L1"])  # only strengths
+    assert (often.dims["spend"], [r.id for r in often.top]) == ("watch", ["A2", "A3", "L1"])
 
 
 def test_verdict_is_none_when_no_check_has_enough_data(dataset):
@@ -439,13 +522,28 @@ def test_verdict_is_none_when_no_check_has_enough_data(dataset):
 
 
 def test_large_spend_never_gives_fix(dataset):
-    found = verdict(dataset(spend(10_000)))  # $10,000 on each active day
+    ds = dataset(spend(10_000))  # $10,000 on each active day
+    found = verdict(ds)
     a0 = by_id(found.results)["A0"]
 
     assert (a0.status, a0.value_text, a0.impact) == ("watch", "$10,000", 1.0)
     assert found.dims["spend"] == "watch"
-    assert found.spend_per_day == pytest.approx(10_000)
+    assert cost_per_active_day(ds) == Money(pytest.approx(10_000), False)  # the amount A0 judges
     assert "fix" not in load_rules()["checks"]["A0"]
+
+
+def test_cost_per_active_day_is_a_lower_bound_with_an_unpriced_model(dataset):
+    def build(u: Usage) -> None:
+        spend(1)(u)  # ten days of $1.00
+        s = u.session()  # an eleventh day: a reply of $0.079, then one of a model without a price
+        s.assistant(u.at(s, 1), model="claude-future-9", output=1_000)
+
+    ds = dataset(build)
+    a0 = by_id(run_checks(ds))["A0"]
+
+    assert cost_per_active_day(ds) == Money(pytest.approx((10 + 0.079) / 11), True)
+    assert a0.value_text == "$0.92+"
+    assert cost_per_active_day(dataset(lambda u: None)) is None  # no prompt in the period: no active day
 
 
 def test_muted_checks_are_skipped(dataset, monkeypatch):
@@ -457,9 +555,8 @@ def test_muted_checks_are_skipped(dataset, monkeypatch):
 
     assert [r.id for r in run_checks(ds)] == [r.id for r in found.results] == ["L1", "L2", "E1", "A0", "A1", "A2"]
     assert "quality" not in found.dims  # every check of it is muted: nothing to show, not even N/A
-    assert found.spend_per_day is not None
     monkeypatch.setenv("CCSTAT_MUTE", "A0")
-    assert verdict(ds).spend_per_day is None  # the amount is what A0 found, so it goes with it
+    assert "A0" not in [r.id for r in verdict(ds).results]
     monkeypatch.setenv("CCSTAT_MUTE", ",".join(CHECKS))
     assert (run_checks(ds), verdict(ds)) == ([], None)
 

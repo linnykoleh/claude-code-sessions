@@ -1,7 +1,7 @@
 """The overview, `ccstat`: one screen of a period. Six tiles (cost, sessions, tokens, code, context, active days),
 each with its values per day and, for cost and sessions, the change against the previous period; the cost of each
-day; a year of activity for the heatmap; the top projects; the models and the kinds of token the money went to; the
-cost of fast mode; and the limits and the verdict once Tasks 12 and 11 provide them.
+day and of an active day; a year of activity for the heatmap; the top projects; the models, each with its family in
+the price table, and the kinds of token the money went to; the cost of fast mode; the limits; and the verdict.
 
 The tiles' texts are formatted here, so whatever draws the overview says the same; the numbers behind them stay in
 Kpi.numbers for --json. A day the transcripts do not cover has no value (None), never zero, and a period they do not
@@ -65,17 +65,25 @@ class Kpi:
 
 
 @dataclass(frozen=True)
+class ModelShare:
+    model: str  # the model id without 'claude-', or 'other' for the models after the top ones
+    family: str  # its family in the price table ('opus', 'sonnet'…), which picks its colour; 'other' if none
+    share: float  # of the cost
+
+
+@dataclass(frozen=True)
 class Overview:
     title: str  # 'ccstat · <period> · <filters> · cost = API-equivalent at list price'
     empty: bool  # the archive has no transcripts and no prompt history
     kpis: list[Kpi]
     daily_cost: list[tuple[date, float | None]]  # USD on each day of the period; None: no data
+    cost_per_active_day: Money | None  # the cost per day with a prompt (checks.cost_per_active_day); None: no prompt
     heatmap: dict[date, float | None]  # the metric on each day of the year; None: no data
     heatmap_metric: str
     heatmap_start: date
     heatmap_end: date
     top_projects: list[ProjectRow]
-    models: list[tuple[str, float]]  # (model, share of the cost), by cost: the top 3, then 'other'
+    models: list[ModelShare]  # by cost: the top 3, then 'other'
     spend_mix: list[tuple[str, float]]  # (kind of token, share of the cost), for each of SPEND_KINDS
     fast: Money | None  # what the responses in fast mode cost; None when there were none
     limits: LimitsSummary | None
@@ -93,7 +101,9 @@ def build_overview(ds: Dataset, year: Dataset, *, metric: str = "prompts", anony
     title = f"ccstat · {ds.period.label} · {scope} · {CAPTION}"
     first, last = year.period.days()[0], year.period.days()[-1]
     if ds.coverage.transcripts is None and ds.coverage.history is None:
-        return Overview(title, True, [], [], {}, metric, first, last, [], [], [], None, None, None)
+        return Overview(title=title, empty=True, kpis=[], daily_cost=[], cost_per_active_day=None, heatmap={},
+                        heatmap_metric=metric, heatmap_start=first, heatmap_end=last, top_projects=[], models=[],
+                        spend_mix=[], fast=None, limits=None, verdict=None)
     heatmap = daily_metric(year, metric)
     prompts = daily_metric(ds, "prompts")
     year_prompts = heatmap if metric == "prompts" else daily_metric(year, "prompts")
@@ -104,6 +114,7 @@ def build_overview(ds: Dataset, year: Dataset, *, metric: str = "prompts", anony
         empty=False,
         kpis=_kpis(ds, daily_cost, prompts, current_streak(active, ds.period.days()[-1])),
         daily_cost=daily_cost,
+        cost_per_active_day=checks.cost_per_active_day(ds),
         heatmap=heatmap,
         heatmap_metric=metric,
         heatmap_start=first,
@@ -125,10 +136,11 @@ def overview_to_json(ov: Overview) -> dict[str, Any]:
         "empty": ov.empty,
         "kpis": ov.kpis,
         "daily_cost": [{"day": day, "usd": usd} for day, usd in ov.daily_cost],
+        "cost_per_active_day": ov.cost_per_active_day,
         "heatmap": {"metric": ov.heatmap_metric, "start": ov.heatmap_start, "end": ov.heatmap_end,
                     "days": ov.heatmap},
         "top_projects": ov.top_projects,
-        "models": [{"model": model, "share": share} for model, share in ov.models],
+        "models": ov.models,
         "spend_mix": [{"kind": kind, "share": share} for kind, share in ov.spend_mix],
         "fast": ov.fast,
         "limits": ov.limits,
@@ -206,19 +218,22 @@ def _no_data(kpi: Kpi) -> Kpi:
     return replace(kpi, value=DASH, delta=None, line2="", numbers=dict.fromkeys(kpi.numbers))
 
 
-def _models(msgs: Iterable[Msg]) -> list[tuple[str, float]]:
-    """Each model's share of the cost, highest first, the fourth and later ones together as 'other'. A model
-    without a price has no share: the cost shows that it is a lower bound."""
+def _models(msgs: Iterable[Msg]) -> list[ModelShare]:
+    """Each model's share of the cost, highest first, with its family; the fourth and later ones together as
+    'other'. A model without a price has no share: the cost shows that it is a lower bound."""
     spent: dict[str, float] = defaultdict(float)
+    family: dict[str, str] = {}
     for m in msgs:
         spent[m.model] += m.cost
+        family[m.model] = m.family
     ranked = sorted(((usd, model) for model, usd in spent.items() if usd > 0), key=lambda item: (-item[0], item[1]))
     total = sum(usd for usd, _ in ranked)
     if not total:
         return []
-    shares = [(model.removeprefix("claude-"), usd / total) for usd, model in ranked[:TOP_MODELS]]
+    shares = [ModelShare(model.removeprefix("claude-"), family[model], usd / total)
+              for usd, model in ranked[:TOP_MODELS]]
     rest = sum(usd for usd, _ in ranked[TOP_MODELS:])
-    return shares + ([("other", rest / total)] if rest else [])
+    return shares + ([ModelShare("other", "other", rest / total)] if rest else [])
 
 
 def _spend_mix(ds: Dataset) -> list[tuple[str, float]]:

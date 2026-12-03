@@ -5,7 +5,9 @@
 # `fix` never gives fix. A bound is one of below (<), at_most (<=), above (>) and at_least (>=). A check is N/A
 # below its minimum sample in the period (min_*). "(g)" marks a guessed threshold; the others come from Claude
 # Code's docs. `target` says what good looks like, `advice` what to do about a watch or fix, and `strength` what a
-# good result means. Raise `version` when a check changes what it measures.
+# good result means. A check's title and its text keep to the overview's column of 36 cells, so a detail that would
+# not fit goes to the advice: L1 heads its advice with the refusals of each window, and D1's advice for an MCP server
+# names it in place of {server}. Raise `version` when a check changes what it measures.
 
 version = 1
 
@@ -94,7 +96,7 @@ advice = "check hooks that rewrite files Claude edits"
 good = { below = 0.05 }  # (g)
 fix = { above = 0.10 }  # (g)
 min_calls = 20
-advice = "check the server in /mcp, or use its CLI"
+advice = "check {server} in /mcp, or use its CLI"  # {server}: the name of the server that fails most
 
 # Autonomy: how often Claude stops to wait for the person.
 
