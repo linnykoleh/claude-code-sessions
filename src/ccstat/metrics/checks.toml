@@ -1,15 +1,18 @@
 # The habit checks of ccstat (spec §6.6): what each one looks at, its thresholds, its texts and a link to Claude
-# Code's docs. ccstat.metrics.checks reads this file from the installed package.
+# Code's docs. ccstat.metrics.checks reads this file from the installed package and runs the checks in its order.
 #
 # A check is good when its value passes `good`, fix when it passes `fix` and watch in between; a check without
 # `fix` never gives fix. A bound is one of below (<), at_most (<=), above (>) and at_least (>=). A check is N/A
-# below its minimum sample in the period (min_*). "(g)" marks a guessed threshold; the others come from Claude
-# Code's docs. `target` says what good looks like, `advice` what to do about a watch or fix, and `strength` what a
-# good result means. A check's title and its text keep to the overview's column of 36 cells, so a detail that would
-# not fit goes to the advice: L1 heads its advice with the refusals of each window, and D1's advice for an MCP server
-# names it in place of {server}. Raise `version` when a check changes what it measures.
+# below its minimum sample in the period (min_*), or when the period holds nothing for it to judge. "(g)" marks a
+# guessed threshold; the others come from Claude Code's docs. `target` says what good looks like, `advice` what to do
+# about a watch or fix, and `strength` what a good result means. A check's title and its text keep to the overview's
+# column of 36 cells, so a detail that would not fit goes to the advice: L1 heads its advice with the refusals of
+# each window, A6 with the runs over each line, D2 with the failures of each hook event, B3 with the files too long
+# and C3 with the interruptions per 100 prompts, and D1's advice for an MCP server names it in place of {server}.
+# The [info] tables at the end are figures for information alone: no status, never in the verdict. Raise `version`
+# when a check changes what it measures.
 
-version = 1
+version = 2
 
 # A watch or fix is shown as advice only when it is about this share of the usage or more (the threshold of
 # /usage itself), or when the failure it counts happened this many times or more.
@@ -60,6 +63,52 @@ advice = "spread heavy runs out; check /usage"
 strength = "the windows stay clear of their limits"
 link = "https://code.claude.com/docs/en/costs#plan-usage-breakdown"
 
+[checks.A5]
+dimension = "limits"
+title = "delegated model"
+# the share of the delegated usage (the cost of the subagents and the workflow agents) spent on these families, the
+# top tier; judged once the agents spend `judge_from` of the period's cost or more, and N/A below it, where their
+# model matters little
+families = ["opus", "fable", "mythos"]
+judge_from = 0.30  # (g)
+good = { below = 0.50 }  # (g)
+fix = { above = 0.90 }  # (g)
+min_sessions = 10
+target = "under 50% on Opus, Fable or Mythos"
+advice = "give agents model: sonnet or haiku"
+strength = "agents mostly run on lighter models"
+link = "https://code.claude.com/docs/en/best-practices#know-what-subagents-cost"
+
+[checks.A6]
+dimension = "limits"
+title = "workflow size"
+# the workflow runs (the responses of one run id, as ccstat tools counts them) with more than `agents` agents or
+# more than `tokens` tokens of the five kinds, per 30 days of the period's days that the transcripts cover; N/A
+# without a run. Good only without a large run: one in a long period is a rate that rounds to none, still a watch.
+agents = 25
+tokens = 1_500_000
+good = { at_most = 0 }
+fix = { at_least = 3 }  # (g)
+min_sessions = 10
+target = "no run over 25 agents or 1.5M tokens"
+advice = "try a slice first; ask for fewer agents"
+strength = "workflow runs stay small"
+link = "https://code.claude.com/docs/en/workflows#cost"
+
+[checks.B1]
+dimension = "limits"
+title = "turns over 400K"
+# the share of the main thread's cost spent on turns whose context (input, cache writes and cache reads) was over
+# 400K tokens, as ccstat context counts a long turn (context.LONGER_TURN); an extra iteration of a response counts
+# with its turn. An agent works in a context of its own, so the agents are left out.
+good = { below = 0.10 }  # (g)
+fix = { above = 0.25 }  # (g)
+min_sessions = 10
+target = "under 10% of the main thread's cost"
+advice = "/clear between unrelated tasks"
+strength = "the main thread stays under 400K"
+link = "https://code.claude.com/docs/en/costs#why-usage-climbs-in-a-long-session"
+
 # Quality: whether the work is checked and the tools work.
 
 [checks.C1]
@@ -98,6 +147,35 @@ fix = { above = 0.10 }  # (g)
 min_calls = 20
 advice = "check {server} in /mcp, or use its CLI"  # {server}: the name of the server that fails most
 
+[checks.D2]
+dimension = "quality"
+title = "hook failures"
+# hooks that ended in a non-blocking error, after which the action went ahead without the hook's check, per active
+# session of the period. Good only without a failure, as L1 is without a refusal.
+good = { at_most = 0 }
+fix = { at_least = 5 }  # (g)
+min_sessions = 10
+target = "none"
+advice = "see /hooks; claude --debug shows why"
+strength = "no hook failed"
+link = "https://code.claude.com/docs/en/hooks"
+
+[checks.B3]
+dimension = "quality"
+title = "CLAUDE.md size"
+# the lines of the longest of these files in the folders the period's sessions began in and in Claude Code's own
+# folder (~/.claude, or $CLAUDE_CONFIG_DIR), which every session reads. Only the lines are counted, and nothing of a
+# file is kept; one that is missing, no regular file or cannot be read is skipped, and one that two names lead to
+# counts once. N/A without a file.
+files = ["CLAUDE.md", ".claude/CLAUDE.md", "AGENTS.md"]
+good = { at_most = 200 }
+fix = { above = 400 }
+min_sessions = 10
+target = "200 lines or fewer each"
+advice = "trim; move area rules to .claude/rules/"
+strength = "CLAUDE.md files stay short"
+link = "https://code.claude.com/docs/en/memory#write-effective-instructions"
+
 # Autonomy: how often Claude stops to wait for the person.
 
 [checks.E1]
@@ -113,6 +191,20 @@ target = "under 1 in 100 calls"
 advice = "try auto mode or /fewer-permission-prompts"
 strength = "Claude rarely waits for a permission"
 link = "https://code.claude.com/docs/en/permission-modes"
+
+[checks.C3]
+dimension = "autonomy"
+title = "interruptions"
+# the sessions in whose main thread the person interrupted Claude `flag` times or more (an agent's copy of an
+# interruption is left out); the advice heads with the interruptions per 100 prompts. Correcting course is part of
+# the work, so C3 only marks the sessions that needed it again and again, and never gives fix.
+flag = 3  # (g)
+good = { at_most = 0 }  # marked sessions
+min_sessions = 10
+target = "no session with 3 or more"
+advice = "/clear and rewrite the prompt after two failed tries"
+strength = "sessions rarely need a course correction"
+link = "https://code.claude.com/docs/en/best-practices#steer-the-session"
 
 # Spend: the API-equivalent dollars.
 
@@ -159,3 +251,19 @@ target = "under 3% of the main thread's cost"
 advice = "/compact before a break; /clear when done"
 strength = "breaks rarely cost a cache rebuild"
 link = "https://code.claude.com/docs/en/costs#why-usage-climbs-in-a-long-session"
+
+# Information: figures without a status, which ccstat habits shows after the checks and the verdict never counts.
+# $CCSTAT_MUTE turns them off by id too. `advice` is a pointer or a hint, `link` where the docs say more.
+
+[info.F1]
+title = "work rhythm"
+# the days with a prompt of the days with data, the longest run of them, the busiest hour and the share of the
+# prompts on a weekend, as ccstat time counts them
+advice = "see ccstat time"
+
+[info.F2]
+title = "parallel sessions"
+# the share of your active time (as ccstat time counts it) in which two sessions or more were active, and the most
+# at once; a session's agents count as the session
+advice = "in one checkout? give each a worktree: claude -w"
+link = "https://code.claude.com/docs/en/best-practices#run-sessions-in-parallel"

@@ -2,11 +2,15 @@
 synthetic transcripts; each dimension's worst status with data; the results shown first (the worst problem of each
 failing dimension, then strengths), A0 behind every other watch, and the rule that keeps a small problem out of them;
 spend that never gives fix; a refusal that is never good; texts that fit the overview's column; a cache rebuilt
-after a pause longer than the TTL its request asked for, in the main thread and in each agent; muted checks; and the
-rules file with its thresholds, texts and links."""
+after a pause longer than the TTL its request asked for, in the main thread and in each agent; the checks of 0.2.0:
+the agents' model (A5), the size of workflow runs (A6), the main thread's turns over 400K (B1), hook failures (D2),
+the lines of CLAUDE.md and AGENTS.md, counted and never kept (B3), and interruptions, which never give fix (C3); the
+rhythm of the work (F1) and the parallel sessions (F2) for information; muted checks; and the rules file with its
+thresholds, texts and links."""
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from importlib import resources
@@ -20,19 +24,33 @@ from builders import FakeClaude, SessionWriter
 from ccstat.ingest.store import Store
 from ccstat.ingest.sync import sync
 from ccstat.metrics.aggregate import Money
-from ccstat.metrics.checks import DIMENSIONS, CheckResult, cost_per_active_day, load_rules, run_checks, verdict
+from ccstat.metrics.checks import (
+    DIMENSIONS,
+    CheckResult,
+    cost_per_active_day,
+    load_rules,
+    run_checks,
+    run_info,
+    verdict,
+)
+from ccstat.metrics.context import LONGER_TURN
 from ccstat.metrics.dataset import Dataset
 from ccstat.metrics.period import Period, parse_period
 from ccstat.pricing import PriceTable
+from ccstat.render.fmt import fmt_tokens
 from ccstat.render.screens.overview import FINDING_WIDTH
 
 NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
 PERIOD = parse_period(period="28d", since=None, until=None, now=NOW, tz=UTC, data_start=None)  # Nov 5 – Dec 2
 HALF_YEAR = parse_period(period=None, since="2026-06-03", until="2026-12-02", now=NOW, tz=UTC, data_start=None)
-FIRST = datetime(2026, 11, 5, 10, 0, tzinfo=UTC)  # 10:00 on the first day of the period
+FIRST = datetime(2026, 11, 5, 10, 0, tzinfo=UTC)  # 10:00 on the first day of the period, a Thursday
 PRICES = PriceTable.load()
-CHECKS = ("L1", "A3", "L2", "C1", "D1", "E1", "A0", "A1", "A2")  # in the order of the dimensions, as in checks.toml
+CHECKS = ("L1", "A3", "L2", "A5", "A6", "B1", "C1", "D1", "D2", "B3", "E1", "C3", "A0", "A1",
+          "A2")  # in the order of the dimensions, as in checks.toml
+INFO = ("F1", "F2")  # figures for information, without a status
+NO_FIX = {"A0", "C3"}  # the checks that never give fix
 BOUNDS = {"below", "at_most", "above", "at_least"}
+OPUS, SONNET, FABLE = "claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2"
 CODE = "/work/alpha/app.py"
 README = "/work/alpha/README.md"
 
@@ -78,9 +96,9 @@ class Usage:
         before.assistant(FIRST - timedelta(days=1), output=1_000)
         self.starts: dict[str, datetime] = {}
 
-    def session(self, **first_reply: Any) -> SessionWriter:
+    def session(self, *, project: str = "/work/alpha", **first_reply: Any) -> SessionWriter:
         start = FIRST + timedelta(days=len(self.starts) % 28)
-        s = self.fake.session("/work/alpha", f"s{len(self.starts):03d}")
+        s = self.fake.session(project, f"s{len(self.starts):03d}")
         self.starts[s.session_id] = start
         s.prompt(start)
         reply(s, start, **first_reply)
@@ -236,6 +254,94 @@ def rebuilt(cold: int, *, pause: int = 90, times: int = 1, sessions: int = 10) -
     return build
 
 
+def delegated(*models: str, sessions: int = 10) -> Build:
+    """Sessions of one reply ($0.079); the first len(models) of them hand a task to a subagent that answers once
+    with 10K tokens of output on its model: $0.20 on Opus 5.5, $0.10 on Sonnet 5.5, $0.40 on Fable 5.2."""
+    def build(u: Usage) -> None:
+        for s, model in zip(u.sessions(sessions), models, strict=False):
+            agent = s.subagent()
+            agent.task_prompt(u.at(s, 1))
+            agent.assistant(u.at(s, 2), model=model, output=10_000, cache_ttl="5m")
+    return build
+
+
+def workflows(*runs: tuple[int, int], sessions: int = 10) -> Build:
+    """Sessions of one reply; the first len(runs) of them run a workflow each, given as (its agents, the tokens of
+    each agent's one reply, all of them output)."""
+    def build(u: Usage) -> None:
+        for n, (s, (agents, tokens)) in enumerate(zip(u.sessions(sessions), runs, strict=False)):
+            for _ in range(agents):
+                agent = s.workflow(f"wf_{n:03d}")
+                agent.task_prompt(u.at(s, 1))
+                agent.assistant(u.at(s, 2), output=tokens, cache_ttl="5m")
+    return build
+
+
+def long_turns(long: int, sessions: int = 10, *, agent: bool = False) -> Build:
+    """Sessions of one reply ($0.079, 100K of context); the first `long` of them add a reply with 500K of context
+    ($0.159): in the main thread, or with `agent` in a subagent's."""
+    def build(u: Usage) -> None:
+        for s in u.sessions(sessions)[:long]:
+            thread = s
+            if agent:
+                thread = s.subagent()
+                thread.task_prompt(u.at(s, 1))
+            reply(thread, u.at(s, 2), read=495_000)
+    return build
+
+
+def hook_failures(failures: int, sessions: int = 10, *, events: tuple[str, ...] = ("PreToolUse",)) -> Build:
+    """Sessions of one reply; a hook of the first one ends in a non-blocking error `failures` times, of `events` in
+    turn."""
+    def build(u: Usage) -> None:
+        first, *_ = u.sessions(sessions)
+        for n in range(failures):
+            event = events[n % len(events)]
+            first.attachment(u.at(first, 1 + n / 60), type="hook_non_blocking_error", hookName=f"{event}:Bash",
+                             hookEvent=event, exitCode=1, durationMs=12)
+    return build
+
+
+def config_dir() -> Path:
+    """Claude Code's own folder as ccstat finds it: $CLAUDE_CONFIG_DIR, which conftest points at a tmp folder."""
+    return Path(os.environ["CLAUDE_CONFIG_DIR"])
+
+
+def lines(path: Path, count: int) -> Path:
+    """A file of `count` lines at `path`, its folder made."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("Run the tests before you commit.\n" * count, encoding="utf-8")
+    return path
+
+
+def instructions(project: int | None, user: int | None = None, *, sessions: int = 10) -> Build:
+    """Sessions of one reply in a folder of their own, whose CLAUDE.md has `project` lines (None: it has none), and a
+    CLAUDE.md of `user` lines in Claude Code's own folder."""
+    def build(u: Usage) -> None:
+        folder = u.fake.root.parent / "work" / "beta"
+        folder.mkdir(parents=True, exist_ok=True)
+        if project is not None:
+            lines(folder / "CLAUDE.md", project)
+        if user is not None:
+            lines(config_dir() / "CLAUDE.md", user)
+        u.sessions(sessions, project=str(folder))
+    return build
+
+
+def interruptions(*times: int, sessions: int = 10, agent: bool = False) -> Build:
+    """Sessions of one prompt and one reply; the first len(times) of them are interrupted that many times, in their
+    main thread or, with `agent`, in a subagent's."""
+    def build(u: Usage) -> None:
+        for s, count in zip(u.sessions(sessions), times, strict=False):
+            thread = s
+            if agent:
+                thread = s.subagent()
+                thread.task_prompt(u.at(s, 1))
+            for n in range(count):
+                thread.interrupt(u.at(s, 2 + n))
+    return build
+
+
 CASES = [
     ("L1", "good", limit_hits(0, 0), "none"),
     ("L1", "watch", limit_hits(3, 1), "1.0 a week"),  # 4 in 4 weeks; the advice splits them by window
@@ -271,6 +377,38 @@ CASES = [
     ("A2", "watch", rebuilt(5_000), "4.6%"),  # $0.039 of the main thread's $0.85
     ("A2", "fix", rebuilt(30_000), "22%"),  # $0.234 of $1.05
     ("A2", "na", rebuilt(30_000, sessions=9), "not enough data"),
+    # The agents' $1.30 is 62% of the usage, $0.60 of it on Opus: 46%.
+    ("A5", "good", delegated(*[OPUS] * 3, *[SONNET] * 7), "46% top tier"),
+    ("A5", "watch", delegated(*[OPUS] * 7, *[SONNET] * 3), "82% top tier"),
+    ("A5", "fix", delegated(*[OPUS] * 10), "100% top tier"),
+    ("A5", "fix", delegated(*[FABLE] * 10), "100% top tier"),  # Fable is of the top tier too
+    ("A5", "na", delegated(SONNET), "agents 11% of usage"),  # $0.10 of $0.89: below 30%, no judging the agents
+    ("A5", "na", delegated(*[OPUS] * 9, sessions=9), "not enough data"),
+    ("A6", "good", workflows((3, 1_000), (25, 60_000)), "2 runs, none large"),  # 25 agents and 1.5M are no more
+    ("A6", "watch", workflows((26, 1_000)), "1.1 large in 30 days"),  # one large run in the 28 days of PERIOD
+    ("A6", "fix", workflows((26, 1_000), (2, 800_000), (30, 1_000)), "3.2 large in 30 days"),  # 1.6M tokens
+    ("A6", "na", workflows(), "no workflow run"),
+    ("A6", "na", workflows((26, 1_000), sessions=9), "not enough data"),
+    ("B1", "good", long_turns(0), "0% of main thread"),
+    ("B1", "good", long_turns(3, agent=True), "0% of main thread"),  # an agent works in a context of its own
+    ("B1", "watch", long_turns(1), "17% of main thread"),  # $0.159 of $0.949
+    ("B1", "fix", long_turns(3), "38% of main thread"),  # $0.477 of $1.267
+    ("B1", "na", long_turns(3, sessions=9), "not enough data"),
+    ("D2", "good", hook_failures(0), "none"),
+    ("D2", "watch", hook_failures(5), "0.5 a session"),
+    ("D2", "fix", hook_failures(50), "5.0 a session"),
+    ("D2", "na", hook_failures(50, sessions=9), "not enough data"),
+    ("B3", "good", instructions(145), "longest 145 lines"),
+    ("B3", "good", instructions(200), "longest 200 lines"),
+    ("B3", "watch", instructions(150, user=250), "longest 250 lines"),
+    ("B3", "fix", instructions(450), "longest 450 lines"),
+    ("B3", "na", instructions(None), "none found"),
+    ("B3", "na", instructions(450, sessions=9), "not enough data"),
+    ("C3", "good", interruptions(2, 2, 1), "no session with 3+"),
+    ("C3", "good", interruptions(5, agent=True), "no session with 3+"),  # the agent's copy of an interruption
+    ("C3", "watch", interruptions(3), "1 session with 3+"),
+    ("C3", "watch", interruptions(*[5] * 10), "10 sessions with 3+"),  # never fix: a correction is no fault
+    ("C3", "na", interruptions(3, sessions=9), "not enough data"),
 ]
 
 
@@ -418,6 +556,164 @@ def test_an_agent_whose_request_names_no_ttl_keeps_its_cache_five_minutes(datase
     assert a2(9, agent=False) == ("good", "0%")  # the main thread keeps the hour
 
 
+# The checks of 0.2.0
+
+
+def test_the_agents_model_is_judged_once_they_spend_three_tenths_of_the_usage(dataset):
+    """Three agents on Opus: $0.60 of $1.39, 43% of the usage, all of it on the top tier. One agent on Opus: $0.20
+    of $0.99 is 20%, too little for its model to matter."""
+    three = by_id(run_checks(dataset(delegated(*[OPUS] * 3))))["A5"]
+    one = by_id(run_checks(dataset(delegated(OPUS))))["A5"]
+    good = by_id(run_checks(dataset(delegated(*[OPUS] * 3, *[SONNET] * 7))))["A5"]
+
+    assert (three.status, three.value_text, three.impact) == ("fix", "100% top tier", pytest.approx(0.6 / 1.39))
+    assert (one.status, one.value_text, one.impact, one.advice) == ("na", "agents 20% of usage", 0.0, "")
+    assert good.impact == pytest.approx(1.3 / 2.09)  # a good result is about all of the agents' usage
+    assert load_rules()["checks"]["A5"]["families"] == ["opus", "fable", "mythos"]
+
+
+def test_a_large_workflow_run_has_more_than_25_agents_or_1_5m_tokens(dataset):
+    """The third run is over both lines and counts once among the large runs, and under each line in the advice."""
+    found = by_id(run_checks(dataset(workflows((26, 1_000), (2, 800_000), (30, 60_000)))))["A6"]
+    rule = load_rules()["checks"]["A6"]
+    large = 26 * 1_000 + 1_600_000 + 1_800_000  # output tokens of the three runs, $20 a million
+    total = 10 * 0.079 + large * 20 / 1e6
+
+    assert (rule["agents"], rule["tokens"]) == (25, 1_500_000)
+    assert (found.status, found.value_text) == ("fix", "3.2 large in 30 days")
+    assert found.advice == f"2 over 25 agents, 2 over 1.5M tokens: {rule['advice']}"
+    assert found.impact == pytest.approx(large * 20 / 1e6 / total)
+
+
+def test_a_turns_extra_iteration_counts_with_it_among_the_long_turns(dataset):
+    """A reply with 495K of context ($0.119) whose advisor iteration writes 100K tokens of output ($2.00): the
+    iteration has no context of its own, and belongs to the long turn."""
+    def iteration(kind: str, **tokens: int) -> dict[str, Any]:
+        return {"type": kind, "model": OPUS, "input_tokens": 0, "output_tokens": tokens.get("output", 0),
+                "cache_read_input_tokens": tokens.get("read", 0), "cache_creation_input_tokens": 0,
+                "cache_creation": {"ephemeral_1h_input_tokens": 0, "ephemeral_5m_input_tokens": 0}}
+
+    def build(u: Usage) -> None:
+        first, *_ = u.sessions(10)
+        first.assistant(u.at(first, 1), output=1_000, read=495_000, iterations=[
+            iteration("message", output=1_000, read=495_000), iteration("advisor_message", output=100_000)])
+
+    found = by_id(run_checks(dataset(build)))["B1"]
+
+    assert (found.status, found.value_text) == ("fix", "73% of main thread")  # $2.119 of $2.909
+    assert load_rules()["checks"]["B1"]["title"] == f"turns over {fmt_tokens(LONGER_TURN)}"  # as ccstat context
+
+
+def test_hook_failures_are_a_rate_per_session_and_the_advice_names_their_events(dataset):
+    once = by_id(run_checks(dataset(hook_failures(1, sessions=30))))["D2"]  # 0.03 a session, still no good
+    mixed = by_id(run_checks(dataset(hook_failures(5, events=("PreToolUse", "PostToolUse")))))["D2"]
+    rule = load_rules()["checks"]["D2"]
+
+    assert (once.status, once.value_text, once.advice) == ("watch", "<0.1 a session", f"PreToolUse 1: {rule['advice']}")
+    assert (mixed.status, mixed.value_text) == ("watch", "0.5 a session")
+    assert mixed.advice == f"PreToolUse 3, PostToolUse 2: {rule['advice']}"
+    assert mixed.impact == pytest.approx(0.1)  # the one session whose hooks failed, of ten that cost the same
+
+
+def test_claude_md_files_are_counted_once_by_their_lines_and_what_is_no_file_is_skipped(dataset):
+    """gamma's AGENTS.md is a link to its CLAUDE.md of 250 lines, and its .claude/CLAUDE.md has 120; delta's
+    CLAUDE.md is a folder and its AGENTS.md a pipe, which a read would wait on forever."""
+    def build(u: Usage) -> None:
+        gamma, delta = u.fake.root.parent / "work" / "gamma", u.fake.root.parent / "work" / "delta"
+        lines(gamma / "CLAUDE.md", 250)
+        (gamma / "AGENTS.md").symlink_to(gamma / "CLAUDE.md")
+        lines(gamma / ".claude" / "CLAUDE.md", 120)
+        (delta / "CLAUDE.md").mkdir(parents=True)
+        os.mkfifo(delta / "AGENTS.md")
+        u.sessions(5, project=str(gamma))
+        u.sessions(5, project=str(delta))
+
+    results = run_checks(dataset(build))
+    found = by_id(results)["B3"]
+    rule = load_rules()["checks"]["B3"]
+
+    assert (found.status, found.value_text) == ("watch", "longest 250 lines")
+    assert found.advice == f"1 file too long: {rule['advice']}"
+    assert found.impact == pytest.approx(0.5)  # gamma's five sessions of ten that cost the same
+    assert "Run the tests" not in repr(results)  # the lines are counted, and nothing of them is kept
+
+
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root reads a file whatever its mode")
+def test_a_claude_md_that_cannot_be_read_is_skipped(dataset):
+    def build(u: Usage) -> None:
+        folder = u.fake.root.parent / "work" / "locked"
+        lines(folder / "CLAUDE.md", 900).chmod(0)
+        lines(folder / "AGENTS.md", 30)
+        u.sessions(10, project=str(folder))
+
+    found = by_id(run_checks(dataset(build)))["B3"]
+
+    assert (found.status, found.value_text) == ("good", "longest 30 lines")
+
+
+def test_a_long_claude_md_in_claude_codes_own_folder_is_about_every_session(dataset):
+    found = by_id(run_checks(dataset(instructions(None, user=250))))["B3"]  # the project has none
+
+    assert (found.status, found.value_text, found.impact) == ("watch", "longest 250 lines", pytest.approx(1.0))
+
+
+def test_interruptions_mark_sessions_and_the_advice_says_how_often(dataset):
+    found = by_id(run_checks(dataset(interruptions(3, 1))))["C3"]
+    rule = load_rules()["checks"]["C3"]
+
+    assert (found.status, found.value_text) == ("watch", "1 session with 3+")
+    assert found.advice == f"40 in 100 prompts: {rule['advice']}"  # four interruptions, ten prompts
+    assert found.impact == pytest.approx(0.1)
+    assert "fix" not in rule  # a correction is no fault: the most C3 gives is watch
+
+
+# Figures for information
+
+
+def test_the_rhythm_counts_active_days_streaks_hours_and_weekends_as_ccstat_time_does(dataset):
+    found = {info.id: info for info in run_info(dataset(lambda u: u.sessions(10)))}  # Nov 5 – Nov 14, at 10:00
+    quiet = {info.id: info for info in run_info(dataset(lambda u: None))}
+    rule = load_rules()["info"]["F1"]
+
+    # Nov 7, 8 and 14 fall on a weekend: three prompts of ten
+    assert found["F1"].value_text == "10 of 28 days · longest streak 10 · busiest 10:00 · weekends 30%"
+    assert (found["F1"].title, found["F1"].advice, found["F1"].link) == (rule["title"], rule["advice"],
+                                                                         rule.get("link"))
+    assert quiet["F1"].value_text == "no prompt in this period"
+
+
+def test_parallel_sessions_are_the_share_of_active_time_with_two_or_more(dataset):
+    """alpha works from 9:00 to 9:10 and beta from 9:05 to 9:15, a reply a minute: of the 15 active minutes, five
+    have both; gamma's agent works beside it and counts as gamma's."""
+    def build(u: Usage) -> None:
+        for name, start in (("alpha", 0), ("beta", 5)):
+            s = u.fake.session(f"/work/{name}", name)
+            s.prompt(FIRST.replace(hour=9, minute=start))
+            for minute in range(1, 11):
+                s.assistant(FIRST.replace(hour=9, minute=start + minute), output=100)
+        gamma = u.fake.session("/work/gamma", "gamma")
+        gamma.prompt(FIRST.replace(hour=12))
+        gamma.assistant(FIRST.replace(hour=12, minute=4), output=100)
+        agent = gamma.subagent()
+        agent.task_prompt(FIRST.replace(hour=12, minute=1))
+        agent.assistant(FIRST.replace(hour=12, minute=2), output=100)
+
+    (f2,) = [info for info in run_info(dataset(build)) if info.id == "F2"]
+    quiet = {info.id: info for info in run_info(dataset(lambda u: None))}
+
+    assert f2.value_text == "26% of active time with 2+ sessions · up to 2 at once"  # 5 of 19 minutes
+    assert f2.link == load_rules()["info"]["F2"]["link"]
+    assert quiet["F2"].value_text == "no active time in this period"
+
+
+def test_muted_figures_are_left_out(dataset, monkeypatch):
+    ds = dataset(lambda u: u.sessions(10))
+    monkeypatch.setenv("CCSTAT_MUTE", "f1")
+
+    assert [info.id for info in run_info(ds)] == ["F2"]
+    assert [r.id for r in run_checks(ds)] == list(CHECKS)  # a figure is no check
+
+
 # The verdict
 
 
@@ -429,11 +725,13 @@ def test_verdict_dimension_is_worst_status_with_data(dataset):
     found = verdict(dataset(mixed))
     quiet = verdict(dataset(efforts(0)))  # nothing but ten replies
 
-    assert {r.id: r.status for r in found.results} == {"L1": "fix", "A3": "good", "L2": "na", "C1": "na",
-                                                       "D1": "watch", "E1": "good", "A0": "good", "A1": "good",
-                                                       "A2": "good"}  # L2 has no snapshots to judge
+    assert {r.id: r.status for r in found.results} == {
+        "L1": "fix", "A3": "good", "L2": "na", "A5": "na", "A6": "na", "B1": "good", "C1": "na", "D1": "watch",
+        "D2": "good", "B3": "na", "E1": "good", "C3": "good", "A0": "good", "A1": "good", "A2": "good"}  # L2 has no
+    # snapshots to judge, A5 no agents, A6 no workflow and B3 no CLAUDE.md
     assert found.dims == {"limits": "fix", "quality": "watch", "autonomy": "good", "spend": "good"}
-    assert quiet.dims == {"limits": "good", "quality": "na", "autonomy": "na", "spend": "good"}
+    # No hook failed and no session was interrupted three times: D2 and C3 are good on their own
+    assert quiet.dims == {"limits": "good", "quality": "good", "autonomy": "good", "spend": "good"}
 
 
 def test_top_shows_the_worst_problem_of_each_failing_dimension_then_strengths(dataset):
@@ -451,13 +749,16 @@ def test_top_shows_the_worst_problem_of_each_failing_dimension_then_strengths(da
     # As seen on real data: two fixes of the limits used to take both places, so spend's reason never showed.
     with_spend = verdict(dataset(refused_first_session(6, rebuild=True)))
 
-    assert [(r.id, r.status) for r in two_fixes.top] == [("A3", "fix"), ("A2", "good")]  # one problem a dimension
-    assert [r.impact for r in two_fixes.top] == pytest.approx([0.6, 1.0])
-    assert [(r.id, r.status) for r in a_fix_and_a_watch.top] == [("L1", "fix"), ("A2", "good")]  # fix before watch
-    assert with_spend.dims == {"limits": "fix", "quality": "na", "autonomy": "na", "spend": "fix"}
+    # One problem a dimension, then strengths: of those about all of the usage, the first in the order of the checks
+    assert [(r.id, r.status) for r in two_fixes.top] == [("A3", "fix"), ("B1", "good"), ("C3", "good")]
+    assert [r.impact for r in two_fixes.top] == pytest.approx([0.6, 1.0, 1.0])
+    assert [(r.id, r.status) for r in a_fix_and_a_watch.top] == [("L1", "fix"), ("B1", "good"),
+                                                                 ("C3", "good")]  # fix before watch
+    assert with_spend.dims == {"limits": "fix", "quality": "good", "autonomy": "good", "spend": "fix"}
     assert [(r.id, r.impact) for r in with_spend.results if r.status == "fix"] == [
         ("L1", pytest.approx(0.339 / 1.05)), ("A3", pytest.approx(0.734 / 1.05)), ("A2", pytest.approx(0.234 / 1.05))]
-    assert [(r.id, r.status) for r in with_spend.top] == [("A3", "fix"), ("A2", "fix")]  # A0's good is no strength
+    assert [(r.id, r.status) for r in with_spend.top] == [("A3", "fix"), ("A2", "fix"),
+                                                          ("B1", "good")]  # A0's good is no strength
 
 
 def test_top_shows_at_most_three_problems_and_fills_the_rest_with_strengths(dataset):
@@ -479,8 +780,10 @@ def test_top_shows_at_most_three_problems_and_fills_the_rest_with_strengths(data
     assert [(r.id, r.status, r.impact) for r in found.top] == [  # fix before watch, the larger impact first
         ("C1", "fix", pytest.approx(1.0)), ("E1", "fix", pytest.approx(1.0)), ("A1", "watch", pytest.approx(1.0))]
     assert by_id(found.results)["A3"].status == "watch"  # the fourth failing dimension: no place left for it
-    # Nothing fails: the strengths take the places. A0's good is none of them: it is a reference figure, no habit.
-    assert [(r.id, r.status) for r in calm.top] == [("A3", "good"), ("A2", "good"), ("L1", "good")]
+    # Nothing fails: the strengths take the places. A0's good is none of them: it is a reference figure, no habit;
+    # nor are L1's and D2's, about no usage in particular, while others are about all of it.
+    assert [(r.id, r.status) for r in calm.top] == [("A3", "good"), ("B1", "good"), ("C3", "good")]
+    assert {r.id: r.impact for r in calm.results if r.id in ("L1", "D2")} == {"L1": 0.0, "D2": 0.0}
 
 
 def test_spend_per_active_day_ranks_after_every_other_watch(dataset):
@@ -499,9 +802,10 @@ def test_spend_per_active_day_ranks_after_every_other_watch(dataset):
 
     assert {r.id: r.status for r in with_effort.results if r.status == "watch"} == {"A3": "watch", "A0": "watch"}
     assert by_id(with_effort.results)["A0"].impact == 1.0  # all of the usage, and still after the A3 of 30%
-    assert [(r.id, r.status) for r in with_effort.top] == [("A3", "watch"), ("A0", "watch"), ("A2", "good")]
-    assert {r.id for r in with_rebuilds.results if r.status == "watch"} == {"A0", "A2"}
-    assert [(r.id, r.status) for r in with_rebuilds.top] == [("A2", "watch"), ("A3", "good"), ("L1", "good")]  # the
+    assert [(r.id, r.status) for r in with_effort.top] == [("A3", "watch"), ("A0", "watch"), ("B1", "good")]
+    assert {r.id for r in with_rebuilds.results if r.status == "watch"} == {"A0", "A2"}  # the rebuilt 1M is a turn
+    # over 400K, but 9.1% of the main thread's cost: B1 is good
+    assert [(r.id, r.status) for r in with_rebuilds.top] == [("A2", "watch"), ("A3", "good"), ("B1", "good")]  # the
     # reason of spend's mark rather than A0, and strengths in the places left
 
 
@@ -510,8 +814,8 @@ def test_a_problem_is_advised_when_it_is_a_tenth_of_the_usage_or_repeats_five_ti
     often = verdict(dataset(rebuilt(1_000, times=5)))  # 4.2%, five times
 
     assert by_id(once.results)["A2"].impact == pytest.approx(0.039 / 0.85)
-    assert (once.dims["spend"], [r.id for r in once.top]) == ("watch", ["A3", "L1"])  # only strengths
-    assert (often.dims["spend"], [r.id for r in often.top]) == ("watch", ["A2", "A3", "L1"])
+    assert (once.dims["spend"], [r.id for r in once.top]) == ("watch", ["A3", "B1", "C3"])  # only strengths
+    assert (often.dims["spend"], [r.id for r in often.top]) == ("watch", ["A2", "A3", "B1"])
 
 
 def test_verdict_is_none_when_no_check_has_enough_data(dataset):
@@ -550,10 +854,11 @@ def test_muted_checks_are_skipped(dataset, monkeypatch):
     ds = dataset(tool_errors(2))  # failing edits of code that is never tested: quality is fix
     assert verdict(ds).dims["quality"] == "fix"
 
-    monkeypatch.setenv("CCSTAT_MUTE", " a3, D1 ,C1")
+    monkeypatch.setenv("CCSTAT_MUTE", " a3, D1 ,C1,d2, B3")
     found = verdict(ds)
 
-    assert [r.id for r in run_checks(ds)] == [r.id for r in found.results] == ["L1", "L2", "E1", "A0", "A1", "A2"]
+    assert [r.id for r in run_checks(ds)] == [r.id for r in found.results] == [
+        "L1", "L2", "A5", "A6", "B1", "E1", "C3", "A0", "A1", "A2"]
     assert "quality" not in found.dims  # every check of it is muted: nothing to show, not even N/A
     monkeypatch.setenv("CCSTAT_MUTE", "A0")
     assert "A0" not in [r.id for r in verdict(ds).results]
@@ -581,9 +886,17 @@ def test_rules_file_has_thresholds_texts_and_links_for_every_check():
             assert isinstance(part["advice"], str) and part["advice"].strip(), check
             samples = [value for key, value in part.items() if key.startswith("min_")]
             assert samples and all(type(value) is int and value > 0 for value in samples), check
-            bounds = [part["good"]] if check == "A0" else [part["good"], part["fix"]]  # A0 never gives fix
-            for bound in bounds:
+            assert ("fix" in part) == (check not in NO_FIX), check  # A0 and C3 never give fix
+            for bound in [part["good"], *([part["fix"]] if "fix" in part else [])]:
                 ((name, value),) = bound.items()
                 assert name in BOUNDS and isinstance(value, int | float), check
     peak = rules["checks"]["L2"]["peak"]  # L2's peak day, in percent of each window as the status line gives it
     assert set(peak) == {"five_hour", "seven_day"} and all(0 < value <= 100 for value in peak.values())
+    assert rules["checks"]["B3"]["files"] == ["CLAUDE.md", ".claude/CLAUDE.md", "AGENTS.md"]
+    assert 0 < rules["checks"]["A5"]["judge_from"] < 1 and rules["checks"]["C3"]["flag"] == 3
+    # The figures for information: a title, a pointer or advice and, where the docs have one, a link; no status
+    assert list(rules["info"]) == list(INFO)
+    for figure, rule in rules["info"].items():
+        assert set(rule) <= {"title", "advice", "link"}, figure
+        assert all(isinstance(rule[text], str) and rule[text].strip() for text in ("title", "advice")), figure
+        assert rule.get("link", "https://code.claude.com/docs/en/").startswith("https://code.claude.com/docs/en/")

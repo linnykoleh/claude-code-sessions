@@ -1,0 +1,60 @@
+Habits · last 30 days (Nov 3 – Dec 2) · cost = API-equivalent at list price
+Verdict     limits ▲ · quality ✗ · autonomy ▲ · spend ▲
+
+Strengths
+✓ GOOD   spend     cache rebuilt after breaks: 0%        breaks rarely cost a c…
+✓ GOOD   quality   CLAUDE.md size: longest 145 lines     CLAUDE.md files stay s…
+✓ GOOD   autonomy  interruptions: no session with 3+     sessions rarely need a…
+
+Opportunities
+✗ FIX    quality   tool errors: edits 2.3%, MCP 13%
+                   check github in /mcp, or use its CLI · 17% of usage
+                   costs#reduce-mcp-server-overhead
+▲ WATCH  limits    max effort: 47% of usage
+                   try /effort high; ultrathink for one turn · 47% of usage
+                   best-practices#change-the-model-and-effort
+▲ WATCH  spend     cache hit rate: main 97%, agents 89%
+                   keep one model and effort per session · 10% of usage
+                   prompt-caching#check-cache-performance
+
+Trend · against the previous 30 days (Oct 4 – Nov 2)
+n/a: the transcripts do not cover all of it
+
+Checks · docs pages under https://code.claude.com/docs/en/
+▲ WATCH  L1  limit hits                  0.9 a week
+             target none · 5h 0.7, weekly 0.2: see what fills the window in /us…
+▲ WATCH  A3  max effort                  47% of usage
+             target under 10% of usage · try /effort high; ultrathink for one t…
+· N/A    L2  window peaks                no snapshots
+             target no day at 90% (5h) or 80% (weekly)
+· N/A    A5  delegated model             agents 10% of usage
+             target under 50% on Opus, Fable or Mythos
+▲ WATCH  A6  workflow size               1.0 large in 30 days
+             target no run over 25 agents or 1.5M tokens · 1 over 1.5M tokens: …
+✓ GOOD   B1  turns over 400K             2.0% of main thread
+             target under 10% of the main thread's cost · the main thread stays…
+▲ WATCH  C1  tests after the last edit   40%
+             target 70% of sessions or more · put the test command in CLAUDE.md
+✗ FIX    D1  tool errors                 edits 2.3%, MCP 13%
+             target edits under 2%, each MCP server under 5% · check github in …
+▲ WATCH  D2  hook failures               <0.1 a session
+             target none · PreToolUse 1: see /hooks; claude --debug shows why
+✓ GOOD   B3  CLAUDE.md size              longest 145 lines
+             target 200 lines or fewer each · CLAUDE.md files stay short
+▲ WATCH  E1  permission prompts          1.1 in 100 calls
+             target under 1 in 100 calls · try auto mode or /fewer-permission-p…
+✓ GOOD   C3  interruptions               no session with 3+
+             target no session with 3 or more · sessions rarely need a course c…
+✓ GOOD   A0  spend per active day        $3.56
+             target $30 or less · within what most people spend · costs
+▲ WATCH  A1  cache hit rate              main 97%, agents 89%
+             target 90% or more · keep one model and effort per session
+✓ GOOD   A2  cache rebuilt after breaks  0%
+             target under 3% of the main thread's cost · breaks rarely cost a c…
+
+Info · figures without a status
+F1  work rhythm        20 of 30 days · longest streak 6 · busiest 09:00
+                       weekends 9.2%
+    see ccstat time
+F2  parallel sessions  1.2% of active time with 2+ sessions · up to 2 at once
+    in one checkout? give each a worktree: claude -w

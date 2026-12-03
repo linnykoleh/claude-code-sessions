@@ -1,21 +1,37 @@
-"""The checks of usage habits (spec §6.6) and the verdict the overview shows: each check's status in one of four
-dimensions, the worst status with data per dimension, and the few results worth acting on first.
+"""The checks of usage habits (spec §6.6): the verdict the overview shows and the report of `ccstat habits`. Each
+check's status in one of four dimensions, the worst status with data per dimension, the results worth acting on
+first, each dimension against the previous period, and two figures for information.
 
-The checks of release 0.1.0 are L1 (limit hits) and A3 (max effort) for the limits, C1 (tests after the last edit)
-and D1 (tool errors) for quality, E1 (permission prompts) for autonomy, and A0 (spend per active day), A1 (cache hit
-rate) and A2 (cache rebuilt after breaks) for spend; L2 (the peaks of the windows) comes from limits.limits_checks.
-Their thresholds, texts and links are in checks.toml, read from the package. A check says good, watch or fix, or
-N/A when the period has less than its minimum sample. $CCSTAT_MUTE turns checks off by id (CCSTAT_MUTE=A3,D1): a
-muted check does not run, and a dimension whose checks are all muted is left out of the verdict.
+The checks run in the order of checks.toml, a dimension's together: L1 (limit hits), A3 (max effort), L2 (the
+peaks of the windows, from limits.limits_checks), A5 (the model of the delegated agents), A6 (the size of workflow
+runs) and B1 (the main thread's cost on turns over 400K) for the limits; C1 (tests after the last edit), D1 (tool
+errors), D2 (hook failures) and B3 (the lines of CLAUDE.md and AGENTS.md) for quality; E1 (permission prompts) and
+C3 (interruptions) for autonomy; A0 (spend per active day), A1 (cache hit rate) and A2 (cache rebuilt after breaks)
+for spend. F1 (the rhythm of the work) and F2 (parallel sessions) are figures for information: no status, never in
+the verdict. The thresholds, texts and links are in checks.toml, read from the package. A check says good, watch or
+fix, or N/A when the period has less than its minimum sample or nothing for it to judge. $CCSTAT_MUTE turns checks
+and figures off by id (CCSTAT_MUTE=A3,D1,F2): a muted check does not run, and a dimension whose checks are all muted
+is left out of the verdict.
+
+B3 alone reads files beside the archive: the CLAUDE.md and AGENTS.md of the folders the period's sessions began in,
+and of Claude Code's own folder (paths.config_dir unless one is given). It counts their lines and keeps nothing else
+of them; a file that is missing, no regular file or cannot be read is skipped.
 
 A result's impact is the share of the period's cost that it is about: for a watch or fix the usage where the habit
-falls short, for a good result the usage the check judged. The verdict shows first the worst problem of each
-dimension that has one, fix before watch and the larger impact first, up to three, so that each mark it gives has
-its reason in view; strengths, the larger impact first, take the places left. A0 is a reference figure rather than a
-habit: its watch comes after every other, and its good is no strength. A problem is shown only when it is about a
-tenth of the usage, as /usage advises, or when the failure it counts happened five times (checks.toml sets both).
-A result's title and text fit the overview's column of 36 cells: a detail that would not, such as L1's split by
-window or the name of D1's MCP server, is in the advice instead."""
+falls short, for a good result the usage the check judged; a good result that says only that no failure was seen
+(L1, D2) is about no usage in particular. The verdict shows first the worst problem of each dimension that has one,
+fix before watch and the larger impact first, up to three, so that each mark it gives has its reason in view;
+strengths, the larger impact first, take the places left. A0 is a reference figure rather than a habit: its watch
+comes after every other, and its good is no strength. A problem is shown only when it is about a tenth of the usage,
+as /usage advises, or when the failure it counts happened five times (checks.toml sets both). A result's title and
+text fit the overview's column of 36 cells: a detail that would not, such as L1's split by window or the name of
+D1's MCP server, is in the advice instead.
+
+`ccstat habits` takes the whole report from build_habits: up to three strengths, the larger impact first; up to three
+opportunities, the problems worth advising with the worst of each failing dimension first, then the others by the
+same rank; each dimension against the previous period of equal length when the transcripts cover all of it, and
+only where both periods have a status with data; every check; and F1 and F2. --no-advice leaves out the strengths,
+the opportunities and every advice."""
 
 from __future__ import annotations
 
@@ -23,29 +39,36 @@ import math
 import operator
 import os
 import tomllib
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from importlib import resources
-from pathlib import PurePath
+from itertools import chain, pairwise
+from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from .. import paths
 from ..ingest.bash import categories
 from ..ingest.tools import EDIT_TOOLS
-from ..render.fmt import fmt_pct, fmt_usd
+from ..render.fmt import fmt_count, fmt_int, fmt_pct, fmt_tokens, fmt_usd
 from . import limits
-from .aggregate import Money, token_totals, total_cost
-from .context import cache_rebuilds
+from .aggregate import ACTIVE_GAP_CAP, Money, merge_spans, token_totals, total_cost
+from .context import LONGER_TURN, cache_rebuilds
+from .timeview import build_time
+from .tools import UNKNOWN, build_tools
 
 if TYPE_CHECKING:
     from .dataset import Dataset, Msg, Tool
 
 DIMENSIONS = ("limits", "quality", "autonomy", "spend")
 STATUSES = ("good", "watch", "fix", "na")
+TRENDS = ("better", "same", "worse")
 MUTE_ENV = "CCSTAT_MUTE"
-TOP = 3  # the results the verdict shows first: problems, one of each dimension, then strengths
+TOP = 3  # the results the verdict shows first, and the strengths and opportunities of `ccstat habits`
 REFERENCE = frozenset({"A0"})  # reference figures, not habits: a watch ranks after every other, a good is no strength
 NOT_ENOUGH = "not enough data"
+NO_FILES = "none found"  # B3's text when no file of checks.toml's list is there
+NO_RUNS = "no workflow run"  # A6's text without a workflow run in the period
 
 Rule = Mapping[str, Any]  # a check's table in checks.toml
 
@@ -74,27 +97,94 @@ class Verdict:
     results: list[CheckResult]  # every check that ran
 
 
+@dataclass(frozen=True)
+class Info:
+    """A figure for information alone (F1, F2): no status, never in the verdict."""
+
+    id: str  # 'F1'
+    title: str  # 'work rhythm'
+    value_text: str  # what was found
+    advice: str  # a pointer or a hint; '' under --no-advice
+    link: str | None  # where to read more
+
+
+@dataclass(frozen=True)
+class DimensionTrend:
+    """A dimension of the habits now and in the previous period of equal length."""
+
+    dimension: str
+    status: str  # the worst status with data now, 'na' when no check of it has data
+    previous: str | None  # the same in the previous period; None when the transcripts do not cover all of it
+    trend: str | None  # 'better', 'same' or 'worse'; None without a previous status, or when either is 'na'
+
+
+@dataclass(frozen=True)
+class HabitsView:
+    """What `ccstat habits` shows, and what its --json carries, field by field."""
+
+    label: str  # the period, e.g. 'last 30 days (Nov 3 – Dec 2)'
+    empty: bool  # no response and no prompt in the period: the screen says so
+    previous_label: str  # the previous period, e.g. 'previous 30 days (Oct 4 – Nov 2)'
+    covered: bool  # the transcripts cover all of the previous period, so the dimensions have a trend
+    advice: bool  # False under --no-advice: no strengths, no opportunities and no advice in the results
+    dimensions: list[DimensionTrend]  # in the order of DIMENSIONS, those with a check that is not muted
+    strengths: list[CheckResult]  # good results, the larger impact first; at most TOP
+    opportunities: list[CheckResult]  # problems worth advising, the worst of each failing dimension first; at most TOP
+    results: list[CheckResult]  # every check that ran, in the order of checks.toml
+    info: list[Info]  # F1 and F2, unless muted
+
+
 def load_rules() -> dict[str, Any]:
     """The thresholds, texts and links of the checks, from checks.toml in this package."""
     return tomllib.loads(resources.files("ccstat.metrics").joinpath("checks.toml").read_text(encoding="utf-8"))
 
 
-def run_checks(ds: Dataset) -> list[CheckResult]:
-    """Every check that $CCSTAT_MUTE leaves on, on the facts of `ds`, in the order of the dimensions."""
-    return [finding.result for finding in _findings(ds, load_rules())]
+def run_checks(ds: Dataset, *, config_dir: Path | None = None) -> list[CheckResult]:
+    """Every check that $CCSTAT_MUTE leaves on, on the facts of `ds`, in the order of checks.toml. B3 reads the files
+    of `config_dir`, Claude Code's folder, which is paths.config_dir() when not given."""
+    return [finding.result for finding in _findings(ds, load_rules(), config_dir)]
 
 
-def verdict(ds: Dataset) -> Verdict | None:
+def run_info(ds: Dataset) -> list[Info]:
+    """The figures for information that $CCSTAT_MUTE leaves on, F1 and F2, in the order of checks.toml."""
+    muted = _muted()
+    return [_INFO[figure](ds, rule) for figure, rule in load_rules()["info"].items() if figure not in muted]
+
+
+def verdict(ds: Dataset, *, config_dir: Path | None = None) -> Verdict | None:
     """The verdict on `ds`: the worst status with data of each dimension that has a check, and the results to show
     first. None when there is nothing to judge: no check ran, or none had enough data."""
     rules = load_rules()
-    findings = _findings(ds, rules)
+    findings = _findings(ds, rules, config_dir)
     results = [finding.result for finding in findings]
     if all(result.status == "na" for result in results):
         return None
-    dims = {dimension: _worst(r.status for r in results if r.dimension == dimension)
-            for dimension in DIMENSIONS if any(r.dimension == dimension for r in results)}
-    return Verdict(dims=dims, top=_top(findings, rules["advice"]), results=results)
+    return Verdict(dims=_dims(results), top=_top(findings, rules["advice"]), results=results)
+
+
+def build_habits(ds: Dataset, *, config_dir: Path | None = None, no_advice: bool = False) -> HabitsView:
+    """The report of `ccstat habits` on `ds`, loaded with its previous period for the trend. Reads the tables the
+    checks need, so build it before the archive is closed. B3 reads the files of `config_dir` (paths.config_dir()
+    when not given); `no_advice` leaves out the strengths, the opportunities and every advice."""
+    rules = load_rules()
+    findings = _findings(ds, rules, config_dir)
+    results = [finding.result for finding in findings]
+    previous = ds.previous
+    covered = previous is not None and previous.coverage.covers_period(previous.period)
+    before = _dims(finding.result for finding in _findings(previous, rules, config_dir)) if covered else {}
+    dimensions = [DimensionTrend(dimension, status, before.get(dimension) if covered else None,
+                                 _trend(status, before.get(dimension)))
+                  for dimension, status in _dims(results).items()]
+    info = run_info(ds)
+    strengths, opportunities = _strengths(findings)[:TOP], _opportunities(findings, rules["advice"])
+    if no_advice:
+        strengths, opportunities = [], []
+        results = [replace(result, advice="") for result in results]
+        info = [replace(figure, advice="") for figure in info]
+    return HabitsView(label=ds.period.label, empty=not ds.msgs and not ds.prompts,
+                      previous_label=ds.period.previous().label, covered=covered, advice=not no_advice,
+                      dimensions=dimensions, strengths=strengths, opportunities=opportunities, results=results,
+                      info=info)
 
 
 def cost_per_active_day(ds: Dataset) -> Money | None:
@@ -115,10 +205,12 @@ class _Finding(NamedTuple):
 
 
 class _Facts:
-    """What the checks share, computed once: the active sessions, and the cost of the period and of each session."""
+    """What the checks share, computed once: the active sessions, the cost of the period and of each session, and
+    Claude Code's folder for B3."""
 
-    def __init__(self, ds: Dataset) -> None:
+    def __init__(self, ds: Dataset, config_dir: Path) -> None:
         self.ds = ds
+        self.config_dir = config_dir
         self.sessions = ds.active_session_ids()
         self.cost = 0.0
         self.session_cost: dict[str, float] = defaultdict(float)
@@ -138,12 +230,11 @@ class _Facts:
         return self.share(sum(self.session_cost.get(sid, 0.0) for sid in set(session_ids)))
 
 
-def _findings(ds: Dataset, rules: Rule) -> list[_Finding]:
-    """The checks that $CCSTAT_MUTE leaves on, L2 among them, in the order of the dimensions."""
+def _findings(ds: Dataset, rules: Rule, config_dir: Path | None) -> list[_Finding]:
+    """The checks that $CCSTAT_MUTE leaves on, in the order of checks.toml, which keeps each dimension's together."""
     muted = _muted()
-    facts = _Facts(ds)
-    found = [check(facts, rules["checks"][check_id]) for check_id, check in _CHECKS.items() if check_id not in muted]
-    found += [_Finding(result) for result in limits.limits_checks(ds) if result.id.upper() not in muted]
+    facts = _Facts(ds, paths.config_dir() if config_dir is None else config_dir)
+    found = [_CHECKS[check](facts, rule) for check, rule in rules["checks"].items() if check not in muted]
     return sorted(found, key=lambda finding: DIMENSIONS.index(finding.result.dimension))
 
 
@@ -152,22 +243,56 @@ def _muted() -> frozenset[str]:
     return frozenset(part.strip().upper() for part in os.environ.get(MUTE_ENV, "").split(",") if part.strip())
 
 
-def _top(findings: Sequence[_Finding], advice: Rule) -> list[CheckResult]:
-    """The worst problem worth advising of each dimension, up to TOP of them, then the strengths in the places left.
-    Problems rank fix before watch, a REFERENCE figure after every other watch, then the larger impact first;
-    strengths, which are no REFERENCE figure, rank by the larger impact. A problem is worth advising when its impact
-    reaches advice['share'] or its failure happened advice['repeats'] times. Of equals, the one earlier in the order
-    of the dimensions comes first."""
-    problems = sorted((f.result for f in findings if f.result.status in ("fix", "watch")
-                       and (f.result.impact >= advice["share"] or f.repeats >= advice["repeats"])),
-                      key=lambda result: (-_SEVERITY[result.status], result.id in REFERENCE, -result.impact))
+def _dims(results: Iterable[CheckResult]) -> dict[str, str]:
+    """The worst status with data of each dimension that has a check, in the order of DIMENSIONS."""
+    results = list(results)
+    return {dimension: _worst(r.status for r in results if r.dimension == dimension)
+            for dimension in DIMENSIONS if any(r.dimension == dimension for r in results)}
+
+
+def _trend(now: str, before: str | None) -> str | None:
+    """'better', 'same' or 'worse' from `before` to `now`; None when either has no status with data."""
+    if before is None or "na" in (now, before):
+        return None
+    return TRENDS[1 + (_SEVERITY[now] > _SEVERITY[before]) - (_SEVERITY[now] < _SEVERITY[before])]
+
+
+def _problems(findings: Sequence[_Finding], advice: Rule) -> list[CheckResult]:
+    """The problems worth advising, the first first: fix before watch, a REFERENCE figure after every other watch,
+    then the larger impact; of equals, the one earlier in the order of the checks. A problem is worth advising when
+    its impact reaches advice['share'] or its failure happened advice['repeats'] times."""
+    return sorted((f.result for f in findings if f.result.status in ("fix", "watch")
+                   and (f.result.impact >= advice["share"] or f.repeats >= advice["repeats"])),
+                  key=lambda result: (-_SEVERITY[result.status], result.id in REFERENCE, -result.impact))
+
+
+def _worst_of_each_dimension(problems: Sequence[CheckResult]) -> list[CheckResult]:
+    """The first of `problems` in each dimension, in their order."""
     worst: dict[str, CheckResult] = {}
     for result in problems:  # in rank order, so a dimension keeps its first
         worst.setdefault(result.dimension, result)
-    shown = list(worst.values())[:TOP]
-    strengths = sorted((f.result for f in findings if f.result.status == "good" and f.result.id not in REFERENCE),
-                       key=lambda result: -result.impact)
-    return shown + strengths[:TOP - len(shown)]
+    return list(worst.values())
+
+
+def _strengths(findings: Sequence[_Finding]) -> list[CheckResult]:
+    """The good results that are no REFERENCE figure, the larger impact first; of equals, the earlier check."""
+    return sorted((f.result for f in findings if f.result.status == "good" and f.result.id not in REFERENCE),
+                  key=lambda result: -result.impact)
+
+
+def _top(findings: Sequence[_Finding], advice: Rule) -> list[CheckResult]:
+    """The worst problem worth advising of each dimension, up to TOP of them, then the strengths in the places
+    left."""
+    shown = _worst_of_each_dimension(_problems(findings, advice))[:TOP]
+    return shown + _strengths(findings)[:TOP - len(shown)]
+
+
+def _opportunities(findings: Sequence[_Finding], advice: Rule) -> list[CheckResult]:
+    """Up to TOP problems worth advising: the worst of each failing dimension first, then the others, each part in
+    the rank of _problems."""
+    problems = _problems(findings, advice)
+    first = _worst_of_each_dimension(problems)
+    return (first + [result for result in problems if result not in first])[:TOP]
 
 
 # The checks. Each takes the shared facts and its table of checks.toml.
@@ -179,7 +304,7 @@ def _limit_hits(facts: _Facts, rule: Rule) -> _Finding:
     only without a refusal: one refusal in a long period is a rate that rounds to none, and still a watch. Impact:
     the sessions that were refused."""
     ds = facts.ds
-    days = sum(1 for day in ds.period.days() if ds.coverage.covers(day))
+    days = _covered_days(ds)
     if not days or not facts.enough_sessions(rule):
         return _not_enough("L1", rule)
     hits = [e for e in ds.events if e.kind == "api_error" and e.value == limits.REFUSED]
@@ -208,6 +333,83 @@ def _max_effort(facts: _Facts, rule: Rule) -> _Finding:
     shown, text = _share(found)
     return _judged("A3", rule, _status(shown, rule), f"{text} of usage", short=facts.share(at_max),
                    scope=facts.share(sum(m.cost for m in stated)))
+
+
+def _window_peaks(facts: _Facts, rule: Rule) -> _Finding:
+    """L2, which limits.limits_checks judges on the status line's snapshots."""
+    (result,) = limits.limits_checks(facts.ds)
+    return _Finding(result)
+
+
+def _delegated_model(facts: _Facts, rule: Rule) -> _Finding:
+    """A5: the share of the delegated usage, the cost of the subagents and the workflow agents, spent on a model of
+    rule['families'], the top tier. Judged once the agents spend rule['judge_from'] of the period's cost: below it,
+    their model matters little, and the result is N/A with the agents' share as its text. Impact: the agents' usage
+    on the top tier on a watch or fix, all of the agents' usage on a good result."""
+    if not facts.enough_sessions(rule) or facts.cost <= 0:
+        return _not_enough("A5", rule)
+    families = frozenset(rule["families"])
+    spent = top = 0.0
+    for m in facts.ds.msgs:
+        if m.agent_kind != "main":
+            spent += m.cost
+            top += m.cost if m.family in families else 0.0
+    shown, text = _share(spent / facts.cost)
+    if spent <= 0 or shown < rule["judge_from"]:
+        return _not_enough("A5", rule, f"agents {text} of usage")
+    shown, text = _share(top / spent)
+    return _judged("A5", rule, _status(shown, rule), f"{text} top tier", short=facts.share(top),
+                   scope=facts.share(spent))
+
+
+def _workflow_size(facts: _Facts, rule: Rule) -> _Finding:
+    """A6: the workflow runs with more than rule['agents'] agents or more than rule['tokens'] tokens, as ccstat tools
+    counts a run (its responses by run id: the distinct agents that answered, the five kinds of tokens), per 30 days
+    of the period's days that the transcripts cover. N/A without a run. Good only without a large run, as L1 is
+    without a refusal; the advice heads with the runs over each line ('2 over 25 agents, 1 over 1.5M tokens: …').
+    Impact: the cost of the large runs on a watch or fix, of every run on a good result."""
+    days = _covered_days(facts.ds)
+    if not days or not facts.enough_sessions(rule):
+        return _not_enough("A6", rule)
+    runs = build_tools(facts.ds).workflows
+    if not runs:
+        return _not_enough("A6", rule, NO_RUNS)
+    many = [run for run in runs if run.agents > rule["agents"]]
+    heavy = [run for run in runs if run.tokens > rule["tokens"]]
+    large = [run for run in runs if run.agents > rule["agents"] or run.tokens > rule["tokens"]]
+    every = facts.share(sum(run.cost.usd for run in runs))
+    if not large:
+        return _judged("A6", rule, "good", f"{fmt_count(len(runs), 'run')}, none large", short=0.0, scope=every)
+    shown, text = _rate(len(large) / (days / 30))
+    split = ", ".join(f"{len(over)} over {line}" for over, line in (
+        (many, f"{rule['agents']} agents"), (heavy, f"{fmt_tokens(rule['tokens'])} tokens")) if over)
+    return _judged("A6", rule, _worst(("watch", _status(shown, rule))), f"{text} large in 30 days",
+                   short=facts.share(sum(run.cost.usd for run in large)), scope=every, repeats=len(large),
+                   advice=f"{split}: {rule['advice']}")
+
+
+def _long_turns(facts: _Facts, rule: Rule) -> _Finding:
+    """B1: the share of the main thread's cost spent on turns whose context was over context.LONGER_TURN tokens, the
+    turns over 400K that ccstat context counts. An extra iteration of a response has no context of its own and counts
+    with its turn, the response before it in its session's main thread. Agents work in contexts of their own and are
+    left out. N/A when the main thread cost nothing. Impact: the cost of the long turns on a watch or fix, the main
+    thread's on a good result."""
+    if not facts.enough_sessions(rule):
+        return _not_enough("B1", rule)
+    main = long = 0.0
+    in_long: dict[str, bool] = {}  # session → whether its last turn was long; the Dataset holds them in time order
+    for m in facts.ds.msgs:
+        if m.agent_kind != "main":
+            continue
+        if not m.is_extra:
+            in_long[m.session_id] = m.context is not None and m.context > LONGER_TURN
+        main += m.cost
+        long += m.cost if in_long.get(m.session_id, False) else 0.0
+    if main <= 0:
+        return _not_enough("B1", rule)
+    shown, text = _share(long / main)
+    return _judged("B1", rule, _status(shown, rule), f"{text} of main thread", short=facts.share(long),
+                   scope=facts.share(main))
 
 
 def _checked_edits(facts: _Facts, rule: Rule) -> _Finding:
@@ -278,6 +480,71 @@ def _tool_errors(facts: _Facts, rule: Rule) -> _Finding:
                    repeats=len(failed), advice=worst[0].advice)
 
 
+def _hook_failures(facts: _Facts, rule: Rule) -> _Finding:
+    """D2: hooks that ended in a non-blocking error, after which the action went ahead without the hook's check, per
+    active session; the advice heads with the failures of each hook event, the most first ('PreToolUse 392,
+    PostToolUse 60: …'). Good only without a failure, as L1 is without a refusal, and then about no usage in
+    particular: no failure says nothing of the hooks that ran. Impact: the sessions whose hooks failed."""
+    if not facts.enough_sessions(rule):
+        return _not_enough("D2", rule)
+    failed = [e for e in facts.ds.events if e.kind == "hook_error"]
+    if not failed:
+        return _judged("D2", rule, "good", "none", short=0.0, scope=0.0)
+    shown, text = _rate(len(failed) / len(facts.sessions))
+    events = Counter(e.name or UNKNOWN for e in failed)
+    split = ", ".join(f"{event} {count}" for event, count in sorted(events.items(), key=lambda item: (-item[1],
+                                                                                                       item[0]))[:3])
+    return _judged("D2", rule, _worst(("watch", _status(shown, rule))), f"{text} a session",
+                   short=facts.share_of_sessions(e.session_id for e in failed), scope=0.0, repeats=len(failed),
+                   advice=f"{split}: {rule['advice']}")
+
+
+def _instruction_files(facts: _Facts, rule: Rule) -> _Finding:
+    """B3: the lines of the longest file of rule['files'] (CLAUDE.md, .claude/CLAUDE.md, AGENTS.md) in the folders
+    the period's active sessions began in, and in Claude Code's own folder, which every session reads. Only the lines
+    are counted (len(text.splitlines())), nothing of a file is kept; a file that is missing, no regular file or cannot
+    be read is skipped, one that two names lead to counts once, and a folder that is no absolute path is not looked
+    in. N/A without a file. The advice heads with the files too long. Impact: the sessions that read a file too long
+    on a watch or fix, those that read any file on a good result."""
+    if not facts.enough_sessions(rule):
+        return _not_enough("B3", rule)
+    readers: dict[str, set[str]] = defaultdict(set)  # folder → the active sessions that began in it
+    for sid in facts.sessions:
+        session = facts.ds.sessions.get(sid)
+        if session is not None and session.project and PurePath(session.project).is_absolute():
+            readers[session.project].add(sid)
+    counted: set[Path] = set()
+    found: list[tuple[int, set[str]]] = []  # (lines, the sessions that read the file)
+    for folder, sessions in [(facts.config_dir, facts.sessions), *((Path(path), s) for path, s in readers.items())]:
+        for name in rule["files"]:
+            lines = _line_count(folder / name, counted)
+            if lines is not None:
+                found.append((lines, sessions))
+    if not found:
+        return _not_enough("B3", rule, NO_FILES)
+    longest = max(lines for lines, _ in found)
+    too_long = [sessions for lines, sessions in found if _status(lines, rule) != "good"]
+    return _judged("B3", rule, _status(longest, rule), f"longest {fmt_int(longest)} lines",
+                   short=facts.share_of_sessions(set().union(*too_long)),
+                   scope=facts.share_of_sessions(set().union(*(sessions for _, sessions in found))),
+                   advice=f"{fmt_count(len(too_long), 'file')} too long: {rule['advice']}" if too_long else None)
+
+
+def _line_count(path: Path, counted: set[Path]) -> int | None:
+    """The lines of the regular file at `path`, counted as text whatever its bytes; None when there is none, when it
+    cannot be read, or when `counted`, the real paths of the files counted so far, holds it already."""
+    try:
+        if not path.is_file():  # a folder, or a pipe that a read would wait on
+            return None
+        real = path.resolve()
+        if real in counted:
+            return None
+        counted.add(real)
+        return len(path.read_text(encoding="utf-8", errors="replace").splitlines())
+    except (OSError, RuntimeError):  # unreadable, or a loop of links
+        return None
+
+
 def _permission_prompts(facts: _Facts, rule: Rule) -> _Finding:
     """E1: tool calls that the person allowed or refused by hand, or that auto mode blocked, per 100 tool calls."""
     calls = facts.ds.tools
@@ -290,6 +557,26 @@ def _permission_prompts(facts: _Facts, rule: Rule) -> _Finding:
     return _judged("E1", rule, _status(shown, rule), f"{text} in 100 calls",
                    short=facts.share_of_sessions(t.session_id for t in stopped),
                    scope=facts.share_of_sessions(t.session_id for t in calls), repeats=len(stopped))
+
+
+def _interruptions(facts: _Facts, rule: Rule) -> _Finding:
+    """C3: the sessions in whose main thread the person interrupted Claude rule['flag'] times or more; an agent's
+    copy of an interruption is left out, since the main thread has its own. The status counts those sessions and
+    checks.toml gives it no fix bound, so the most it gives is watch; the advice heads with the interruptions per
+    100 prompts. N/A without a prompt. Impact: the marked sessions on a watch, the sessions with a prompt on a good
+    result."""
+    prompted = {p.session_id for p in facts.ds.prompts}
+    if not facts.enough_sessions(rule) or not prompted:
+        return _not_enough("C3", rule)
+    times = Counter(e.session_id for e in facts.ds.events if e.kind == "interrupt" and e.agent_kind == "main")
+    marked = {sid: count for sid, count in times.items() if count >= rule["flag"]}
+    text = f"{fmt_count(len(marked), 'session') if marked else 'no session'} with {rule['flag']}+"
+    if not marked:
+        return _judged("C3", rule, _status(0, rule), text, short=0.0, scope=facts.share_of_sessions(prompted))
+    per_prompts = _rate(100 * sum(times.values()) / len(facts.ds.prompts))[1]
+    return _judged("C3", rule, _status(len(marked), rule), text, short=facts.share_of_sessions(marked),
+                   scope=facts.share_of_sessions(prompted), repeats=sum(marked.values()),
+                   advice=f"{per_prompts} in 100 prompts: {rule['advice']}")
 
 
 def _spend_per_day(facts: _Facts, rule: Rule) -> _Finding:
@@ -346,12 +633,69 @@ def _cache_rebuilds(facts: _Facts, rule: Rule) -> _Finding:
 
 
 _CHECKS: dict[str, Callable[[_Facts, Rule], _Finding]] = {
-    "L1": _limit_hits, "A3": _max_effort, "C1": _checked_edits, "D1": _tool_errors, "E1": _permission_prompts,
-    "A0": _spend_per_day, "A1": _cache_hits, "A2": _cache_rebuilds,
+    "L1": _limit_hits, "A3": _max_effort, "L2": _window_peaks, "A5": _delegated_model, "A6": _workflow_size,
+    "B1": _long_turns, "C1": _checked_edits, "D1": _tool_errors, "D2": _hook_failures, "B3": _instruction_files,
+    "E1": _permission_prompts, "C3": _interruptions, "A0": _spend_per_day, "A1": _cache_hits, "A2": _cache_rebuilds,
 }
 
 
+# The figures for information. Each takes the Dataset and its table of checks.toml.
+
+
+def _rhythm(ds: Dataset, rule: Rule) -> Info:
+    """F1: the days with a prompt of the days with data, the longest run of them, the hour with the most prompts and
+    the share of the prompts on a weekend, as ccstat time counts them (timeview.build_time)."""
+    view = build_time(ds)
+    if not view.active_days:
+        return _info("F1", rule, "no prompt in this period")
+    parts = [f"{view.active_days} of {fmt_count(view.days_with_data, 'day')}", f"longest streak {view.longest_streak}"]
+    if view.busiest_hour is not None:
+        parts.append(f"busiest {view.busiest_hour:02d}:00")
+    if view.weekend_share is not None:
+        parts.append(f"weekends {_share(view.weekend_share)[1]}")
+    return _info("F1", rule, " · ".join(parts))
+
+
+def _parallel_sessions(ds: Dataset, rule: Rule) -> Info:
+    """F2: the share of your active time in which two sessions or more were active, and the most at once. A session
+    is active over the gaps between its prompts, responses and tool results, each cut to ACTIVE_GAP_CAP, as ccstat
+    time counts your active time; its agents' records are the session's, so an agent beside its session is no second
+    session."""
+    stamps: dict[str, list[float]] = defaultdict(list)
+    for fact in chain(ds.msgs, ds.prompts, ds.tools):
+        stamps[fact.session_id].append(fact.ts)
+    edges: list[tuple[float, int]] = []  # (moment, +1 where a session's span begins, -1 where it ends)
+    for times in stamps.values():
+        for start, end in merge_spans((a, min(b, a + ACTIVE_GAP_CAP)) for a, b in pairwise(sorted(times)) if b > a):
+            edges += [(start, 1), (end, -1)]
+    edges.sort()  # of one moment the ends come first, so spans that only touch never overlap
+    active = parallel = 0.0
+    running = most = 0
+    for (moment, step), (following, _) in pairwise(chain(edges, [(math.inf, 0)])):
+        running += step
+        most = max(most, running)
+        if running and following < math.inf:
+            active += following - moment
+            parallel += following - moment if running >= 2 else 0.0
+    if active <= 0:
+        return _info("F2", rule, "no active time in this period")
+    text = f"{_share(parallel / active)[1]} of active time with 2+ sessions"
+    return _info("F2", rule, f"{text} · up to {most} at once" if most >= 2 else text)
+
+
+def _info(figure: str, rule: Rule, text: str) -> Info:
+    return Info(id=figure, title=rule["title"], value_text=text, advice=rule["advice"], link=rule.get("link"))
+
+
+_INFO: dict[str, Callable[[Dataset, Rule], Info]] = {"F1": _rhythm, "F2": _parallel_sessions}
+
+
 # Statuses and texts
+
+
+def _covered_days(ds: Dataset) -> int:
+    """The days of the period that the transcripts cover."""
+    return sum(1 for day in ds.period.days() if ds.coverage.covers(day))
 
 
 def _passes(value: float, bound: Mapping[str, float] | None) -> bool:
@@ -387,9 +731,10 @@ def _judged(check: str, rule: Rule, status: str, text: str, *, short: float, sco
         impact=scope if good else short, link=rule.get("link")), repeats)
 
 
-def _not_enough(check: str, rule: Rule) -> _Finding:
+def _not_enough(check: str, rule: Rule, text: str = NOT_ENOUGH) -> _Finding:
+    """An N/A result: below the check's minimum sample (`text` says so by default), or with nothing to judge."""
     return _Finding(CheckResult(
-        id=check, dimension=rule["dimension"], title=rule["title"], status="na", value_text=NOT_ENOUGH,
+        id=check, dimension=rule["dimension"], title=rule["title"], status="na", value_text=text,
         target_text=rule["target"], advice="", impact=0.0, link=rule.get("link")))
 
 
