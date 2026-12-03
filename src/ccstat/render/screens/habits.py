@@ -13,7 +13,11 @@ The verdict and a figure's parts go on to another line at a ' · ', and so do th
 check and a figure, which go on at a space within a part longer than a line: their target, advice and page are never
 cut from 60 columns up. A row too long for the width ends in '…': a check's title gives way before its value, which
 is never cut from 60 columns up. --compact fits a 24-row terminal with the verdict, the strengths, the opportunities
-without the lines under them, the trend, and a line that points to the details."""
+without the lines under them, the trend, and a line that points to the details.
+
+--insights adds, last, how Claude Code's /insights judged the period's sessions: how many of them it judged, then a
+row for each of its enumerated fields, each value with its count, laid out as a figure's parts are; with --compact,
+one line of it, the share fully or mostly achieved and how many sessions were judged."""
 
 from __future__ import annotations
 
@@ -25,11 +29,13 @@ from rich.console import Group, RenderableType
 from rich.text import Text
 
 from ...metrics.checks import DIMENSIONS, _share  # _share: the checks' rule for a share's text, as their values use
+from ..fmt import fmt_count, fmt_int
 from ..table import empty_screen
 from ..theme import STATUS
 from ..widgets import BADGES
 
 if TYPE_CHECKING:
+    from ...ingest.insights import InsightsView
     from ...metrics.checks import CheckResult, DimensionTrend, HabitsView, Info
     from ..theme import Theme
 
@@ -44,12 +50,15 @@ DIMENSION = max(map(cell_len, DIMENSIONS))  # 'autonomy'
 FINDING = 36  # the most a strength's or an opportunity's finding takes, as in the overview's column
 VALUE = 24  # the most a check's value takes in the details
 MIN_TEXT = 12  # a target or an advice is left out of a line when fewer cells are left for it
+INSIGHTS = (("outcome", "outcome"), ("helpfulness", "helpfulness"), ("satisfaction", "satisfaction"),
+            ("session type", "session_type"), ("success", "primary_success"), ("friction", "friction"))  # row, field
 
 
-def render_habits(view: HabitsView, theme: Theme, *, width: int, compact: bool = False,
-                  hint: str | None = None) -> RenderableType:
+def render_habits(view: HabitsView, theme: Theme, *, width: int, compact: bool = False, hint: str | None = None,
+                  insights: InsightsView | None = None) -> RenderableType:
     """The screen for a terminal `width` columns wide, in 24 rows at most when `compact`; for a period without a
-    session, a message that says so and the `hint` of what to try."""
+    session, a message that says so and the `hint` of what to try. With `insights` (--insights), how /insights
+    judged the period's sessions comes last, in one line when `compact`."""
     if view.empty:
         return empty_screen(f"Habits · {view.label}", EMPTY, hint, theme)
     title = _title(view, theme, width, compact)
@@ -63,9 +72,12 @@ def render_habits(view: HabitsView, theme: Theme, *, width: int, compact: bool =
     if compact:
         pointer = Text(f"The {len(view.results)} checks in detail: ccstat habits without --compact",
                        style=theme.muted, no_wrap=True, overflow="ellipsis")
-        return Group(*title, *verdict, *strengths, *opportunities, *trend, pointer)
+        judged = [] if insights is None else [_insights_line(insights, theme, width)]
+        return Group(*title, *verdict, *strengths, *opportunities, *trend, *judged, pointer)
     sections = [section for section in (strengths, opportunities, trend, _details(view, theme, width),
-                                         _info(view, theme, width)) if section]
+                                         _info(view, theme, width),
+                                         [] if insights is None else _insights(insights, view, theme, width))
+                if section]
     return Group(*title, *verdict, *(line for section in sections for line in (Text(), *section)))
 
 
@@ -198,10 +210,58 @@ def _info(view: HabitsView, theme: Theme, width: int) -> list[Text]:
 def _figure(figure: Info, title: int, width: int) -> list[Text]:
     """'F1  work rhythm        20 of 30 days · longest streak 6 · …', the value's parts going on to lines indented
     under the value when the next does not fit; a part wider than a line is cut with '…'."""
-    indent = ID + title + 2 * GAP
     gap = " " * GAP
-    lines = [Text(f"{figure.id.ljust(ID)}{gap}{figure.title.ljust(title)}{gap}", no_wrap=True, overflow="ellipsis")]
-    for part in figure.value_text.split(" · "):
+    return _parts(f"{figure.id.ljust(ID)}{gap}{figure.title.ljust(title)}{gap}", figure.value_text.split(" · "),
+                  ID + title + 2 * GAP, width)
+
+
+def _insights(insights: InsightsView, view: HabitsView, theme: Theme, width: int) -> list[Text]:
+    """'Insights · /insights judged 120 of 180 sessions', then a row for each field with a value: its name, then each
+    value and its count ('wrong approach 30'), the outcome's share fully or mostly achieved first, laid out as a
+    figure's parts are; then, muted and laid out as _flowed does, that these are a model's estimates and, while
+    /insights has not judged every session, how to judge the rest (but under --no-advice)."""
+    lines = [_heading("Insights", f"/insights judged {_judged(insights)}", theme)]
+    if not insights.judged:
+        return lines + (_flowed(["run /insights in Claude Code to judge them"], None, 0, theme, width)
+                        if view.advice else [])
+    label = max(cell_len(row) for row, _ in INSIGHTS)
+    for row, field in INSIGHTS:
+        counts: dict[str, int] = getattr(insights, field)
+        parts = [f"{value.replace('_', ' ')} {fmt_int(times)}" for value, times in counts.items()]
+        if field == "outcome" and insights.achieved is not None:
+            parts.insert(0, f"{_share(insights.achieved)[1]} fully or mostly achieved")
+        if parts:
+            lines += _parts(f"{row.ljust(label)}{' ' * GAP}", parts, label + GAP, width)
+    notes = ["a model's estimates, of the sessions /insights analysed"]
+    if view.advice and insights.judged < insights.sessions:
+        notes.append("run /insights in Claude Code to judge the newer ones")
+    return lines + _flowed(notes, None, 0, theme, width)
+
+
+def _insights_line(insights: InsightsView, theme: Theme, width: int) -> Text:
+    """'Insights · 86% fully or mostly achieved · /insights judged 120 of 180 sessions': the section in one line for
+    --compact. When the width is short, the end says '120 of 180 judged' instead, and so keeps its numbers from 60
+    columns up; below that, the line is cut with '…'."""
+    achieved = "" if insights.achieved is None else f" · {_share(insights.achieved)[1]} fully or mostly achieved"
+    judged = f" · /insights judged {_judged(insights)}"
+    if cell_len(f"Insights{achieved}{judged}") > width:
+        judged = f" · {_judged(insights, short=True)} judged"
+    line = Text.assemble(("Insights", "bold"), achieved, (judged, theme.muted), no_wrap=True, overflow="ellipsis")
+    line.truncate(width, overflow="ellipsis")
+    return line
+
+
+def _judged(insights: InsightsView, *, short: bool = False) -> str:
+    """'120 of 180 sessions', or 'none of 180 sessions'; '120 of 180' when `short`."""
+    judged = fmt_int(insights.judged) if insights.judged else "none"
+    return f"{judged} of {fmt_int(insights.sessions) if short else fmt_count(insights.sessions, 'session')}"
+
+
+def _parts(head: str, parts: Sequence[str], indent: int, width: int) -> list[Text]:
+    """`head`, then the parts apart by ' · ', each going on to a line of its own, indented by `indent` cells, when it
+    does not fit on the line before; a part wider than a line is cut with '…'."""
+    lines = [Text(head, no_wrap=True, overflow="ellipsis")]
+    for part in parts:
         line = lines[-1]
         if line.cell_len > indent and line.cell_len + 3 + cell_len(part) > width:
             line = Text(" " * indent, no_wrap=True, overflow="ellipsis")
