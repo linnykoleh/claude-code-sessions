@@ -293,6 +293,24 @@ def test_time_takes_a_year_a_period_and_a_metric(fake_claude, run_time):
     assert run_time("--year", "2027") == (1, "", "ccstat: --year needs a year from 1 to 2026, got 2027\n")
 
 
+def test_time_compact_reaches_the_screen_and_no_line_wraps(fake_claude, run_time):
+    s = fake_claude.session("/work/alpha")
+    for at in (datetime(2026, 11, 15, 23, 10, tzinfo=UTC), datetime(2026, 11, 21, 22, 30, tzinfo=UTC)):  # Sun, Sat
+        s.prompt(at)  # every prompt late on a weekend: 'busiest hour 22:00 · 100% after 22:00 · 100% on weekends'
+        s.assistant(at + MIN, output=10)
+
+    full = run_time("--width", "60", "--metric", "cost")[1].splitlines()
+    code, out, err = run_time("--width", "60", "--metric", "cost", "--compact")
+    lines = out.splitlines()
+
+    # 2 + 4 + 1 + 10 + 1 + 10 rows: the title and the caption, the tiles, a blank row, the calendar, a blank row and
+    # the hours; with --compact 1 + 3 + 10 + 10: the caption shares the title line, a line per tile, no blank rows.
+    assert (code, err, len(full), len(lines)) == (0, "", 28, 24)
+    assert max(cell_len(line) for line in full + lines) <= 60
+    assert lines[0] == "Time · last 12 months… · cost = API-equivalent at list price"  # the period gives way
+    assert [line.split("  ")[0] for line in lines[1:4]] == ["Active days", "Streak", "Most active day"]
+
+
 # The screen
 
 
@@ -313,9 +331,9 @@ def demo(tmp_path_factory) -> dict[str, TimeView]:
         store.close()
 
 
-def screen(tv: TimeView, width: int) -> str:
+def screen(tv: TimeView, width: int, *, compact: bool = False) -> str:
     console = make_console(color="never", width=width, record=True, file=io.StringIO(), env={})
-    console.print(render_time(tv, get_theme("dark"), width=width))
+    console.print(render_time(tv, get_theme("dark"), width=width, compact=compact))
     return console.export_text()
 
 
@@ -332,6 +350,24 @@ def test_time_screen_of_cost_formats_dollars(demo, golden):
 
     golden("time_cost_80", text)
     assert max(cell_len(line) for line in text.splitlines()) <= 80
+
+
+@pytest.mark.parametrize("metric", ["prompts", "cost"])
+def test_time_screen_with_compact_fits_a_24_row_terminal(demo, golden, metric):
+    text = screen(demo[metric], 60, compact=True)
+
+    golden("time_compact_cost_60" if metric == "cost" else "time_compact_60", text)
+    lines = text.splitlines()
+    assert len(lines) <= 24
+    assert max(cell_len(line) for line in lines) <= 60
+    for width in (60, 80, 100, 120):
+        lines = screen(demo[metric], width, compact=True).splitlines()
+        assert len(lines) <= 24, width
+        assert max(cell_len(line) for line in lines) <= width, width
+        # The dollars say what they are on the title line, which has room for the whole period from 100 columns.
+        assert lines[0].endswith(" · cost = API-equivalent at list price") is (metric == "cost"), width
+        assert lines[0].startswith("Time · last 12 months (Dec 3, 2025 – Dec 2, 2026)") is (
+            metric == "prompts" or width >= 100), width
 
 
 def test_time_screen_with_little_data_keeps_no_data_apart_from_zero(fake_claude, store, golden):

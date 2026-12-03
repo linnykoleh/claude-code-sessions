@@ -1,8 +1,9 @@
 """`ccstat time`: when you work. A calendar of the last 12 months in the metric --metric picks (prompts by default),
 the active days, the streak and the most active day, and the prompts by weekday and hour.
 
---year shows a calendar year instead; --period, --since and --until a period of their own. --json prints the
-whole view, the same numbers the screen shows; --csv prints the calendar's days."""
+--year shows a calendar year instead; --period, --since and --until a period of their own. --compact fits the
+screen in 24 rows. --json prints the whole view, the same numbers the screen shows; --csv prints the calendar's
+days."""
 
 from __future__ import annotations
 
@@ -50,7 +51,8 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
     else:
         from ..render.screens.time import render_time
 
-        show(ctx, render_time(view, theme_for(ctx, args), width=ctx.console().width))
+        show(ctx, render_time(view, theme_for(ctx, args), width=ctx.console().width,
+                              compact=getattr(args, "compact", False)))
     return 0
 
 

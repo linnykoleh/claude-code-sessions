@@ -3,7 +3,10 @@ period in the chosen metric, and the prompts by weekday and hour with the busies
 weekend prompts. A period that no source covers gets a short message instead.
 
 The three tiles share the width, up to the 110 columns a whole year's calendar takes; the calendar keeps its newest
-weeks when the year does not fit. Days without data stay blank and hours without data are not drawn as zero."""
+weeks when the year does not fit. Days without data stay blank and hours without data are not drawn as zero.
+
+--compact fits a 24-row terminal: the tiles become a line each, the blank rows between the parts go, and the cost
+caption stays on the title line, which then cuts the period short when it has to. No line ever wraps."""
 
 from __future__ import annotations
 
@@ -28,48 +31,69 @@ NAMES = {"prompts": "Prompts", "sessions": "Sessions", "cost": "Cost", "tokens":
 _UNITS = {"prompts": "prompt", "sessions": "session", "tokens": "token", "lines": "line"}
 
 
-def render_time(tv: TimeView, theme: Theme, *, width: int) -> RenderableType:
-    """The screen for a terminal `width` columns wide; for a period no source covers, a message that says so."""
-    title = _title(tv, theme, width)
+def render_time(tv: TimeView, theme: Theme, *, width: int, compact: bool = False) -> RenderableType:
+    """The screen for a terminal `width` columns wide, in 24 rows at most when `compact`; for a period no source
+    covers, a message that says so."""
+    title = _title(tv, theme, width, compact)
     if tv.empty:
         return Group(*title, Text("No Claude Code data for this period."),
                      Text("ccstat reads $CLAUDE_CONFIG_DIR, else ~/.claude.", style=theme.muted),
                      Text("Try another --year, or --period all.", style=theme.muted))
+    if compact:  # 1 + 3 + 10 + 10 rows
+        return Group(*title, _stat_lines(tv, theme), _calendar(tv, theme), *_hours(tv, theme))
     return Group(*title, _tiles(tv, theme, width), Text(), _calendar(tv, theme), Text(), *_hours(tv, theme))
 
 
-def _title(tv: TimeView, theme: Theme, width: int) -> list[Text]:
+def _title(tv: TimeView, theme: Theme, width: int, compact: bool) -> list[Text]:
     """'Time · <period>' in bold, cut rather than wrapped, and for cost what the dollars are: on the same line when
-    it fits, else on the next one."""
+    it fits, else on the next one; when `compact` has no row to spare, the period is cut short to make room."""
     title = Text.assemble((f"Time · {tv.label}", "bold"), no_wrap=True, overflow="ellipsis")
     if tv.metric != "cost":
         return [title]
     caption = f" · {COST_CAPTION}"
-    if title.cell_len + len(caption) <= width:
-        title.append(caption, style=theme.muted)
-        return [title]
-    return [title, Text(COST_CAPTION, style=theme.muted, no_wrap=True, overflow="ellipsis")]
+    if title.cell_len + len(caption) > width:
+        if not compact:
+            return [title, Text(COST_CAPTION, style=theme.muted, no_wrap=True, overflow="ellipsis")]
+        title.truncate(max(1, width - len(caption)), overflow="ellipsis")
+    title.append(caption, style=theme.muted)
+    return [title]
 
 
-def _tiles(tv: TimeView, theme: Theme, width: int) -> Table:
-    size = min(TILE_WIDTH, (width - 2) // 3)
+def _stats(tv: TimeView, theme: Theme) -> list[tuple[str, Text, Text]]:
+    """The title, the value in bold and a muted note of the active days, the streak and the most active day."""
     top = tv.most_active_day
     if top is None:
         day, amount = DASH, "no data" if tv.total is None else _amount(tv.metric, 0.0)
     else:
         day, amount = f"{WEEKDAYS[top[0].weekday()]}, {fmt_day(top[0])}", _amount(tv.metric, top[1], tv.partial)
-    tiles = (
-        Tile("Active days", [Text.assemble((fmt_int(tv.active_days), "bold"), f" of {fmt_int(tv.days_with_data)}"),
-                             Text("days with data", style=theme.muted)], width=size),
-        Tile("Streak", [Text(_days(tv.current_streak), style="bold"),
-                        Text(f"longest {_days(tv.longest_streak)}", style=theme.muted)], width=size),
-        Tile("Most active day", [Text(day, style="bold"), Text(amount, style=theme.muted)], width=size),
-    )
+    return [
+        ("Active days", Text.assemble((fmt_int(tv.active_days), "bold"), f" of {fmt_int(tv.days_with_data)}"),
+         Text("days with data", style=theme.muted)),
+        ("Streak", Text(_days(tv.current_streak), style="bold"),
+         Text(f"longest {_days(tv.longest_streak)}", style=theme.muted)),
+        ("Most active day", Text(day, style="bold"), Text(amount, style=theme.muted)),
+    ]
+
+
+def _tiles(tv: TimeView, theme: Theme, width: int) -> Table:
+    """The stats as three tiles in a row that share the width."""
+    size = min(TILE_WIDTH, (width - 2) // 3)
     row = Table.grid(padding=(0, 1, 0, 0))
+    tiles = [Tile(title, [value, note], width=size) for title, value, note in _stats(tv, theme)]
     for _ in tiles:
         row.add_column(no_wrap=True)
     row.add_row(*tiles)
     return row
+
+
+def _stat_lines(tv: TimeView, theme: Theme) -> Table:
+    """The stats for --compact, a line each: the title, the value and the note in columns."""
+    grid = Table.grid(padding=(0, 2, 0, 0))
+    for _ in range(3):
+        grid.add_column(no_wrap=True, overflow="ellipsis")
+    for title, value, note in _stats(tv, theme):
+        grid.add_row(title, value, note)
+    return grid
 
 
 def _calendar(tv: TimeView, theme: Theme) -> CalendarHeatmap:
@@ -81,10 +105,10 @@ def _calendar(tv: TimeView, theme: Theme) -> CalendarHeatmap:
 
 def _hours(tv: TimeView, theme: Theme) -> list[RenderableType]:
     """The punch card with its title and a line of the hours; only a note when no transcript covers the period."""
-    head = Text("Prompts by weekday and hour")
+    head = _line("Prompts by weekday and hour")
     indent = " " * ROW_LABEL
     if tv.punch_from is None:
-        return [head, Text(f"{indent}no data: no transcript covers these days", style=theme.muted)]
+        return [head, _line(f"{indent}no data: no transcript covers these days", style=theme.muted)]
     if tv.punch_from > min(tv.heatmap):  # the history before the transcripts has no hours
         head.append(f" · since {fmt_day(tv.punch_from)}")
     if tv.busiest_hour is None:
@@ -92,7 +116,13 @@ def _hours(tv: TimeView, theme: Theme) -> list[RenderableType]:
     else:
         summary = (f"busiest hour {tv.busiest_hour:02d}:00 · {fmt_pct(tv.late_share)} after {LATE_HOUR}:00 · "
                    f"{fmt_pct(tv.weekend_share)} on weekends")
-    return [head, PunchCard(tv.punch, theme=theme), Text(indent + summary, style=theme.muted)]
+    return [head, PunchCard(tv.punch, theme=theme), _line(indent + summary, style=theme.muted)]
+
+
+def _line(text: str, style: str = "") -> Text:
+    """A line of the screen that is cut with '…' rather than wrapped: at 60 columns the hours' summary can be 61
+    wide, and a wrapped row would push the screen past 24 rows."""
+    return Text(text, style=style, no_wrap=True, overflow="ellipsis")
 
 
 def _number(metric: str, value: float, partial: bool = False) -> str:
