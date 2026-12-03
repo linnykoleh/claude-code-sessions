@@ -17,7 +17,7 @@ from rich.table import Table
 from rich.text import Text
 
 from ...metrics.timeview import LATE_HOUR
-from ..fmt import DASH, fmt_day, fmt_duration, fmt_int, fmt_pct, fmt_tokens, fmt_usd
+from ..fmt import DASH, fmt_count, fmt_day, fmt_int, fmt_metric, fmt_pct
 from ..widgets import ROW_LABEL, WEEKDAYS, CalendarHeatmap, PunchCard, Tile
 
 if TYPE_CHECKING:
@@ -69,8 +69,8 @@ def _stats(tv: TimeView, theme: Theme) -> list[tuple[str, Text, Text]]:
     return [
         ("Active days", Text.assemble((fmt_int(tv.active_days), "bold"), f" of {fmt_int(tv.days_with_data)}"),
          Text("days with data", style=theme.muted)),
-        ("Streak", Text(_days(tv.current_streak), style="bold"),
-         Text(f"longest {_days(tv.longest_streak)}", style=theme.muted)),
+        ("Streak", Text(fmt_count(tv.current_streak, "day"), style="bold"),
+         Text(f"longest {fmt_count(tv.longest_streak, 'day')}", style=theme.muted)),
         ("Most active day", Text(day, style="bold"), Text(amount, style=theme.muted)),
     ]
 
@@ -97,9 +97,9 @@ def _stat_lines(tv: TimeView, theme: Theme) -> Table:
 
 
 def _calendar(tv: TimeView, theme: Theme) -> CalendarHeatmap:
-    total = "no data" if tv.total is None else f"{_number(tv.metric, tv.total, tv.partial)} in all"
+    total = "no data" if tv.total is None else f"{fmt_metric(tv.metric, tv.total, partial=tv.partial)} in all"
     return CalendarHeatmap(tv.heatmap, start=min(tv.heatmap), end=max(tv.heatmap), theme=theme,
-                           legend_fmt=lambda value: _number(tv.metric, value),
+                           legend_fmt=lambda value: fmt_metric(tv.metric, value),
                            label=f"{NAMES[tv.metric]} per day · {total}")
 
 
@@ -125,25 +125,12 @@ def _line(text: str, style: str = "") -> Text:
     return Text(text, style=style, no_wrap=True, overflow="ellipsis")
 
 
-def _number(metric: str, value: float, partial: bool = False) -> str:
-    """A value of the metric as the legend shows it: '84', '$12.40', '6.6M', '1h30'."""
-    if metric == "cost":
-        return fmt_usd(value, partial=partial)
-    if metric == "hours":
-        return fmt_duration(value * 3600)
-    return fmt_tokens(value) if metric in ("tokens", "lines") else fmt_int(value)
-
-
 def _amount(metric: str, value: float, partial: bool = False) -> str:
     """A value of the metric with its unit: '84 prompts', '$12.40', '6.6M tokens', '1h30 active'."""
-    number = _number(metric, value, partial)
+    number = fmt_metric(metric, value, partial=partial)
     if metric == "cost":
         return number
     if metric == "hours":
         return f"{number} active"
     unit = _UNITS[metric]
     return f"{number} {unit}" if number == "1" else f"{number} {unit}s"
-
-
-def _days(n: int) -> str:
-    return "1 day" if n == 1 else f"{n} days"

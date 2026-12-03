@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..ingest.bash import categories
 from ..render.export import to_jsonable
-from ..render.fmt import DASH, fmt_int, fmt_pct, fmt_tokens, fmt_usd
+from ..render.fmt import DASH, fmt_count, fmt_int, fmt_pct, fmt_tokens, fmt_usd
 from . import checks, limits
 from .aggregate import (
     METRICS,
@@ -37,7 +37,6 @@ from .limits import LimitsSummary
 from .projects import ProjectRow, build_projects
 
 if TYPE_CHECKING:
-    from ..pricing import ModelPrice, Rates
     from .dataset import Dataset, Msg
 
 TREND_KEYS = ("cost", "sessions")  # the tiles that compare with the previous period
@@ -157,7 +156,7 @@ def _cost(ds: Dataset, previous: Dataset | None, daily: list[tuple[date, float |
 def _sessions(ds: Dataset, previous: Dataset | None) -> Kpi:
     sessions, prompts = len(ds.active_session_ids()), len(ds.prompts)
     before = None if previous is None else len(previous.active_session_ids())
-    return Kpi("sessions", "Sessions", f"{fmt_int(sessions)} · {_count(prompts, 'prompt')}",
+    return Kpi("sessions", "Sessions", f"{fmt_int(sessions)} · {fmt_count(prompts, 'prompt')}",
                delta_pct(sessions, before), "", list(daily_metric(ds, "sessions").values()),
                {"sessions": sessions, "prompts": prompts, "previous_sessions": before})
 
@@ -179,7 +178,7 @@ def _code(ds: Dataset) -> Kpi:
     files = len({e.file_path for e in ds.edits if e.file_path})
     commits = sum(1 for t in ds.tools if t.is_error is False and "git_commit" in categories(t.bash_category))
     return Kpi("code", "Code", f"+{fmt_tokens(added)} -{fmt_tokens(removed)} lines", None,
-               f"{_count(files, 'file')} · {_count(commits, 'commit')}", [],
+               f"{fmt_count(files, 'file')} · {fmt_count(commits, 'commit')}", [],
                {"lines_added": added, "lines_removed": removed, "files": files, "commits": commits})
 
 
@@ -206,10 +205,6 @@ def _no_data(kpi: Kpi) -> Kpi:
     return replace(kpi, value=DASH, delta=None, line2="", numbers=dict.fromkeys(kpi.numbers))
 
 
-def _count(n: int, word: str) -> str:
-    return f"{fmt_int(n)} {word}{'' if n == 1 else 's'}"
-
-
 def _models(msgs: Iterable[Msg]) -> list[tuple[str, float]]:
     """Each model's share of the cost, highest first, the fourth and later ones together as 'other'. A model
     without a price has no share: the cost shows that it is a lower bound."""
@@ -227,19 +222,16 @@ def _models(msgs: Iterable[Msg]) -> list[tuple[str, float]]:
 
 def _spend_mix(ds: Dataset) -> list[tuple[str, float]]:
     """The shares of the cost by kind of token. Each response's cost is split in proportion to its tokens of each
-    kind times the rates it paid, so fast mode, long prompts and the US surcharge count where they were paid; web
-    search, which is no token, is spread with the rest. Responses without a price are left out."""
+    kind times the rates it paid (PriceTable.rates_for, the rates of its cost), so fast mode, long prompts and the
+    US surcharge count where they were paid; web search, which is no token, is spread with the rest. Responses
+    without a price are left out."""
     spent = dict.fromkeys(SPEND_KINDS, 0.0)
-    models: dict[str, ModelPrice | None] = {}
     for m in ds.msgs:
         if m.cost <= 0:
             continue
-        if m.model not in models:
-            models[m.model] = ds.prices.lookup(m.model)
-        model = models[m.model]
-        if model is None:
+        rates = ds.prices.rates_for(m.model, speed=m.speed, prompt_tokens=m.input + m.read + m.cw5 + m.cw1h)
+        if rates is None:
             continue
-        rates = _rates_paid(model, m)
         parts = (m.output * rates.output, m.read * rates.cache_read,
                  m.cw5 * rates.cache_write_5m + m.cw1h * rates.cache_write_1h, m.input * rates.input)
         whole = sum(parts)
@@ -250,16 +242,7 @@ def _spend_mix(ds: Dataset) -> list[tuple[str, float]]:
     return [(kind, usd / total) for kind, usd in spent.items()] if total else []
 
 
-def _rates_paid(model: ModelPrice, m: Msg) -> Rates:
-    """The rates PriceTable.cost charges a response at: fast mode's, else the long-prompt ones above their threshold,
-    else the list rates. Only the split between the kinds depends on them: the response's cost is already known."""
-    if m.speed == "fast" and model.fast is not None:
-        return model.fast
-    if model.long_prompt is not None and m.input + m.read + m.cw5 + m.cw1h > model.long_prompt[0]:
-        return model.long_prompt[1]
-    return model.rates
-
-
 def _fast(msgs: Iterable[Msg]) -> Money | None:
+    """What the responses in fast mode cost: the Dataset marks them, those of a '-fast' model id among them."""
     fast = [m for m in msgs if m.speed == "fast"]
     return total_cost(fast) if fast else None

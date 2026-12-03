@@ -1,6 +1,6 @@
-"""Number formats for the screens: dollars, token counts, whole numbers, shares, durations, changes and days.
-A missing value prints as '—' ('n/a' for shares and changes), never as zero. Month names are English whatever
-the locale."""
+"""Number formats for the screens: dollars, token counts, whole numbers, counts of things, the values of a daily
+metric, shares, durations, changes and days. A missing value prints as '—' ('n/a' for shares and changes), never
+as zero. Month names are English whatever the locale."""
 
 from __future__ import annotations
 
@@ -17,13 +17,14 @@ def _missing(x: float | None) -> bool:
     return x is None or not math.isfinite(x)
 
 
-def fmt_usd(x: float | None, *, partial: bool = False) -> str:
+def fmt_usd(x: float | None, *, partial: bool = False, whole: bool = False) -> str:
     """'$2,841' from $100 up, '$12.40' and '$0.03' below. partial=True means a lower bound (a model without a
-    price was used), shown as '$2,841+'."""
+    price was used), shown as '$2,841+'. whole=True, for an axis, writes a whole number of dollars without its
+    cents: '$12' rather than '$12.00', and still '$12.50'."""
     if _missing(x):
         return DASH
     cents = round(abs(x), 2)
-    body = f"{cents:,.0f}" if cents >= 100 else f"{cents:.2f}"
+    body = f"{cents:,.0f}" if cents >= 100 or (whole and cents == int(cents)) else f"{cents:.2f}"
     sign = "-" if x < 0 and cents else ""
     return f"{sign}${body}{'+' if partial else ''}"
 
@@ -49,6 +50,22 @@ def fmt_int(n: int | float | None) -> str:
     if _missing(n):
         return DASH
     return f"{round(n):,}"
+
+
+def fmt_count(n: int, word: str) -> str:
+    """'1 file', '2 files', '1,034 prompts': a count and its word, plural but for one."""
+    return f"{fmt_int(n)} {word}{'' if n == 1 else 's'}"
+
+
+def fmt_metric(metric: str, value: float | None, *, partial: bool = False, whole: bool = False) -> str:
+    """A value of a daily metric (metrics.aggregate.METRICS), as every screen and calendar legend prints it: '84'
+    prompts or sessions, '$12.40' of cost, '6.6M' tokens or lines changed, '1h30' active hours. `partial` and
+    `whole` go to fmt_usd: a lower bound ('$12.40+'), and a whole number of dollars without cents ('$12')."""
+    if metric == "cost":
+        return fmt_usd(value, partial=partial, whole=whole)
+    if metric == "hours":
+        return fmt_duration(None if value is None else value * 3600)
+    return fmt_tokens(value) if metric in ("tokens", "lines") else fmt_int(value)
 
 
 def fmt_pct(x: float | None, digits: int = 0) -> str:

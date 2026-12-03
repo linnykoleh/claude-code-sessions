@@ -32,10 +32,12 @@ from ccstat.metrics.dataset import Dataset
 from ccstat.metrics.limits import LimitsSummary, limits_checks, limits_summary
 from ccstat.metrics.overview import build_overview, overview_to_json
 from ccstat.metrics.period import parse_period
-from ccstat.pricing import PriceTable
+from ccstat.metrics.timeview import build_time
+from ccstat.pricing import ModelPrice, PriceTable, Rates
 from ccstat.render.console import make_console
 from ccstat.render.fmt import fmt_pct, fmt_tokens, fmt_usd
 from ccstat.render.screens.overview import render_overview
+from ccstat.render.screens.time import render_time
 from ccstat.render.theme import get_theme
 
 NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
@@ -60,6 +62,12 @@ CHECKS = [
 ]
 VERDICT = Verdict(dims={"limits": "fix", "quality": "watch", "autonomy": "good", "spend": "watch"},
                   spend_per_day=95.0, top=CHECKS, results=CHECKS)
+# Opus 5.5 with a long-prompt tier as well as fast rates, neither a multiple of the list rates, so the spend by kind
+# of token shows which of the three a response paid.
+TIERED = PriceTable("2026-12-01", [ModelPrice(
+    id="claude-opus-5-5", display="Opus 5.5", family="opus", context_window=1_000_000,
+    rates=Rates(4, 20, 5, 8, 0.2), long_prompt=(200_000, Rates(8, 30, 10, 16, 0.4)), fast=Rates(8, 40, 10, 16, 0.2),
+    fast_until=None, geo_multiplier=False)])
 
 
 def at(month: int, day: int, hour: int = 10, minute: int = 0) -> datetime:
@@ -274,6 +282,26 @@ def test_fast_mode_gets_its_own_line_when_it_was_used(archive):
     assert plain.fast is None and "Fast mode" not in draw(plain, 100)
 
 
+def test_a_model_id_ending_in_fast_is_fast_mode_on_the_fast_line_and_in_the_spend_by_kind(archive):
+    """Foundry names fast mode with a '-fast' suffix on the model id and may report no speed. The cost charges such a
+    response the fast rates, ahead of the long-prompt ones, and the overview counts it the same way."""
+    def build(fake):
+        s = fake.session("/work/alpha")
+        s.prompt(at(12, 1))
+        s.assistant(at(12, 1), model="claude-opus-5-5-fast", output=100_000, read=1_000_000, speed=None)  # $4.20
+        s.assistant(at(12, 1, 11), output=100_000)  # the list rates: $2.00
+
+    store = archive(build)
+    ov = build_overview(Dataset.load(store, last("7d"), TIERED), Dataset.load(store, YEAR, TIERED, with_previous=False))
+
+    assert kpi(ov, "cost").numbers["usd"] == pytest.approx(6.2)  # $4.00 of output and $0.20 of reads at fast rates
+    assert dict(ov.spend_mix) == pytest.approx({"output": 6.0 / 6.2, "cache read": 0.2 / 6.2, "cache write": 0,
+                                                "input": 0})
+    assert ov.fast == Money(usd=pytest.approx(4.2), partial=False)
+    assert overview_to_json(ov)["fast"] == {"usd": pytest.approx(4.2), "partial": False}
+    assert "Fast mode   $4.20 of the cost" in draw(ov, 100)
+
+
 def test_heatmap_uses_history_days_before_transcripts(archive):
     def build(fake):
         for when in (at(11, 10, 9), at(11, 10, 15), at(11, 12, 9)):  # only history.jsonl remembers these days
@@ -415,6 +443,19 @@ def test_overview_renders_at_60_80_100_120_columns(demo, golden, width):
     assert max(len(line) for line in lines) <= width  # golden() ignores trailing spaces, so check the width
     assert len(lines) <= (40 if width >= 92 else 45)
     assert "API-equivalent at list price" in text
+
+
+def test_the_calendar_legend_prints_each_metric_as_ccstat_time_does(demo):
+    ds = Dataset.load(demo, last("30d"), PRICES)
+    year = Dataset.load(demo, YEAR, PRICES, with_previous=False)  # the days of `ccstat time`'s last 12 months
+
+    def legend(text: str) -> str:
+        return next(line for line in text.splitlines() if "≤" in line)
+
+    for metric in ("prompts", "sessions", "cost", "tokens", "hours", "lines"):
+        console = make_console(color="never", width=120, record=True, file=io.StringIO(), env={})
+        console.print(render_time(build_time(year, metric=metric), DARK, width=120))
+        assert legend(draw(build_overview(ds, year, metric=metric), 120)) == legend(console.export_text()), metric
 
 
 def test_the_themes_change_the_colours_and_nothing_else(demo):

@@ -75,7 +75,7 @@ class Msg(NamedTuple):
     is_extra: bool
     cost: float  # USD at list price; 0 when not priced
     priced: bool
-    speed: str | None
+    speed: str | None  # 'fast' in fast mode, which a model id ending in -fast means too (PriceTable.is_fast)
     cache_ttl: int | None  # seconds: 3600 or 300
 
 
@@ -283,6 +283,7 @@ class _ModelInfo(NamedTuple):
     family: str
     window: int | None
     selected: bool  # passes the --model filter
+    fast: bool  # the id names fast mode, as Foundry's '-fast' ids do: its responses ran in it whatever their speed
 
 
 class _Cleaned(dict[str | None, str | None]):
@@ -375,7 +376,7 @@ class _Loader:
                 window = _LONG_WINDOW
             add(make((ts, day_of(ts), sid, project, agent_id, agent_kind, cleaned[agent_type], run_id, model.model,
                       model.family, effort, inp, out, cw5, cw1h, read, thinking, web_search, context, window,
-                      bool(is_extra), usd or 0.0, usd is not None, speed, cache_ttl)))
+                      bool(is_extra), usd or 0.0, usd is not None, "fast" if model.fast else speed, cache_ttl)))
         return found
 
     def prompts(self, days: _Days, keep: Callable[[str], bool]) -> list[Prompt]:
@@ -505,7 +506,8 @@ class _Loader:
         if info is None:
             normalized, family = self.prices.normalize(raw), self.prices.family(raw)
             selected = self._wanted is None or family == self._wanted[0] or normalized in self._wanted[1]
-            info = self._models[raw] = _ModelInfo(clean(normalized), family, self.prices.context_window(raw), selected)
+            info = self._models[raw] = _ModelInfo(clean(normalized), family, self.prices.context_window(raw), selected,
+                                                  self.prices.is_fast(raw))
         return info
 
     def _session_filter(self, start: float, end: float) -> Callable[[str], bool]:

@@ -17,7 +17,7 @@ import ccstat
 from ccstat import commands
 from ccstat.commands import prices as prices_command
 from ccstat.context import AppContext
-from ccstat.pricing import PriceTable
+from ccstat.pricing import ModelPrice, PriceTable, Rates
 from ccstat.render.console import make_console
 
 MTOK = 1_000_000
@@ -94,6 +94,27 @@ def test_fast_speed_on_a_model_without_fast_rates_costs_the_standard_rates(table
 def test_fast_suffix_in_the_model_id_means_fast_mode(table):
     assert table.normalize("claude-opus-5-5-fast") == "claude-opus-5-5"
     assert cost(table, "claude-opus-5-5-fast", output=MTOK) == pytest.approx(40)
+
+
+def test_is_fast_reads_the_speed_or_the_suffix_and_rates_for_gives_the_rates_cost_charges(table):
+    assert [table.is_fast("claude-opus-5-5-fast"), table.is_fast("claude-opus-5-5", "fast"),
+            table.is_fast("claude-quartz-9-fast", "standard")] == [True, True, True]  # priced or not
+    assert [table.is_fast("claude-opus-5-5"), table.is_fast("claude-opus-5-5", "standard")] == [False, False]
+    opus, haiku, sonnet = (table.lookup(f"claude-{name}") for name in ("opus-5-5", "haiku-5-5", "sonnet-5-5"))
+    assert table.rates_for("claude-opus-5-5-fast") == table.rates_for("claude-opus-5-5", speed="fast") == opus.fast
+    assert table.rates_for("claude-opus-5-5", speed="standard", prompt_tokens=900_000) == opus.rates
+    assert table.rates_for("claude-haiku-5-5", prompt_tokens=100_000) == haiku.rates
+    assert table.rates_for("claude-haiku-5-5", prompt_tokens=100_001) == haiku.long_prompt[1]
+    assert table.rates_for("claude-sonnet-5-5", speed="fast") == sonnet.rates  # no fast rates of its own
+    assert table.rates_for("claude-quartz-9") is None and table.rates_for("<synthetic>") is None
+    # Fast rates are flat across the window: a model with both tiers pays them above the long-prompt threshold too.
+    both = ModelPrice("claude-test-1", "Test 1", "opus", 1_000_000, Rates(4, 20, 5, 8, 0.2),
+                      (200_000, Rates(8, 30, 10, 16, 0.4)), Rates(8, 40, 10, 16, 0.2), None, False)
+    tiered = PriceTable("2030-01-01", [both])
+    assert tiered.rates_for("claude-test-1-fast", prompt_tokens=300_000) == both.fast
+    assert tiered.rates_for("claude-test-1", prompt_tokens=300_000) == both.long_prompt[1]
+    assert cost(tiered, "claude-test-1-fast", input=300_000, output=MTOK) == pytest.approx(0.3 * 8 + 40)
+    assert cost(tiered, "claude-test-1", input=300_000, output=MTOK) == pytest.approx(0.3 * 8 + 30)
 
 
 def test_us_inference_geo_adds_ten_percent_on_new_models_only(table):

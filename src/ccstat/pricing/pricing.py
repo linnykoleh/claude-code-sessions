@@ -3,6 +3,8 @@
 Rates are USD per million tokens. All five rates of a model are stored explicitly, because cache reads are
 0.1x of the input rate on some models and 0.025x or 0.05x on others. `PriceTable.cost` prices one request; the
 caller sums requests, because the Haiku 5.5 long-prompt tier applies to a whole request, never to a total.
+`PriceTable.is_fast` and `PriceTable.rates_for` say whether a request ran in fast mode and which rates it paid, the
+rules `cost` follows, so a screen that splits a cost or counts fast mode agrees with it.
 
 This module does not import rich: the status-line hook and the ingest code load it."""
 
@@ -134,6 +136,20 @@ class PriceTable:
     def models(self) -> list[ModelPrice]:
         return list(self._models)
 
+    def is_fast(self, model_id: str, speed: str | None = None) -> bool:
+        """Whether a request ran in fast mode: its usage gives speed 'fast', or its model id ends in `-fast`, as
+        Foundry names a model's fast mode. This holds for a model without a price or without fast rates too."""
+        return speed == "fast" or _parse(model_id)[1]
+
+    def rates_for(self, model_id: str, *, speed: str | None = None, prompt_tokens: int = 0) -> Rates | None:
+        """The rates `cost` charges a request at; None when the model is not in the table.
+
+        In fast mode (`is_fast`) a model with fast rates pays them, flat across the whole window, so no long-prompt
+        tier comes on top. Otherwise a request whose prompt (`prompt_tokens`: its input, cache writes and cache
+        reads) is above the model's long-prompt threshold pays the long-prompt rates, and any other the list rates."""
+        model = self.lookup(model_id)
+        return None if model is None else _rates_paid(model, self.is_fast(model_id, speed), prompt_tokens)
+
     def cost(
         self,
         model_id: str,
@@ -147,28 +163,23 @@ class PriceTable:
         geo: str | None = None,
         web_search: int = 0,
     ) -> float | None:
-        """List-price cost in USD of one request (one iteration), or None when the model is not in the table.
+        """List-price cost in USD of one request (one iteration) at the rates of `rates_for`, or None when the model
+        is not in the table.
 
         Thinking tokens are inside `output` already. `<synthetic>` costs nothing.
 
         `web_search` is a per-request charge, not a per-iteration one: pass it on exactly one row of a request.
         The parser gives the extra iteration rows `web_search=0`, so summing `cost` over a request's rows counts
         the charge once."""
-        normalized, fast_suffix = _parse(model_id)
+        normalized = _parse(model_id)[0]
         if normalized == SYNTHETIC:
             return 0.0
         model = self._by_id.get(normalized)
         if model is None:
             return None
 
-        rates = model.rates
-        if (speed == "fast" or fast_suffix) and model.fast is not None:
-            rates = model.fast  # flat across the whole window, so no long-prompt tier on top
-        elif model.long_prompt is not None:
-            threshold, long_rates = model.long_prompt
-            if input + cache_read + cache_write_5m + cache_write_1h > threshold:
-                rates = long_rates
-
+        # the rates of rates_for, without looking the model up again: cost runs once per response
+        rates = _rates_paid(model, self.is_fast(model_id, speed), input + cache_read + cache_write_5m + cache_write_1h)
         tokens = (
             input * rates.input
             + output * rates.output
@@ -179,6 +190,15 @@ class PriceTable:
         if geo == "us" and model.geo_multiplier:
             tokens *= self.geo_us
         return tokens + web_search * self.web_search_per_request
+
+
+def _rates_paid(model: ModelPrice, fast: bool, prompt_tokens: int) -> Rates:
+    """The rates of PriceTable.rates_for for a model in the table, in fast mode or not, with a prompt that long."""
+    if fast and model.fast is not None:
+        return model.fast
+    if model.long_prompt is not None and prompt_tokens > model.long_prompt[0]:
+        return model.long_prompt[1]
+    return model.rates
 
 
 _BRACKET_SUFFIX = re.compile(r"\[\d+m\]$")

@@ -24,7 +24,7 @@ from rich.text import Text
 
 from ...metrics.checks import DIMENSIONS
 from ...metrics.overview import CAPTION, TREND_KEYS
-from ..fmt import DASH, fmt_day, fmt_delta, fmt_duration, fmt_int, fmt_pct, fmt_tokens, fmt_usd
+from ..fmt import DASH, fmt_count, fmt_day, fmt_delta, fmt_int, fmt_metric, fmt_pct, fmt_usd
 from ..theme import STATUS
 from ..widgets import BADGES, SQUARE, ZERO, Badge, Bar, CalendarHeatmap, ColumnChart, Sparkline, Tile
 from .projects import Column, fit_columns, layout_table, lines_text
@@ -224,15 +224,16 @@ def _cost_chart(daily: Sequence[tuple[date, float | None]], theme: Theme, rows: 
     day, peak = max(known, key=lambda item: item[1])  # the first day of the peak
     note = f" · peak {fmt_usd(peak)} on {fmt_day(day)}" if peak > 0 else " · nothing spent"
     return [Text.assemble("Cost per day", (note, theme.muted), no_wrap=True, overflow="ellipsis"),
-            ColumnChart(daily, height=rows, theme=theme, value_fmt=_dollars)]
+            ColumnChart(daily, height=rows, theme=theme, value_fmt=lambda usd: fmt_metric("cost", usd, whole=True))]
 
 
 def _calendar(ov: Overview, theme: Theme) -> CalendarHeatmap:
+    """The year's calendar, its legend in the format of `ccstat time`'s for the same metric."""
     first, last = ov.heatmap_start, ov.heatmap_end
     label = (f"Activity · {PER_DAY[ov.heatmap_metric]} · {fmt_day(first)}, {first.year} – "
              f"{fmt_day(last)}, {last.year}")
     return CalendarHeatmap(ov.heatmap, start=first, end=last, theme=theme,
-                           legend_fmt=lambda value: _number(ov.heatmap_metric, value), label=label)
+                           legend_fmt=lambda value: fmt_metric(ov.heatmap_metric, value), label=label)
 
 
 def _projects(rows: Sequence[ProjectRow], theme: Theme, width: int) -> list[RenderableType]:
@@ -332,7 +333,7 @@ def _limits(limits: LimitsSummary | None, days: int, theme: Theme, width: int) -
         parts.append(f"5h peak {limits.five_hour_peak:.0f}%{day}")
     if limits.seven_day_peak is not None:
         parts.append(f"weekly peak {limits.seven_day_peak:.0f}%")
-    parts.append(f"{_count(limits.hits, 'limit hit')} in {_count(days, 'day')}")
+    parts.append(f"{fmt_count(limits.hits, 'limit hit')} in {fmt_count(days, 'day')}")
     lines = _wrapped("Limits", [Text(part) for part in parts], width)
     return [*lines[:-1], _pointer(lines[-1], "see ccstat limits", theme, width)]
 
@@ -397,24 +398,6 @@ def _pointer(line: Text, pointer: str, theme: Theme, width: int) -> Text:
     return line
 
 
-def _dollars(usd: float) -> str:
-    """'$150', '$12.50', '$0': whole dollars without '.00', for an axis or a legend."""
-    return fmt_usd(usd).removesuffix(".00")
-
-
-def _number(metric: str, value: float) -> str:
-    """A day's value of the calendar's metric, as its legend shows it: '84', '$12.50', '6.6M', '1h30'."""
-    if metric == "cost":
-        return _dollars(value)
-    if metric == "hours":
-        return fmt_duration(value * 3600)
-    return fmt_tokens(value) if metric in ("tokens", "lines") else fmt_int(value)
-
-
 def _share(share: float) -> str:
     text = fmt_pct(share)
     return "<1%" if text == "0%" else text
-
-
-def _count(n: int, word: str) -> str:
-    return f"{fmt_int(n)} {word}{'' if n == 1 else 's'}"

@@ -7,7 +7,17 @@ from datetime import date
 
 import pytest
 
-from ccstat.render.fmt import fmt_day, fmt_delta, fmt_duration, fmt_int, fmt_pct, fmt_tokens, fmt_usd
+from ccstat.render.fmt import (
+    fmt_count,
+    fmt_day,
+    fmt_delta,
+    fmt_duration,
+    fmt_int,
+    fmt_metric,
+    fmt_pct,
+    fmt_tokens,
+    fmt_usd,
+)
 
 CASES = [
     # dollars: whole from $100 up, cents below; a lower bound gets '+'; no value is a dash
@@ -22,6 +32,30 @@ CASES = [
     (fmt_usd, (None,), {}, "—"),
     (fmt_usd, (None,), {"partial": True}, "—"),
     (fmt_usd, (math.nan,), {}, "—"),
+    # whole=True, for an axis: a whole number of dollars without its '.00'
+    (fmt_usd, (12.0,), {"whole": True}, "$12"),
+    (fmt_usd, (0,), {"whole": True}, "$0"),
+    (fmt_usd, (0.001,), {"whole": True}, "$0"),
+    (fmt_usd, (12.5,), {"whole": True}, "$12.50"),
+    (fmt_usd, (12.0,), {"whole": True, "partial": True}, "$12+"),
+    (fmt_usd, (-4.0,), {"whole": True}, "-$4"),
+    (fmt_usd, (None,), {"whole": True}, "—"),
+    # a count and its word, plural but for one
+    (fmt_count, (1, "file"), {}, "1 file"),
+    (fmt_count, (0, "commit"), {}, "0 commits"),
+    (fmt_count, (1034, "prompt"), {}, "1,034 prompts"),
+    (fmt_count, (9, "limit hit"), {}, "9 limit hits"),
+    # a value of a daily metric, as a calendar's legend shows it
+    (fmt_metric, ("prompts", 84.0), {}, "84"),
+    (fmt_metric, ("sessions", 1_034), {}, "1,034"),
+    (fmt_metric, ("cost", 12.0), {}, "$12.00"),
+    (fmt_metric, ("cost", 12.0), {"whole": True}, "$12"),
+    (fmt_metric, ("cost", 12.4), {"partial": True}, "$12.40+"),
+    (fmt_metric, ("tokens", 6_600_000), {}, "6.6M"),
+    (fmt_metric, ("lines", 1_234), {}, "1.2K"),
+    (fmt_metric, ("hours", 1.5), {}, "1h30"),
+    (fmt_metric, ("hours", None), {}, "—"),
+    (fmt_metric, ("prompts", None), {}, "—"),
     # tokens: one decimal below 100 of a unit, none above; the unit rolls over instead of showing 1000K
     (fmt_tokens, (6_600_000_000,), {}, "6.6B"),
     (fmt_tokens, (412_000,), {}, "412K"),
