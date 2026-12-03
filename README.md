@@ -154,8 +154,9 @@ terminal's own colour, so only the marks change with the theme.
 Colours are 24-bit when `COLORTERM` is `truecolor` or `24bit`, 256 when `TERM` ends in `256color` or `kitty`, and
 else the 16 standard ones. In 16 colours the four blues of a calendar would look alike, and with no colour at all (a
 pipe, `NO_COLOR`, `--color never`) they would not show, so in 16 colours or none the calendars draw their levels by how
-much of the cell they fill, `· ░ ▒ ▓ █`. A status always carries its word (`✓ GOOD`, `▲ WATCH`,
-`✗ FIX`, `· N/A`), whatever colour the terminal makes of it.
+much of the cell they fill, `· ░ ▒ ▓ █`. A status carries its word (`✓ GOOD`, `▲ WATCH`, `✗ FIX`, `· N/A`), whatever
+colour the terminal makes of it, except on the verdict's line, which gives each side its mark alone and writes `n/a`
+for a side without data: `limits ▲ · quality ✗ · autonomy ✓ · spend n/a`.
 
 ### The verdict
 

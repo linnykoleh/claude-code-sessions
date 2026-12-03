@@ -32,6 +32,7 @@ from ...metrics.checks import DIMENSIONS, _share  # _share: the checks' rule for
 from ..fmt import fmt_count, fmt_int
 from ..table import empty_screen
 from ..theme import STATUS
+from ..verdict import dimension_marks
 from ..widgets import BADGES
 
 if TYPE_CHECKING:
@@ -97,7 +98,7 @@ def _title(view: HabitsView, theme: Theme, width: int, compact: bool) -> list[Te
 def _verdict(view: HabitsView, theme: Theme, width: int) -> list[Text]:
     """'Verdict     limits ▲ · quality ✗ · autonomy ✓ · spend ▲': each dimension's mark, going on to a second line
     when the width is short."""
-    marks = [Text.assemble(f"{dim.dimension} ", (BADGES[dim.status][0], STATUS[dim.status])) for dim in view.dimensions]
+    marks = dimension_marks((dim.dimension, dim.status) for dim in view.dimensions)
     lines = [Text("Verdict".ljust(LABEL), no_wrap=True, overflow="ellipsis")]
     for mark in marks:
         line = lines[-1]

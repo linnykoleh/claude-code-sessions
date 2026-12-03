@@ -33,9 +33,8 @@ from rich.text import Text
 from ...text import clean
 from ..fmt import DASH, fmt_count, fmt_day, fmt_delta, fmt_duration, fmt_int, fmt_pct, fmt_share, fmt_tokens, fmt_usd
 from ..table import MINUS, Column, empty_screen, fit_columns, layout_table, lines_columns
-from ..theme import STATUS
-from ..verdict import results_table
-from ..widgets import BADGES, Bar, ColumnChart
+from ..verdict import dimension_marks, results_table
+from ..widgets import Bar, ColumnChart
 
 if TYPE_CHECKING:
     from ...metrics.checks import Verdict
@@ -404,6 +403,5 @@ def _verdict(verdict: Verdict | None, theme: Theme, width: int, *, wrap: bool, r
     overview draws them (render.verdict.results_table). Nothing without a verdict."""
     if verdict is None:
         return []
-    marks = [Text.assemble(f"{dimension} ", (BADGES[status][0], STATUS[status]))
-             for dimension, status in verdict.dims.items()]
+    marks = dimension_marks(verdict.dims.items())
     return [*_figures("Verdict", marks, width, wrap=wrap), *results_table(verdict, width, rows=rows)]

@@ -29,6 +29,7 @@ from ccstat.pricing import PriceTable
 from ccstat.render.console import make_console
 from ccstat.render.screens.habits import render_habits
 from ccstat.render.theme import DARK, LIGHT
+from ccstat.render.verdict import dimension_marks
 
 NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
 PRICES = PriceTable.load()
@@ -177,6 +178,21 @@ def test_trend_is_na_without_covered_previous_period(archive):
     assert [line.rstrip() for line in screen.splitlines()[trend:trend + 2]] == [
         "Trend · against the previous 7 days (Nov 19 – Nov 25)", "n/a: the transcripts do not cover all of it"]
     assert not [line for line in screen.splitlines() if line.startswith(DIMENSIONS)]  # no row without a trend
+
+
+def test_a_side_without_data_reads_n_a_on_the_verdict_line(archive):
+    """The verdict's line gives each side its mark alone, and '·', N/A's mark, also separates the sides: a side that
+    no check could judge, as in a new user's first days, reads 'n/a' instead. The overview and ccstat project draw the
+    line with the same helper (render.verdict.dimension_marks)."""
+    def few(fake: FakeClaude) -> None:
+        sessions(fake, at(11, 26), n=3)  # fewer sessions than any check needs
+
+    view = build_habits(Dataset.load(archive(few), last("7d"), PRICES))
+
+    assert line_of(draw(view, 80), "Verdict") == "Verdict     limits n/a · quality n/a · autonomy n/a · spend n/a"
+    assert [mark.plain for mark in dimension_marks([("limits", "watch"), ("spend", "na"), ("quality", "fix"),
+                                                    ("autonomy", "good")])] == [
+        "limits ▲", "spend n/a", "quality ✗", "autonomy ✓"]
 
 
 def test_strengths_come_first_then_the_worst_problem_of_each_failing_dimension(archive):

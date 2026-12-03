@@ -32,9 +32,8 @@ from ...metrics.checks import DIMENSIONS
 from ...metrics.overview import CAPTION, TREND_KEYS
 from ..fmt import DASH, fmt_count, fmt_day, fmt_delta, fmt_int, fmt_metric, fmt_pct, fmt_share, fmt_usd
 from ..table import Column, fit_columns, layout_table, lines_columns
-from ..theme import STATUS
-from ..verdict import results_table
-from ..widgets import BADGES, SQUARE, ZERO, Bar, CalendarHeatmap, ColumnChart, Sparkline, Tile
+from ..verdict import dimension_marks, results_table
+from ..widgets import SQUARE, ZERO, Bar, CalendarHeatmap, ColumnChart, Sparkline, Tile
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -369,10 +368,8 @@ def _verdict(verdict: Verdict | None, theme: Theme, width: int) -> list[Text]:
     verdict."""
     if verdict is None:
         return []
-    marks = []
-    for dimension in (d for d in DIMENSIONS if d in verdict.dims):
-        status = verdict.dims[dimension]
-        marks.append(Text.assemble(f"{dimension} ", (BADGES[status][0], STATUS[status])))
+    marks = dimension_marks((dimension, verdict.dims[dimension]) for dimension in DIMENSIONS
+                            if dimension in verdict.dims)
     return _wrapped("Verdict", marks, width)
 
 
