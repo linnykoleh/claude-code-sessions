@@ -294,5 +294,5 @@ def _session(record: dict, state: ParseState) -> SessionFacts:
 
 
 def _count(obj: dict, key: str) -> int:
-    value = obj.get(key)
-    return value if type(value) is int else 0
+    """A count of tokens or requests: 0 when it is missing or not an int that as_int takes."""
+    return as_int(obj.get(key)) or 0

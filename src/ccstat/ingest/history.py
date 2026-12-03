@@ -18,6 +18,7 @@ import re
 from pathlib import Path
 
 from .appended import read_appended
+from .fields import storable
 from .store import Store
 
 HISTORY_FILE = "history.jsonl"
@@ -50,8 +51,8 @@ def _entry(record: dict) -> dict | None:
     return {
         "id": digest[:16],
         "ts": ts,
-        "project": project if isinstance(project, str) else None,
-        "session_id": session_id if isinstance(session_id, str) else None,
+        "project": storable(project) if isinstance(project, str) else None,
+        "session_id": storable(session_id) if isinstance(session_id, str) else None,
         "kind": kind,
         "name": name,
     }

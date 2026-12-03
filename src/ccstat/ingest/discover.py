@@ -10,9 +10,12 @@ import stat
 from dataclasses import dataclass
 from pathlib import Path
 
+from .fields import as_text
+
 SUFFIX = ".jsonl"
 AGENT_PREFIX = "agent-"
 RUN_PREFIX = "wf_"
+_INODE_BITS = 2**63 - 1  # what SQLite stores of an inode; SMB, CIFS and some FUSE file systems go past it
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,7 +26,7 @@ class TranscriptFile:
     agent_id: str | None  # the agent file name without 'agent-'
     agent_type: str | None  # agentType from agent-<id>.meta.json
     run_id: str | None  # 'wf_…' for workflow agents
-    inode: int
+    inode: int  # its low 63 bits, which SQLite can store
     size: int
     mtime_ns: int
 
@@ -80,7 +83,7 @@ def _transcript(entry: os.DirEntry[str], kind: str, session_id: str, agent_id: s
     except OSError:  # removed since the folder was listed
         return None
     return TranscriptFile(path=Path(entry.path), kind=kind, session_id=session_id, agent_id=agent_id,
-                          agent_type=agent_type, run_id=run_id, inode=st.st_ino, size=st.st_size,
+                          agent_type=agent_type, run_id=run_id, inode=st.st_ino & _INODE_BITS, size=st.st_size,
                           mtime_ns=st.st_mtime_ns)
 
 
@@ -90,8 +93,7 @@ def _agent_type(meta_path: str) -> str | None:
             meta = json.load(f)
     except (OSError, ValueError, RecursionError):
         return None
-    value = meta.get("agentType") if isinstance(meta, dict) else None
-    return value if isinstance(value, str) and value else None
+    return as_text(meta.get("agentType")) if isinstance(meta, dict) else None
 
 
 def _entries(folder: str | Path) -> list[os.DirEntry[str]]:

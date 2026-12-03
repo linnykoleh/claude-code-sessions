@@ -1,5 +1,6 @@
 """Reads the fields of transcript records for the parser (parse.py, tools.py, events.py). Records come from many
-Claude Code versions, so every value is checked before it is used: a value of another type counts as missing."""
+Claude Code versions, so every value is checked before it is used: a value of another type counts as missing, and so
+does an integer that SQLite cannot store. Text keeps what UTF-8 can encode (storable)."""
 
 from __future__ import annotations
 
@@ -13,19 +14,28 @@ if TYPE_CHECKING:
     from .discover import TranscriptFile
 
 
+_INT_LIMIT = 2**63  # SQLite stores an integer in 64 bits, signed
+
+
+def storable(text: str) -> str:
+    """`text` with '?' for what UTF-8 cannot encode, which SQLite, keeping text as UTF-8, refuses: half of a surrogate
+    pair, as JavaScript's JSON writes when a string was cut inside an emoji."""
+    return text if text.isascii() else text.encode("utf-8", "replace").decode("utf-8")
+
+
 def as_text(value: object) -> str | None:
-    """A string that is not empty, else None."""
-    return value if type(value) is str and value else None
+    """A string that is not empty, else None; see storable."""
+    return storable(value) if type(value) is str and value else None
 
 
 def as_int(value: object) -> int | None:
-    """An int, else None; a bool is not one."""
-    return value if type(value) is int else None
+    """An int that SQLite can store, else None; a bool is not one."""
+    return value if type(value) is int and -_INT_LIMIT <= value < _INT_LIMIT else None
 
 
 def as_number(value: object) -> int | float | None:
-    """An int or a float, else None; a bool is not one."""
-    return value if type(value) in (int, float) else None
+    """A float, or an int as as_int takes it, else None; a bool is not one."""
+    return value if type(value) is float else as_int(value)
 
 
 def as_dict(value: object) -> dict:

@@ -8,7 +8,7 @@ import re
 from typing import TYPE_CHECKING
 
 from .facts import EventFact
-from .fields import as_dict, as_int, as_number, as_text, parse_ts, record_id, session_of, text_of
+from .fields import as_dict, as_int, as_number, as_text, parse_ts, record_id, session_of, storable, text_of
 
 if TYPE_CHECKING:
     from .discover import TranscriptFile
@@ -61,7 +61,7 @@ def _user(record: dict, state: ParseState) -> None:
     elif text.startswith("<command-"):  # a command line starts with its tags; a prompt that quotes them does not
         match = _COMMAND_NAME.search(text)
         if match:
-            _add(record, state, "slash", name="/" + match.group(1))
+            _add(record, state, "slash", name="/" + storable(match.group(1)))
 
 
 def _pull_request(record: dict, state: ParseState) -> None:

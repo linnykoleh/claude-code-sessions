@@ -7,6 +7,9 @@ When at least 8 files need reading, a pool of processes (one per CPU this proces
 while this process writes what they found, file by file in the order of their paths, so the archive comes out the
 same as when one process does it all. Where a pool cannot start or breaks down, this process parses what it did not.
 
+A file whose facts hold a value SQLite refuses, which the parser did not foresee, is left out of the archive with a
+line on stderr that names it, and the next sync tries it again; the other files of its batch are stored all the same.
+
 One ccstat syncs an archive at a time, holding `<db>.lock`; another one waits up to 30 s for it, then reads the
 archive as it is and never sets it aside, as the first one may be syncing into it (`ccstat sync`, a hook, waits 2 s
 and does nothing). On a file system that cannot lock, the sync goes on without the lock.
@@ -24,6 +27,7 @@ import fcntl
 import hashlib
 import os
 import signal
+import sqlite3
 import sys
 import time
 from collections.abc import Callable, Iterator
@@ -52,6 +56,9 @@ POOL_MAX_CHUNK = 32  # files sent to a parser process at once, at most
 WRITE_BATCH = 64  # files written in one transaction
 LOCK_WAIT = 30.0  # seconds a sync waits for another ccstat's sync of the same archive
 PROGRESS_MIN_FILES = 50  # a terminal shows a progress line when more files than this need reading
+# A value SQLite refuses to store: a text UTF-8 cannot encode, an int beyond 64 bits, a type it has no column type
+# for. Never a DatabaseError, which can show a damaged archive, and that must still set the archive aside.
+_UNSTORABLE = (UnicodeEncodeError, OverflowError, sqlite3.InterfaceError)
 
 Parsed = tuple[str, FileFacts]  # a file's head hash and its facts
 
@@ -95,8 +102,8 @@ def sync(store: Store, config_dir: Path, *, full: bool = False,
                         rewrite = full or (row is not None and (row.inode != tf.inode or tf.size < row.size
                                                                 or row.head_hash != head_hash
                                                                 or row.parser_version != version))
-                        store.write_file(tf, facts, head_hash, rewrite=rewrite)
-                        parsed += 1
+                        if _write_file(store, tf, facts, head_hash, rewrite=rewrite):
+                            parsed += 1
                     if progress is not None:
                         progress(done, len(todo))
     on_disk = {str(tf.path) for tf in found}
@@ -269,6 +276,18 @@ def _parse(tf: TranscriptFile) -> Parsed | None:
 def _ignore_interrupts() -> None:
     """Run in each parser process: Ctrl-C is left to the main process, which stops the pool."""
     signal.signal(signal.SIGINT, signal.SIG_IGN)
+
+
+def _write_file(store: Store, tf: TranscriptFile, facts: FileFacts, head_hash: str, *, rewrite: bool) -> bool:
+    """Stores one file's facts in the open transaction. False, having stored nothing of the file, when they hold a
+    value SQLite refuses (_UNSTORABLE), which a line on stderr says; the transaction goes on."""
+    try:
+        with store.savepoint():
+            store.write_file(tf, facts, head_hash, rewrite=rewrite)
+    except _UNSTORABLE as exc:
+        print(f"ccstat: skipped {tf.path}: it holds a value the archive cannot store ({exc})", file=sys.stderr)
+        return False
+    return True
 
 
 def _changed(tf: TranscriptFile, row: FileRow | None, version: int) -> bool:

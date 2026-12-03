@@ -15,6 +15,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from .appended import Appended, read_appended
+from .fields import storable
 from .store import Store
 
 _NUMBERS = ("five_hour_pct", "five_hour_resets", "seven_day_pct", "seven_day_resets", "cost_usd", "context_pct")
@@ -47,9 +48,9 @@ def _snapshot(record: dict) -> dict | None:
         return None
     session_id, model = record.get("session_id"), record.get("model")
     return {
-        "session_id": session_id if isinstance(session_id, str) else "",
+        "session_id": storable(session_id) if isinstance(session_id, str) else "",
         "ts": ts,
-        "model": model if isinstance(model, str) and model else None,
+        "model": storable(model) if isinstance(model, str) and model else None,
         **{column: _number(record.get(column)) for column in _NUMBERS},
     }
 

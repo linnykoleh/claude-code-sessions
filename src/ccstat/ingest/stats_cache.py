@@ -94,7 +94,8 @@ def _is_day(text: str) -> bool:
 
 
 def _is_count(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+    """A whole number from zero up that SQLite can store (below 2**63); a bool is not one."""
+    return isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 2**63
 
 
 def _count(value: object) -> int | None:
