@@ -23,8 +23,8 @@ A screen for each part of the main one, the habit checks in full, and a demo to 
 - **`ccstat verify`**: each session's cost and lines against what Claude Code recorded itself, the spread of the
   ratios with the sessions far below it flagged, and an offline check against ccusage when it is installed.
 - **`ccstat time`** shows the time Claude worked, the union of its turns, beside your active time.
-- **Colours**: `--theme auto` asks the terminal for its background colour (OSC 11, 100 ms at most) when `COLORFGBG`
-  does not say; in a terminal of 16 colours the calendars draw their levels by density, `· ░ ▒ ▓ █`.
+- **Colours**: `--theme auto` asks the terminal for its background colour (OSC 11, 100 ms at most, never over SSH)
+  when `COLORFGBG` does not say; in a terminal of 16 colours the calendars draw their levels by density, `· ░ ▒ ▓ █`.
 - **A demo**, recorded in a terminal from made-up data as an animated SVG and a GIF (`demo/record_gif.py`), and
   screenshots of the new screens in the README.
 - **Fixes**: `ccstat update` takes the first uv that runs, from `~/.local/bin` first, then each one on PATH.

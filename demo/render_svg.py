@@ -3,17 +3,20 @@
     uv run python demo/render_svg.py               # writes demo/<screen>.svg for each screen in SCREENS
     uv run python demo/render_svg.py --out /tmp/x  # somewhere else
 
-It builds the demo's Claude Code folder with make_demo (120 days to Dec 2, 2026) and a month of status-line
-snapshots in a temporary folder, then runs each screen as its command does, at 23:30 UTC on Dec 2, 2026 (late
-enough that the demo's last sessions have ended), in UTC, 110 columns wide, in the dark theme and in 24-bit colour,
-through a console that records what it prints, and saves that with rich's save_svg. The same code gives the same
-files. Nothing is read from the real ~/.claude. demo/record_gif.py records the animated demo from the same data;
-draw both again together."""
+It builds the demo's Claude Code folder with make_demo (120 days to Dec 2, 2026, with the cost-state totals Claude
+Code would keep) and a month of status-line snapshots in a temporary folder (make_data), then runs each screen as
+its command does, at 23:30 UTC on Dec 2, 2026 (late enough that the demo's last sessions have ended), in UTC, 110
+columns wide, in the dark theme and in 24-bit colour, through a console that records what it prints, and saves that
+with rich's save_svg. `ccstat session` shows the session `ccstat sessions` lists first, and `ccstat verify` leaves
+ccusage out, whether or not it is installed. The same code gives the same files. Nothing is read from the real
+~/.claude. demo/record_gif.py records the animated demo from the same data; draw both again together."""
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import io
+import json
 import os
 import random
 import sys
@@ -22,6 +25,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 
 from make_demo import make_demo  # demo/ is the script's folder, so it is on sys.path
+from rich.console import Console
 
 from ccstat import cli, commands
 from ccstat.context import AppContext
@@ -39,6 +43,7 @@ SCREENS = {
     "projects": ["projects"],
     "project": ["project", "payments"],
     "sessions": ["sessions"],
+    "session": ["session"],  # and the id of the session `ccstat sessions` lists first: see main()
     "code": ["code"],
     "context": ["context"],
     "tools": ["tools"],
@@ -46,6 +51,7 @@ SCREENS = {
     "daily": ["daily"],
     "time": ["time"],
     "limits": ["limits"],
+    "verify": ["verify", "--no-ccusage"],
 }
 COMMON = ["--tz", "UTC", "--width", str(WIDTH), "--theme", "dark", "--color", "always"]
 # what ccstat reads from the environment, set here so a developer's own settings never reach the pictures
@@ -59,33 +65,55 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="ccstat-demo-") as folder:
         root = Path(folder)
-        make_demo(root / "claude", today=TODAY)
-        write_snapshots(root / "data", until=NOW)
+        make_data(root)
         for name in CLEARED:  # in os.environ itself, which some parts of ccstat read
             os.environ.pop(name, None)
         os.environ.update({"CLAUDE_CONFIG_DIR": str(root / "claude"), "CCSTAT_DATA_DIR": str(root / "data"),
                            "XDG_CACHE_HOME": str(root / "cache"), "CCSTAT_NOW": NOW.isoformat()})
+        session = costliest_session()
         for name, flags in SCREENS.items():
+            flags = [*flags, session] if name == "session" else flags
             path = args.out / f"{name}.svg"
             render(flags + COMMON, path, title=" ".join(["ccstat", *flags]))
             print(path)
 
 
+def make_data(root: Path) -> None:
+    """The demo's Claude Code folder, root/claude, with the cost-state totals Claude Code would keep, and its
+    status-line snapshots, root/data: what the screenshots and the animation show."""
+    make_demo(root / "claude", today=TODAY, priced_cost_state=True)
+    write_snapshots(root / "data", until=NOW)
+
+
+def costliest_session() -> str:
+    """The id of the session `ccstat sessions` lists first: the costliest of the last 30 days."""
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):  # --json prints the document on stdout, not on the console
+        run(["sessions", "--top", "1", "--json", *COMMON], make_console(color="never", file=io.StringIO()))
+    return json.loads(printed.getvalue())["sessions"][0]["session_id"]
+
+
 def render(argv: list[str], path: Path, *, title: str) -> None:
     """Runs `ccstat <argv>` with a console that records it, and saves what it printed as an SVG."""
+    console = make_console(color="always", width=WIDTH, file=io.StringIO(), record=True,
+                           env={"COLORTERM": "truecolor"})
+    run(argv, console)
+    console.save_svg(str(path), title=title)
+
+
+def run(argv: list[str], console: Console) -> None:
+    """Runs `ccstat <argv>` as its command does, printing the screen on `console`."""
     modules = commands.discover()
     args = cli.build_parser(modules).parse_args(argv)
     module = {m.NAME: m for m in modules}[args.command or cli.DEFAULT_COMMAND]
     ctx = AppContext.from_args(args)
-    ctx._console = make_console(color="always", width=WIDTH, file=io.StringIO(), record=True,
-                                env={"COLORTERM": "truecolor"})
+    ctx._console = console
     try:
         if module.run(ctx, args) != 0:
             sys.exit(f"ccstat {' '.join(argv)} failed")
     finally:
         if ctx._store is not None:
             ctx._store.close()
-    ctx._console.save_svg(str(path), title=title)
 
 
 def write_snapshots(data: Path, *, until: datetime, days: int = 30, seed: int = 7) -> None:

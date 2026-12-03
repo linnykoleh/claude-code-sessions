@@ -1,11 +1,21 @@
 """Builds a fake Claude Code data folder with a few months of made-up work, for README screenshots, golden
 tests and trying ccstat without real data:
 
-    python demo/make_demo.py /tmp/ccstat-demo
-    CLAUDE_CONFIG_DIR=/tmp/ccstat-demo CCSTAT_DATA_DIR=/tmp/ccstat-demo-data ccstat
+    uv run python demo/make_demo.py /tmp/ccstat-demo
+    CLAUDE_CONFIG_DIR=/tmp/ccstat-demo CCSTAT_DATA_DIR=/tmp/ccstat-demo-data uv run ccstat
 
 Like a real machine after Claude Code's cleanup, transcripts cover only the last weeks, history.jsonl covers
-every day, and stats-cache.json covers a few early months. The same seed and day give the same files.
+every day, and stats-cache.json covers a few early months. The same seed and day give the same files. A session's
+id is a UUID whose groups each repeat a hex digit (placeholder_id), which scripts/privacy_check.py lets into the
+files git tracks, so a screenshot may show it whole.
+
+Each session ends with a cost-state record: Claude Code's own totals. With `priced_cost_state`, which the command
+line and the README's screens use, they are what Claude Code would keep: the list-price cost of the responses of the
+session and its agents, divided by the share of it the transcripts hold (Claude Code also bills calls that never
+reach them: 0.90 to 1.00 for most sessions, down to 0.60 for a few), and the lines their edits added and removed,
+counted as Claude Code counts them. Without it the totals are made up from the context and a random number, as the
+golden files of `ccstat session` (tests/golden/detail_session_*) still show; it can become the default when those
+are drawn again. Either way the rest of the files is the same.
 """
 
 from __future__ import annotations
@@ -13,11 +23,13 @@ from __future__ import annotations
 import argparse
 import random
 import sys
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tests"))
 from builders import FakeClaude, SessionWriter  # noqa: E402
+from ccstat.pricing import PriceTable  # noqa: E402
 
 PROJECTS = [  # path, weight, main model
     ("/Users/demo/code/payments-api", 5, "claude-opus-5-5"),
@@ -35,10 +47,21 @@ PROMPTS = ["fix the failing test", "why is this slow?", "add a unit test for the
 BASH = ["pytest -q", "npm test", "ruff check .", "make build", "git commit -m 'wip'", "git push", "ls -la",
         "git status", "go test ./...", "cargo build"]
 EFFORTS = (["max", "high", "xhigh", "medium"], [5, 3, 2, 1])
+PRICES = PriceTable.load()  # ccstat's own price table, for the totals of priced_cost_state
+
+
+@dataclass
+class Ledger:
+    """What Claude Code's cost-state counts of a session: the list-price cost of the responses of the session and
+    its agents, and the lines their edits added and removed."""
+
+    usd: float = 0.0
+    added: int = 0
+    removed: int = 0
 
 
 def make_demo(target: Path, *, days: int = 120, seed: int = 7, today: date | None = None,
-              transcript_days: int = 42) -> Path:
+              transcript_days: int = 42, priced_cost_state: bool = False) -> Path:
     rng = random.Random(seed)
     today = today or date(2026, 12, 2)
     fake = FakeClaude(target)
@@ -58,17 +81,27 @@ def make_demo(target: Path, *, days: int = 120, seed: int = 7, today: date | Non
                 for k in range(rng.randint(1, 6)):
                     fake.history(at + timedelta(minutes=7 * k), rng.choice(PROMPTS), path)
                 continue
-            _session(fake, rng, path, model, at)
+            _session(fake, rng, path, model, at, priced_cost_state)
     _stats_cache(fake, rng, start, start + timedelta(days=min(60, days // 2)))
     return target
 
 
-def _session(fake: FakeClaude, rng: random.Random, project: str, model: str, at: datetime) -> None:
-    s = fake.session(project, branch=rng.choice(["main", "feature/checkout", "fix/flaky-test"]))
+def placeholder_id(number: int) -> str:
+    """The id of the session FakeClaude numbers `number`, with a hex digit of the number in each group, the last
+    digit in the last group: 0x1855 gives 00000000-1111-8888-5555-555555555555. The ids sort as the numbers do, as
+    FakeClaude's own (UUID(int=number)) did, and the first group stays zeros below 0x10000."""
+    return "-".join(digit * size for digit, size in zip(f"{number:05x}", (8, 4, 4, 4, 12), strict=True))
+
+
+def _session(fake: FakeClaude, rng: random.Random, project: str, model: str, at: datetime,
+             priced_cost_state: bool) -> None:
+    s = fake.session(project, placeholder_id(fake.next_int()),
+                     branch=rng.choice(["main", "feature/checkout", "fix/flaky-test"]))
     s.title(rng.choice(TITLES))
     ctx = rng.randint(55_000, 70_000)
     t = at
-    added = removed = 0
+    ledger = Ledger()
+    added = removed = 0  # the main thread's lines, for the made-up totals
     for _ in range(rng.choices([1, 2, 3, 5, 8, 13], weights=[3, 4, 4, 3, 2, 1])[0]):
         prompt_text = rng.choice(PROMPTS)
         s.prompt(t, prompt_text, source=rng.choices(["typed", "suggestion_accepted", "queued"], [10, 1, 1])[0])
@@ -81,7 +114,7 @@ def _session(fake: FakeClaude, rng: random.Random, project: str, model: str, at:
         turns = rng.randint(1, 6)
         for _ in range(turns):
             t += timedelta(seconds=rng.randint(5, 90))
-            a, r, ctx = _turn(s, rng, model, t, ctx, project)
+            a, r, ctx = _turn(s, rng, model, t, ctx, project, ledger)
             added, removed = added + a, removed + r
         s.system("turn_duration", t, durationMs=int((t - turn_start).total_seconds() * 1000),
                  messageCount=turns * 2)
@@ -95,11 +128,11 @@ def _session(fake: FakeClaude, rng: random.Random, project: str, model: str, at:
                                                              "preTokens": ctx, "postTokens": 45_000})
             ctx = 60_000
     if rng.random() < 0.3:
-        _agent(s.subagent(rng.choice(["general-purpose", "Explore", "code-reviewer"])), rng, t, project)
+        _agent(s.subagent(rng.choice(["general-purpose", "Explore", "code-reviewer"])), rng, t, project, ledger)
     if rng.random() < 0.06:
         run = f"wf_{rng.randint(10**8, 10**9 - 1)}"
         for _ in range(rng.randint(3, 30)):
-            _agent(s.workflow(run), rng, t, project, tool_results=False)
+            _agent(s.workflow(run), rng, t, project, ledger, tool_results=False)
     if rng.random() < 0.06:
         s.api_error(t, window=rng.choice(["five_hour", "five_hour", "seven_day"]))
     if rng.random() < 0.05:
@@ -107,19 +140,34 @@ def _session(fake: FakeClaude, rng: random.Random, project: str, model: str, at:
                      exitCode=1, durationMs=12)
     if rng.random() < 0.03:
         s.pr_link(t, "demo-org/" + project.rsplit("/", 1)[-1], rng.randint(10, 999))
-    s.cost_state(round(ctx / 1e6 * 3.1 + rng.random(), 4), lines=(added, removed))
+    draw = rng.random()  # drawn either way, so that the rest of the demo stays the same
+    if priced_cost_state:
+        s.cost_state(round(ledger.usd / _transcript_share(draw), 4), lines=(ledger.added, ledger.removed))
+    else:
+        s.cost_state(round(ctx / 1e6 * 3.1 + draw, 4), lines=(added, removed))
 
 
-def _turn(s: SessionWriter, rng: random.Random, model: str, t: datetime, ctx: int, project: str,
+def _transcript_share(draw: float) -> float:
+    """The share of a session's cost that its transcripts hold, for a draw from 0 to 1: 0.90 to 1.00 for nine
+    sessions in ten, and 0.60 to 0.90 for the tenth, which lost more of its calls."""
+    return 0.9 + (draw - 0.1) / 9 if draw >= 0.1 else 0.6 + 3 * draw
+
+
+def _turn(s: SessionWriter, rng: random.Random, model: str, t: datetime, ctx: int, project: str, ledger: Ledger,
           tool_results: bool = True) -> tuple[int, int, int]:
+    """One response and the result of its tool call, added to `ledger`. Returns the lines added and removed as the
+    made-up totals count them, and the context after the response."""
     cw = rng.randint(800, 9000)
     out = rng.randint(300, 6000)
     tool = _tool(rng, project)
     five_min = rng.random() < 0.2 or s.kind != "main"
-    ids = s.assistant(t, model=model, input=rng.randint(1, 30), output=out, cw5=cw if five_min else 0,
-                      cw1h=0 if five_min else cw, read=ctx, thinking=out // 2, blocks=("thinking", "text"),
+    tokens = {"input": rng.randint(1, 30), "output": out, "cache_write_5m": cw if five_min else 0,
+              "cache_write_1h": 0 if five_min else cw, "cache_read": ctx}
+    ids = s.assistant(t, model=model, input=tokens["input"], output=out, cw5=tokens["cache_write_5m"],
+                      cw1h=tokens["cache_write_1h"], read=ctx, thinking=out // 2, blocks=("thinking", "text"),
                       effort=rng.choices(*EFFORTS)[0], cache_ttl="5m" if five_min else "1h",
                       tool_uses=[tool] if tool else ())
+    ledger.usd += PRICES.cost(model, **tokens) or 0.0
     added = removed = 0
     if ids:
         name, tool_input = tool
@@ -129,6 +177,9 @@ def _turn(s: SessionWriter, rng: random.Random, model: str, t: datetime, ctx: in
                       decision=decision, denial="user-rejected" if decision[0] == "reject" else None)
         if not is_error:
             added, removed = a, r
+            # Claude Code counts the empty line after a written text's last newline too, as ccstat does
+            ledger.added += a + (1 if name == "Write" else 0)
+            ledger.removed += r
     return added, removed, ctx + cw + out
 
 
@@ -173,14 +224,15 @@ def _result(rng: random.Random, name: str, tool_input: dict, with_result: bool) 
     return None, False, 0, 0
 
 
-def _agent(agent: SessionWriter, rng: random.Random, at: datetime, project: str, tool_results: bool = True) -> None:
+def _agent(agent: SessionWriter, rng: random.Random, at: datetime, project: str, ledger: Ledger,
+           tool_results: bool = True) -> None:
     agent.task_prompt(at)
     ctx = rng.randint(15_000, 30_000)
     t = at
     for _ in range(rng.randint(2, 8)):
         t += timedelta(seconds=rng.randint(3, 40))
         _, _, ctx = _turn(agent, rng, rng.choice(["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]),
-                          t, ctx, project, tool_results=tool_results)
+                          t, ctx, project, ledger, tool_results=tool_results)
 
 
 def _stats_cache(fake: FakeClaude, rng: random.Random, first: date, last: date) -> None:
@@ -207,7 +259,7 @@ def main() -> None:
     args = parser.parse_args()
     if args.target.exists() and any(args.target.iterdir()):
         parser.error(f"{args.target} is not empty")
-    print(make_demo(args.target, days=args.days, seed=args.seed, today=args.today))
+    print(make_demo(args.target, days=args.days, seed=args.seed, today=args.today, priced_cost_state=True))
 
 
 if __name__ == "__main__":

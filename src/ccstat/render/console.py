@@ -14,7 +14,7 @@ All of this is read from `env` and handed to rich as its public arguments, so a 
 environment. rich still measures a terminal itself when neither `--width` nor COLUMNS gives the width.
 
 `--theme auto` may also ask the terminal for its background colour (OSC 11, ask_background), for 100 ms at most,
-and only when the output is a terminal and NO_COLOR is not set."""
+and only when the output is a terminal, NO_COLOR is not set and the session is not over SSH."""
 
 from __future__ import annotations
 
@@ -36,6 +36,8 @@ DUMB_TERMS = ("dumb", "unknown")
 BACKGROUND_QUERY = b"\x1b]11;?\x07\x1b[c"
 DA1_REPLY = re.compile(rb"\x1b\[\?[0-9;]*c")
 ASK_TIMEOUT = 0.1  # seconds
+# Set by sshd: the terminal is at the far end of a network link, whose round trip may well take longer than the wait.
+SSH_VARIABLES = ("SSH_CONNECTION", "SSH_TTY")
 
 
 def make_console(*, color: str = "auto", width: int | None = None, file: IO[str] | None = None,
@@ -78,6 +80,8 @@ def ask_background(env: Mapping[str, str] = os.environ, *, file: IO[str] | None 
 
     - the output (`file`, stdout when None) is not a terminal, as in a pipe, so no one sees the colours;
     - NO_COLOR is set or TERM is dumb: no colour, and no escape codes either;
+    - the session is over SSH (SSH_CONNECTION or SSH_TTY set): the reply may come after the wait, when the terminal
+      echoes input again, and show on the screen or on the shell's next prompt;
     - ccstat runs in the background, where touching its terminal would stop it;
     - the terminal (`tty`: the controlling one) cannot be opened or set, as on a system without termios.
 
@@ -85,6 +89,8 @@ def ask_background(env: Mapping[str, str] = os.environ, *, file: IO[str] | None 
     after. The wait ends at the DA1 reply, so a terminal that does not know OSC 11 costs no more than a round trip.
     """
     if env.get("NO_COLOR", "") != "" or env.get("TERM", "").strip().lower() in DUMB_TERMS:
+        return None
+    if any(env.get(name, "") != "" for name in SSH_VARIABLES):
         return None
     if not _isatty(sys.stdout if file is None else file):
         return None

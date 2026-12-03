@@ -124,7 +124,10 @@ def test_ask_background_asks_only_a_terminal_that_shows_colour_from_the_foregrou
     t = terminal(WHITE + DA1)
     for env, file in (({"TERM": "xterm"}, io.StringIO()),  # the output is a pipe or a file
                       ({"TERM": "xterm", "NO_COLOR": "1"}, FakeTTY()),  # no colour: no theme to choose
-                      ({"TERM": "dumb"}, FakeTTY()), ({"TERM": "unknown"}, FakeTTY())):
+                      ({"TERM": "dumb"}, FakeTTY()), ({"TERM": "unknown"}, FakeTTY()),
+                      # over SSH the reply may come after the wait and land on the shell's prompt
+                      ({"TERM": "xterm", "SSH_TTY": "/dev/ttys004"}, FakeTTY()),
+                      ({"TERM": "xterm", "SSH_CONNECTION": "192.0.2.7 51234 192.0.2.1 22"}, FakeTTY())):
         assert ask_background(env, file=file, tty=t.path, timeout=5) is None, env
     monkeypatch.setattr(console_module.os, "tcgetpgrp", lambda fd: os.getpgrp() + 1)  # a background job
     assert ask_background({"TERM": "xterm"}, file=FakeTTY(), tty=t.path, timeout=5) is None

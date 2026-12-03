@@ -131,7 +131,9 @@ The first run reads all your transcripts, a few seconds for a few GB; after that
 `--theme auto`, the default, picks the dark or the light theme by your terminal's background: by `COLORFGBG` when
 the terminal sets it, else by the colour the terminal answers when asked (OSC 11, waiting 100 ms at most, and only
 when the output is a terminal). With no answer it takes the dark theme; `--theme light` or `--theme dark` decides.
-Text keeps your terminal's own colour, so only the marks change with the theme.
+Over SSH (`SSH_CONNECTION` or `SSH_TTY` set) it does not ask, because the answer could arrive after the 100 ms and
+land on your prompt, so there it takes the dark theme unless `COLORFGBG` or `--theme` says otherwise. Text keeps your
+terminal's own colour, so only the marks change with the theme.
 
 Colours are 24-bit when `COLORTERM` is `truecolor` or `24bit`, 256 when `TERM` ends in `256color` or `kitty`, and
 else the 16 standard ones. In 16 colours the four blues of a calendar would look alike, so the calendars draw their
@@ -196,6 +198,10 @@ The screens fit terminals from 60 columns up, and `--compact` fits 24 rows. Thes
 
 ![ccstat sessions: the top 20 sessions by cost with start, project, title, model, time, prompts, cost, context, lines and the share of agents](demo/sessions.svg)
 
+`ccstat session ID`: one session in detail, here the first that `ccstat sessions` lists.
+
+![ccstat session: the costliest session of the month with its id, time, cost, tokens, context and code, its cost and lines against Claude Code's own record, its cost per hour, the main thread and its subagent apart, its spend by kind of token and its tool calls](demo/session.svg)
+
 `ccstat code`: the lines Claude added and removed.
 
 ![ccstat code: lines added and removed per day as bars on both sides of one axis, the share of the main thread, subagents and workflows, commits, pushes and pull requests, web pages fetched, and lines by project](demo/code.svg)
@@ -223,6 +229,10 @@ The screens fit terminals from 60 columns up, and `--compact` fits 24 rows. Thes
 `ccstat limits`: the 5-hour and weekly windows, refused requests and 5-hour blocks.
 
 ![ccstat limits: the highest use of the 5-hour and weekly windows each day, the requests refused because a window was full, and the newest 5-hour blocks with tokens, cost and burn rate](demo/limits.svg)
+
+`ccstat verify`: each session's cost and lines against what Claude Code recorded itself.
+
+![ccstat verify: ccstat's cost as a share of Claude Code's own over 42 sessions, the median and spread of the ratios, the lines that match, the ratios in six bins, and the two sessions flagged below 0.85](demo/verify.svg)
 
 ## How the numbers are computed
 
@@ -327,6 +337,7 @@ All optional:
 | `FORCE_COLOR` | unset | colours even into a pipe |
 | `COLORFGBG` | unset | set by some terminals; a light background picks the light theme with `--theme auto`, and without it `ccstat` asks the terminal ([Colours](#colours)) |
 | `COLORTERM`, `TERM` | set by the terminal | how many colours to draw: 24-bit, 256 or 16 ([Colours](#colours)) |
+| `SSH_CONNECTION`, `SSH_TTY` | set over SSH | `ccstat` does not ask the terminal for its background ([Colours](#colours)) |
 | `COLUMNS` | the terminal's width; 80 in a pipe | the width to draw for, when `--width` is not given |
 | `CCSTAT_NOW` | the current time | an ISO 8601 time to show the screens at, for demos |
 | `CCSTAT_DEBUG` | unset | `1` shows the full traceback of an error |
@@ -389,7 +400,8 @@ from `~/.claude/settings.json` yourself.
   `archive-<id>.db.corrupt-<time>` beside a new one, and fills the new one from the transcripts still on disk.
 - **`ccstat update` says uv is not on PATH, or that uv does not run.** Run the install command; it installs uv too.
 - **The colours suit the other background.** Your terminal neither sets `COLORFGBG` nor answers the question about
-  its background: pass `--theme light` (or `dark`), or set `COLORFGBG='0;15'` for a light background.
+  its background, or you work over SSH, where `ccstat` does not ask: pass `--theme light` (or `dark`), or set
+  `COLORFGBG='0;15'` for a light background.
 
 ## Development
 

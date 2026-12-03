@@ -5,7 +5,7 @@ are installed, as a GIF of the same frames and timing, for places that do not pl
     uv run python demo/record_gif.py               # writes demo/ccstat.svg and demo/ccstat.gif
     uv run python demo/record_gif.py --out /tmp/x  # somewhere else
 
-It needs tmux, and for the GIF ffmpeg 5.1 or later and Chrome. The data is the screenshots' (render_svg.py):
+It needs tmux, and for the GIF ffmpeg 5.1 or later and Chrome. The data is the screenshots' (render_svg.make_data):
 make_demo's 120 days to Dec 2, 2026 and a month of status-line snapshots, seen at 23:30 UTC on Dec 2, 2026, in a
 terminal of 110 columns with 24-bit colour and a dark background. The shell starts with an empty environment and a
 '$ ' prompt, so nothing of the computer it runs on reaches the frames, and the ccstat it runs is this checkout's.
@@ -32,8 +32,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from make_demo import make_demo  # demo/ is the script's folder, so it is on sys.path
-from render_svg import NOW, TODAY, write_snapshots
+from render_svg import NOW, make_data  # demo/ is the script's folder, so it is on sys.path
 
 HERE = Path(__file__).resolve().parent
 SRC = HERE.parent / "src"
@@ -110,8 +109,7 @@ def main() -> None:
 
 def record(root: Path) -> list[tuple[list[list[Cell]], float]]:
     """Makes the demo's data under `root`, runs STEPS in tmux and returns the frames: (screen, seconds)."""
-    make_demo(root / "claude", today=TODAY)
-    write_snapshots(root / "data", until=NOW)
+    make_data(root)
     env = {"HOME": str(root / "home"), "PATH": f"{root / 'bin'}:/usr/bin:/bin", "TERM": "xterm-256color",
            "COLORTERM": "truecolor", "COLORFGBG": "15;0", "LANG": "en_US.UTF-8", "TZ": "UTC",
            "CLAUDE_CONFIG_DIR": str(root / "claude"), "CCSTAT_DATA_DIR": str(root / "data"),
