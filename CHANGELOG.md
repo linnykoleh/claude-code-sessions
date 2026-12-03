@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.3.0 (2026-12-03)
+
+The screens on an HTML page, in an interactive window and inside Claude Code, what a model makes of your work, and
+newer prices without a new version.
+
+- **`ccstat html`**: the overview, time, projects, sessions, code, tools, context, habits and limits on one HTML page,
+  with charts that show each value on hover and a table of each chart's numbers. The page loads nothing, so opening it
+  sends nothing. `--open` opens it in your browser, `-o` writes it somewhere other than ccstat's cache folder, and
+  `--anonymize` hides project names and titles before you share it.
+- **`ccstat tui`**: the screens in one interactive window, a tab each. Enter opens a project or a session as
+  `ccstat project` and `ccstat session` show them, and Esc goes back. It needs Textual, which comes with the `tui`
+  extra.
+- **`/ccstat` inside Claude Code**: `ccstat claude-command install` adds it, and it shows any ccstat screen in the
+  session, to you alone and at no token cost. `uninstall` takes it away and `status` says whether it is there. It
+  writes three files in `skills/ccstat/` of Claude Code's folder and changes no setting.
+- **`ccstat habits --insights`**: how Claude Code's `/insights` judged the period's sessions (outcome, helpfulness,
+  satisfaction, kind of session, success and friction) and how many of them it judged, from its fields that take a
+  value from a fixed list, never its free text.
+- **`ccstat narrate`**: three short paragraphs on the period, written by Claude through your own Claude Code and plan
+  (`claude -p --safe-mode`, at most $0.10 API-equivalent a call) from aggregates alone, with your projects as P1, P2
+  and so on. `--dry-run` prints exactly what would be sent, and an answer is kept, so the same numbers are never sent
+  twice.
+- **`ccstat prices update`**: fetches LiteLLM's price list, checks it and keeps its Claude models in a cache, so a
+  model released after your `ccstat` gets a price; the shipped table stays the base. `CCSTAT_OFFLINE=1` keeps it off
+  the network.
+- **For maintainers**: a tag `v<version>` lints, tests and builds `ccstat` and publishes it to PyPI by trusted
+  publishing, once that is set up on PyPI; `scripts/check_prices.py` compares the shipped prices with Anthropic's
+  pricing page.
+
 ## 0.2.0 (2026-12-03)
 
 A screen for each part of the main one, the habit checks in full, and a demo to watch.
