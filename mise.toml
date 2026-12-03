@@ -7,10 +7,14 @@ fzf = "latest"
 description = "Run the tests"
 run = "uv run --group dev pytest -q"
 
+[tasks.lint]
+description = "Check the code of ccs stat with ruff"
+run = "uv run --group dev ruff check ."
+
 [tasks.install]
 description = "Install the ccs command from this checkout"
 run = "./install.sh"
 
 [tasks.uninstall]
-description = "Remove the ccs command and its cache"
+description = "Remove the ccs command and its caches (the archive of statistics stays)"
 run = "./install.sh --uninstall"
