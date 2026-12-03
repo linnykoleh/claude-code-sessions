@@ -1,6 +1,7 @@
 Tools · last 30 days (Nov 3 – Dec 2)
 cost = API-equivalent at list price
-Calls · 537 in 6 tools · 17 errors (3.2%) · 6 denied (user-…
+Calls · 537 in 6 tools · 17 errors (3.2%)
+        6 denied (user-rejected)
 Tool             Calls            Errors  Error rate  Denied
 ────────────────────────────────────────────────────────────
 Read               147  ████████       0        0.0%       2
@@ -14,7 +15,8 @@ Server  Calls            Errors  Error rate  Denied
 ───────────────────────────────────────────────────
 github     38  ████████       5       13.2%       0
 Skills · none in this period
-Subagents · 12 agents · code-reviewer 5 · Explore 4 · gener…
+Subagents · 12 agents · code-reviewer 5 · Explore 4
+            general-purpose 3
 Workflows · 1 run · 24 agents · 5.0M tokens · $4.11
 Started      Run           Agents  Tokens   Cost
 ──────────────────────────────────────────────────────────

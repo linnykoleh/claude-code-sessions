@@ -66,7 +66,7 @@ from .screens.overview import HOT_CONTEXT, TOKEN_SLOTS
 from .screens.projects import cost_per_session
 from .screens.sessions import ID_LENGTH, UNTITLED
 from .screens.time import NAMES, _amount, _stats
-from .screens.tools import _calls_text, _mcp_text
+from .screens.tools import _calls_parts, _mcp_parts
 from .table import MINUS
 from .theme import CATEGORICAL, DARK, LIGHT, Theme
 from .widgets import BADGES, WEEKDAYS, _Levels, _nice_ceil
@@ -287,8 +287,10 @@ def _tools(report: Report) -> str:
     if view.empty:
         return _section("tools", "Tools", view.label, _empty("No tool calls in this period.", report.hint))
     return _section("tools", "Tools", view.label,
-                    _line("tools-calls", "Calls", _calls_text(view)), _calls("tools-table", "Tool", view.tools),
-                    _line("tools-mcp", "MCP", _mcp_text(view)), _calls("mcp-table", "Server", view.mcp_servers),
+                    _line("tools-calls", "Calls", " · ".join(_calls_parts(view, compact=False))),
+                    _calls("tools-table", "Tool", view.tools),
+                    _line("tools-mcp", "MCP", " · ".join(_mcp_parts(view))),
+                    _calls("mcp-table", "Server", view.mcp_servers),
                     _ranked("skills-table", "Skills", "Skill", "Calls", view.skills, "call"),
                     _ranked("agents-table", "Subagents", "Subagent type", "Agents", view.agent_types, "agent"),
                     _workflows(view))

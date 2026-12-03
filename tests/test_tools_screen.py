@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -200,12 +201,46 @@ def test_skills_subagent_types_and_denials_are_counted(archive):
         ("Skill", 4, 0, 0), ("Bash", 3, 3, 3), ("Write", 1, 1, 1)]
     assert view.total.denials == 4
     screen = draw(view, 120)
-    assert line_of(screen, "Calls · ") == ("Calls · 8 in 3 tools · 4 errors (50.0%) · 4 denied (user-rejected 2, "
-                                           "automode-blocked 1, permission-rule 1)")
+    assert line_of(screen, "Calls · ") == ("Calls · 8 in 3 tools · 4 errors (50.0%) · 4 denied: user-rejected 2 · "
+                                           "automode-blocked 1 · permission-rule 1")
     assert line_of(screen, "Skills · ") == "Skills · 4 calls · tdd 2 · (unknown) 1 · plans 1"
     assert line_of(screen, "Subagents · ") == "Subagents · 3 agents · Explore 2 · code-reviewer 1"
     assert line_of(screen, "MCP · ") == "MCP · none in this period"
     assert line_of(screen, "Workflows · ").startswith("Workflows · 1 run · 1 agent · ")
+
+
+def test_lines_of_numbers_go_on_to_further_lines_and_cut_no_number_at_60_columns():
+    """Two kinds of denial, six subagent types and a workflow line of 70 cells: at 60 columns each line of numbers
+    goes on at a ' · ' under its first part, so every count is there whole. With --compact each keeps to one line,
+    without the kinds of denial and the note of the runs left out, and a list ends in '· N more' for the items it
+    leaves out, still cutting no number."""
+    started = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+    agents = ("general-purpose", "code-reviewer", "Explore", "Plan", "test-writer", "doc-writer")
+    view = ToolsView(
+        label="last 30 days (Nov 3 – Dec 2)", empty=False, total=ToolRow("ALL", 753, 25, 25 / 753, 11),
+        tools=[ToolRow("Bash", 753, 25, 25 / 753, 11)], mcp_total=ToolRow("MCP", 0, 0, None, 0), mcp_servers=[],
+        skills=[], agent_types=[(name, 7 - n) for n, name in enumerate(agents)],
+        workflows=[WorkflowRow(f"wf_{n:03d}", 26, 1_784_000, Money(10.2875, False), started) for n in range(12)],
+        denials_by_kind={"user-rejected": 8, "automode-blocked": 3})
+
+    full, compact = draw(view, 60).splitlines(), draw(view, 60, compact=True).splitlines()
+
+    assert [line.rstrip() for line in full if not line.startswith(("Tools", "cost", "Bash", "Tool", "─", "Started",
+                                                                  "Dec 1", "MCP", "Skills"))] == [
+        "Calls · 753 in 1 tool · 25 errors (3.3%)",
+        "        11 denied: user-rejected 8 · automode-blocked 3",
+        "Subagents · 27 agents · general-purpose 7 · code-reviewer 6",
+        "            Explore 5 · Plan 4 · test-writer 3",
+        "            doc-writer 2",
+        "Workflows · 12 runs · 312 agents · 21.4M tokens · $123",
+        "            the newest 5"]
+    assert [line.rstrip() for line in compact if line.startswith(("Calls", "Subagents", "Workflows"))] == [
+        "Calls · 753 in 1 tool · 25 errors (3.3%) · 11 denied",
+        "Subagents · 27 agents · general-purpose 7 · 5 more",
+        "Workflows · 12 runs · 312 agents · 21.4M tokens · $123"]
+    for lines in (full, compact):
+        assert max(cell_len(line) for line in lines) <= 60
+        assert not any(re.search(r"[0-9]…", line) for line in lines), lines
 
 
 def test_names_from_transcripts_reach_the_screen_without_control_characters(archive):

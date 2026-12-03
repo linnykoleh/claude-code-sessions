@@ -1,5 +1,5 @@
 Tools · last 30 days (Nov 3 – Dec 2) · cost = API-equivalent at list price
-Calls · 537 in 6 tools · 17 errors (3.2%) · 6 denied (user-rejected)
+Calls · 537 in 6 tools · 17 errors (3.2%) · 6 denied
 Tool                    Calls            Errors  Error rate  Denied
 ───────────────────────────────────────────────────────────────────
 Read                      147  ████████       0        0.0%       2

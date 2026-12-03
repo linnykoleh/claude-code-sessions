@@ -11,9 +11,11 @@ import csv
 import io
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -469,6 +471,30 @@ def test_compact_screen_fits_24_rows_at_every_width(demo_store, golden):
         golden(f"verify_compact_{width}", text)
         assert len(text.splitlines()) <= 24
         assert max(len(line) for line in text.splitlines()) <= width
+
+
+def test_lines_of_numbers_go_on_to_further_lines_and_cut_no_number(demo_store):
+    """With every part, 'Left out' is wider than 80 columns, and ccusage's line with five-digit costs over 120 days
+    wider than 60: each goes on at a ' · ' to a line under the text column, so every count is there whole."""
+    view = replace(demo_view(demo_store), outside=12, without_ledger=12, ccusage={
+        "compared_days": 120, "total_ours": 12345.67, "total_ccusage": 12401.0, "total_ratio": 0.9955,
+        "close_days": 118})
+    view = replace(view, compared=len(view.sessions) - 12)
+
+    for width, left_out, ccusage in (
+            (80, ["Left out  12 reach outside the period · 12 without cost-state",
+                  "          12 without a ratio"],
+             ["ccusage   120 days · ccstat $12,346 · ccusage $12,401 · 99.6%"]),
+            (60, ["Left out  12 reach outside the period",
+                  "          12 without cost-state · 12 without a ratio"],
+             ["ccusage   120 days · ccstat $12,346 · ccusage $12,401", "          99.6%"])):
+        lines = [line.rstrip() for line in screen(view, width).splitlines()]
+        assert max(len(line) for line in lines) <= width
+        assert not any(re.search(r"[0-9]…", line) for line in lines), width
+        start = lines.index(left_out[0])
+        assert lines[start:start + len(left_out)] == left_out, width
+        start = lines.index(ccusage[0])
+        assert lines[start:start + len(ccusage) + 1] == [*ccusage, "          118 of 120 days within 0.5% of ccusage"]
 
 
 def test_the_flagged_table_drops_columns_in_order_and_never_wraps(demo_store):

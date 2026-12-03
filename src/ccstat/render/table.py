@@ -1,7 +1,8 @@
 """The tables of the screens, and the lines around them. A Column is a header and one cell per row, and says when it
 goes if the width is short and how far it may shrink; fit_columns keeps the columns that fit in a width and
 layout_table draws them. heading, caption and empty_screen are the title above a table, the line under it and what
-stands in its place without rows; lines_columns are the lines added and removed as two columns.
+stands in its place without rows; lines_columns are the lines added and removed as two columns; flowed lays out a
+line of numbers ('12 runs · 312 agents · …') on as many lines as the width asks for.
 
 A table keeps to the width it is drawn in and never wraps: when the width is short its columns go in the order of
 their `drop`, and the columns that may shrink end their cells in '…'. Every table keeps the columns it never drops
@@ -29,6 +30,7 @@ if TYPE_CHECKING:
     from .theme import Theme
 
 GAP = 2  # blank cells between columns
+SEPARATOR = " · "  # between the parts of a line of numbers
 MINUS = "\u2212"  # the minus sign, not the hyphen, before the lines removed
 PRICE_LABEL = "API-equivalent at list price"  # every dollar figure is this, and says so
 
@@ -136,3 +138,49 @@ def caption(notes: Sequence[tuple[str, str]], shown: Sequence[Column], width: in
 def empty_screen(title: str | None, message: str, hint: str | None, theme: Theme) -> RenderableType:
     """What a table shows without rows: the title, what is missing and, when there is one, what to try."""
     return Group(*heading(title), Text(message), *([] if hint is None else [Text(hint, style=theme.muted)]))
+
+
+def flowed(lead: Text, parts: Sequence[str | Text], width: int, *, indent: int, style: str = "",
+           more: bool = False) -> list[Text]:
+    """`lead`, then the parts joined by ' · ', on as many lines as they take: a part that does not fit on its line
+    goes on to the next one, after `indent` blank cells, so that from 60 columns up no number in them is cut. With
+    `more` they keep to one line, and the parts that do not fit give way to '· N more', N the parts left out. A part
+    wider than a line is cut with '…'. Each part is cleaned as a cell is (ccstat.text.clean); a part given as a
+    string, and each ' · ', take `style`."""
+    texts = [_cleaned(part) if isinstance(part, Text) else Text(clean(part), style=style) for part in parts]
+    if more:
+        return [_one_line(lead, texts, width, style)]
+    lines = [_line_from(lead)]
+    started = False  # whether the last line holds a part
+    for text in texts:
+        if started and lines[-1].cell_len + len(SEPARATOR) + text.cell_len > width:
+            lines.append(_line_from(Text(" " * indent)))
+            started = False
+        if started:
+            lines[-1].append(SEPARATOR, style=style)
+        lines[-1].append_text(text)
+        started = True
+    return lines
+
+
+def _one_line(lead: Text, texts: Sequence[Text], width: int, style: str) -> Text:
+    """`lead` and as many of the texts as fit in `width`, then '· N more' for the ones left out; the lead alone and
+    '· N more' when none fits."""
+    kept = len(texts)
+    while True:
+        left = len(texts) - kept
+        line = _line_from(lead)
+        for n, text in enumerate([*texts[:kept], *([Text(f"{left} more", style=style)] if left else [])]):
+            if n:
+                line.append(SEPARATOR, style=style)
+            line.append_text(text)
+        if line.cell_len <= width or not kept:
+            return line
+        kept -= 1
+
+
+def _line_from(text: Text) -> Text:
+    """A line that starts with `text` and is cut with '…' rather than wrapped."""
+    line = text.copy()
+    line.no_wrap, line.overflow = True, "ellipsis"
+    return line

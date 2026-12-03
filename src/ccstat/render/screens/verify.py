@@ -6,8 +6,9 @@ The table keeps to the width it is drawn in (render.table): when that is short, 
 then the start and the project; what tells a flagged session apart (id, both costs, the ratio) stays. With
 `compact` the screen drops its blank lines and its explanation and shows fewer flagged sessions, to fit 24 rows.
 The price label sits under the flagged table; with no flagged session there is no table, so it gets a line of its own
-wherever the screen shows a dollar figure. Without sessions, or without totals of Claude Code's to compare with, it
-says so."""
+wherever the screen shows a dollar figure. A line of the summary too long for the width goes on at a ' · ' to a line
+under its text, so no count is cut (render.table.flowed). Without sessions, or without totals of Claude Code's to
+compare with, it says so."""
 
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ from rich.text import Text
 
 from ...metrics.verify import COMPACT_TOP, DEFAULT_TOP, VerifyRow, VerifyView
 from ..fmt import DASH, NA, fmt_count, fmt_day, fmt_int, fmt_pct, fmt_usd
-from ..table import MINUS, PRICE_LABEL, Column, caption, empty_screen, fit_columns, heading, layout_table
+from ..table import MINUS, PRICE_LABEL, Column, caption, empty_screen, fit_columns, flowed, heading, layout_table
 from ..widgets import Bar
 
 if TYPE_CHECKING:
@@ -48,14 +49,14 @@ def render_verify(view: VerifyView, theme: Theme, *, width: int, compact: bool =
         return empty_screen(title, _nothing_to_compare(view), hint if not view.without_ledger else None, theme)
     shown_top = top if top is not None else COMPACT_TOP if compact else DEFAULT_TOP
     gap = [] if compact else [Text("")]
-    parts: list[RenderableType] = [*heading(title), *gap, *_summary(view, theme, compact)]
+    parts: list[RenderableType] = [*heading(title), *gap, *_summary(view, theme, width)]
     if view.compared:
         parts += [*gap, *_spread(view, theme, width), *gap, *_flagged(view, theme, width, shown_top)]
     if not view.flagged and _shows_dollars(view):  # the flagged table's caption would have said it
         parts.append(Text(PRICE_LABEL, style=theme.muted, no_wrap=True, overflow="ellipsis"))
     if not compact:
         parts += [Text(""), Text(EXPLANATION, style=theme.muted)]
-    parts += _ccusage(view, theme, compact)
+    parts += _ccusage(view, theme, width, compact)
     return Group(*parts)
 
 
@@ -74,33 +75,35 @@ def _shows_dollars(view: VerifyView) -> bool:
     return bool(view.compared or (view.ccusage and view.ccusage["compared_days"]))
 
 
-def _summary(view: VerifyView, theme: Theme, compact: bool) -> list[Text]:
+def _summary(view: VerifyView, theme: Theme, width: int) -> list[Text]:
     """What the sessions add up to, the shape of their ratios, how many are flagged and how many were left out."""
-    lines = [_line("Compared", "none of the sessions has a ratio to compare", theme)]
+    lines = _lines("Compared", ["none of the sessions has a ratio to compare"], theme, width)
     if view.compared:
         lines = [
-            _line("Cost", f"ccstat {fmt_usd(view.total_ours)} of Claude Code's {fmt_usd(view.total_ledger)} "
-                          f"({fmt_pct(view.total_ratio, 1)})", theme),
-            _line("Ratio", f"median {fmt_ratio(view.median)} · p10 {fmt_ratio(view.p10)} · p90 {fmt_ratio(view.p90)}",
-                  theme),
-            _line("Compared", f"{fmt_count(view.compared, 'session')} · {view.flagged} flagged below "
-                              f"{fmt_ratio(view.flag_threshold)}", theme),
+            *_lines("Cost", [f"ccstat {fmt_usd(view.total_ours)} of Claude Code's {fmt_usd(view.total_ledger)} "
+                             f"({fmt_pct(view.total_ratio, 1)})"], theme, width),
+            *_lines("Ratio", [f"median {fmt_ratio(view.median)}", f"p10 {fmt_ratio(view.p10)}",
+                              f"p90 {fmt_ratio(view.p90)}"], theme, width),
+            *_lines("Compared", [fmt_count(view.compared, "session"),
+                                 f"{view.flagged} flagged below {fmt_ratio(view.flag_threshold)}"], theme, width),
         ]
     counted = sum(row.lines_ledger is not None for row in view.sessions)
     if counted:
         differ = counted - view.lines_same - view.lines_close
-        lines.append(_line("Lines", f"{view.lines_same} match exactly · {view.lines_close} within 2% · {differ} differ",
-                           theme))
+        lines += _lines("Lines", [f"{view.lines_same} match exactly", f"{view.lines_close} within 2%",
+                                  f"{differ} differ"], theme, width)
     left = [f"{n} {what}" for n, what in ((view.outside, "reach outside the period"),
                                           (view.without_ledger, "without cost-state"),
                                           (len(view.sessions) - view.compared, "without a ratio")) if n]
     if left:
-        lines.append(_line("Left out", " · ".join(left), theme))
+        lines += _lines("Left out", left, theme, width)
     return lines
 
 
-def _line(label: str, text: str, theme: Theme) -> Text:
-    return Text.assemble((label.ljust(_LABEL), theme.muted), text, no_wrap=True, overflow="ellipsis")
+def _lines(label: str, parts: Sequence[str], theme: Theme, width: int) -> list[Text]:
+    """The label, muted, in _LABEL cells, then the parts joined by ' · ', going on to lines indented as far when the
+    width is short."""
+    return flowed(Text.assemble((label.ljust(_LABEL), theme.muted)), parts, width, indent=_LABEL)
 
 
 def _spread(view: VerifyView, theme: Theme, width: int) -> list[RenderableType]:
@@ -175,16 +178,17 @@ def _start(row: VerifyRow) -> str:
     return f"{fmt_day(row.started.date())} {row.started:%H:%M}"
 
 
-def _ccusage(view: VerifyView, theme: Theme, compact: bool) -> list[Text]:
+def _ccusage(view: VerifyView, theme: Theme, width: int, compact: bool) -> list[Text]:
     if view.ccusage is None:
         return [] if view.ccusage_note is None else [Text(view.ccusage_note, style=theme.muted, no_wrap=True,
                                                           overflow="ellipsis")]
     found = view.ccusage
     if not found["compared_days"]:
-        return [_line("ccusage", "no day to compare: it has no cost on the days ccstat has", theme)]
-    lines = [_line("ccusage", f"{fmt_count(found['compared_days'], 'day')} · ccstat {fmt_usd(found['total_ours'])} · "
-                              f"ccusage {fmt_usd(found['total_ccusage'])} · {fmt_pct(found['total_ratio'], 1)}",
-                   theme)]
+        return _lines("ccusage", ["no day to compare: it has no cost on the days ccstat has"], theme, width)
+    lines = _lines("ccusage", [fmt_count(found["compared_days"], "day"), f"ccstat {fmt_usd(found['total_ours'])}",
+                               f"ccusage {fmt_usd(found['total_ccusage'])}", fmt_pct(found["total_ratio"], 1)],
+                   theme, width)
     if not compact:
-        lines.append(_line("", f"{found['close_days']} of {found['compared_days']} days within 0.5% of ccusage", theme))
+        lines += _lines("", [f"{found['close_days']} of {found['compared_days']} days within 0.5% of ccusage"],
+                        theme, width)
     return lines
