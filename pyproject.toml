@@ -18,6 +18,9 @@ classifiers = [
     "Programming Language :: Python :: 3",
 ]
 
+[project.optional-dependencies]
+tui = ["textual>=8"]  # `ccstat tui`; the other commands need only rich
+
 [project.urls]
 Homepage = "https://github.com/linnykoleh/claude-code-stats"
 Documentation = "https://github.com/linnykoleh/claude-code-stats#readme"
@@ -28,7 +31,7 @@ Issues = "https://github.com/linnykoleh/claude-code-stats/issues"
 ccstat = "ccstat.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.8"]
+dev = ["pytest>=8", "ruff>=0.8", "textual>=8"]  # textual: the tests of `ccstat tui`
 
 [build-system]
 requires = ["hatchling>=1.27"]  # 1.27: PEP 639 license fields
