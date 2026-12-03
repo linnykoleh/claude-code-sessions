@@ -386,8 +386,8 @@ CASES = [
     ("A5", "na", delegated(SONNET), "agents 11% of usage"),  # $0.10 of $0.89: below 30%, no judging the agents
     ("A5", "na", delegated(*[OPUS] * 9, sessions=9), "not enough data"),
     ("A6", "good", workflows((3, 1_000), (25, 60_000)), "2 runs, none large"),  # 25 agents and 1.5M are no more
-    ("A6", "watch", workflows((26, 1_000)), "1.1 large in 30 days"),  # one large run in the 28 days of PERIOD
-    ("A6", "fix", workflows((26, 1_000), (2, 800_000), (30, 1_000)), "3.2 large in 30 days"),  # 1.6M tokens
+    ("A6", "watch", workflows((26, 1_000)), "1.0 large in 30 days"),  # one large run in the 28 days of PERIOD
+    ("A6", "fix", workflows((26, 1_000), (2, 800_000), (30, 1_000)), "3.0 large in 30 days"),  # 1.6M tokens
     ("A6", "na", workflows(), "no workflow run"),
     ("A6", "na", workflows((26, 1_000), sessions=9), "not enough data"),
     ("B1", "good", long_turns(0), "0% of main thread"),
@@ -581,7 +581,7 @@ def test_a_large_workflow_run_has_more_than_25_agents_or_1_5m_tokens(dataset):
     total = 10 * 0.079 + large * 20 / 1e6
 
     assert (rule["agents"], rule["tokens"]) == (25, 1_500_000)
-    assert (found.status, found.value_text) == ("fix", "3.2 large in 30 days")
+    assert (found.status, found.value_text) == ("fix", "3.0 large in 30 days")
     assert found.advice == f"2 over 25 agents, 2 over 1.5M tokens: {rule['advice']}"
     assert found.impact == pytest.approx(large * 20 / 1e6 / total)
 
@@ -601,10 +601,35 @@ def test_a_runs_cache_reads_do_not_count_toward_its_tokens(dataset):
     ds = dataset(build)
     found = by_id(run_checks(ds))["A6"]
 
-    assert (found.status, found.value_text) == ("watch", "1.1 large in 30 days")  # one large run in 28 days
+    assert (found.status, found.value_text) == ("watch", "1.0 large in 30 days")  # one large run in 28 days
     assert found.advice == f"1 over 1.5M tokens: {load_rules()['checks']['A6']['advice']}"
     assert found.impact == pytest.approx(8.04 / (10 * 0.079 + 0.44 + 8.04))
     assert [run.tokens for run in build_tools(ds).workflows] == [2_002_000, 1_602_000]
+
+
+def test_large_runs_over_fewer_than_30_covered_days_count_as_they_are(tmp_path):
+    """Transcripts that cover the last six days of the period, with one workflow run of 2M tokens: that is one large
+    run, a watch, where a rate scaled up to 30 days would say five and give the fix a new user meets in the first
+    week."""
+    fake = FakeClaude(tmp_path / "claude")
+    first = datetime(2026, 11, 27, 10, 0, tzinfo=UTC)  # the transcripts cover Nov 27 – Dec 2 of PERIOD
+    sessions = [fake.session("/work/alpha", f"s{n:03d}") for n in range(10)]
+    for n, s in enumerate(sessions):
+        s.prompt(first + timedelta(hours=12 * n))
+        reply(s, first + timedelta(hours=12 * n))
+    agent = sessions[0].workflow("wf_000")
+    agent.task_prompt(first + timedelta(minutes=1))
+    agent.assistant(first + timedelta(minutes=2), output=2_000_000, cache_ttl="5m")
+    store = Store.open(tmp_path / "archive.db")
+    try:
+        sync(store, fake.root, workers=1)
+        ds = Dataset.load(store, PERIOD, PRICES, with_previous=False)
+        found = by_id(run_checks(ds))["A6"]
+    finally:
+        store.close()
+
+    assert sum(ds.coverage.covers(day) for day in PERIOD.days()) == 6
+    assert (found.status, found.value_text) == ("watch", "1.0 large in 30 days")
 
 
 def test_a_turns_extra_iteration_counts_with_it_among_the_long_turns(dataset):

@@ -364,7 +364,8 @@ def _delegated_model(facts: _Facts, rule: Rule) -> _Finding:
 
 def _workflow_size(facts: _Facts, rule: Rule) -> _Finding:
     """A6: the workflow runs with more than rule['agents'] agents or more than rule['tokens'] tokens, per 30 days of
-    the period's days that the transcripts cover. The runs and their agents are those of ccstat tools (the responses
+    the period's days that the transcripts cover, or as they are counted when those are fewer than 30, so that one
+    run in a first week is one and not four. The runs and their agents are those of ccstat tools (the responses
     of one run id, the distinct agents that answered). Their tokens are input, output and cache writes: Claude Code
     warns of a run whose token total passes 1.5M (workflows#cost) without saying how it counts, and an agent reads
     its context back from the cache on every request, so the cache reads that ccstat tools counts among the five
@@ -387,7 +388,7 @@ def _workflow_size(facts: _Facts, rule: Rule) -> _Finding:
     every = facts.share(sum(run.cost.usd for run in runs))
     if not large:
         return _judged("A6", rule, "good", f"{fmt_count(len(runs), 'run')}, none large", short=0.0, scope=every)
-    shown, text = _rate(len(large) / (days / 30))
+    shown, text = _rate(len(large) / (max(days, 30) / 30))
     split = ", ".join(f"{len(over)} over {line}" for over, line in (
         (many, f"{rule['agents']} agents"), (heavy, f"{fmt_tokens(rule['tokens'])} tokens")) if over)
     return _judged("A6", rule, _worst(("watch", _status(shown, rule))), f"{text} large in 30 days",
