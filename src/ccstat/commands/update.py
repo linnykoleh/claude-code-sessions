@@ -3,23 +3,31 @@ changed: 'Upgraded ccstat X -> Y', 'ccstat X reinstalled (already the latest ver
 had no ccstat before (one run from a clone, say), or 'Downgraded ccstat X -> Y'. The versions are the ones
 `uv tool list` gives before and after the install.
 
+It finds uv as install.sh does: first in the folder where uv's own installer puts it ($XDG_BIN_HOME, else
+~/.local/bin), then each uv on PATH in turn, and takes the first one for which `uv --version` exits 0. A uv that does
+not run is passed over quietly: mise's shim for uv, say, is on PATH even in a folder where mise has no uv version for
+it to run.
+
 It runs `uv tool install --force --reinstall --quiet --managed-python <source>`, where the source is the tarball of the
 main branch on GitHub, or $CCSTAT_REPO when set (as install.sh takes it). An older uv without --managed-python gets
 `--python-preference only-managed`: either way uv runs ccstat on a Python of its own, never the system's. uv's own
-messages, an error among them, reach the terminal as uv prints them. Without uv on PATH, or when uv fails, the
-command says so in one line and exits 1.
+messages, an error among them, reach the terminal as uv prints them. Without uv, when no uv runs, or when uv fails,
+the command says so in one line and exits 1.
 
 It uses the network, which only it and `ccstat prices update` may do, and reads no Claude Code data."""
 
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import shutil
 import subprocess
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from ..context import AppContext
 
 NAME = "update"
@@ -43,9 +51,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def run(ctx: AppContext, args: argparse.Namespace) -> int:
-    uv = shutil.which("uv", path=ctx.env.get("PATH"))
-    if uv is None:
-        raise UpdateError(f"uv is not on PATH, and ccstat updates itself with uv. Install both with: {INSTALLER}")
+    uv = find_uv(ctx.env)
     source = ctx.env.get("CCSTAT_REPO") or ARCHIVE
     before = installed_version(uv)
     command = [uv, "tool", "install", "--force", "--reinstall", "--quiet", *python_flags(uv), source]
@@ -62,6 +68,38 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
         raise UpdateError(f"uv installed {PACKAGE} from {source}, but `uv tool list` does not list it")
     print(outcome(before, after))
     return 0
+
+
+def find_uv(env: Mapping[str, str]) -> str:
+    """The first of `uv_candidates` that runs; UpdateError when there is none, or none of them runs."""
+    candidates = uv_candidates(env)
+    for uv in candidates:
+        if runs(uv):
+            return uv
+    if not candidates:
+        raise UpdateError(f"uv is not on PATH, and ccstat updates itself with uv. Install both with: {INSTALLER}")
+    raise UpdateError(f"uv does not run: {', '.join(candidates)}. Install uv and ccstat again with: {INSTALLER}")
+
+
+def uv_candidates(env: Mapping[str, str]) -> list[str]:
+    """Each uv there is, once, in the order install.sh tries them: the one where uv's own installer puts uv
+    ($XDG_BIN_HOME, else ~/.local/bin, which install.sh puts first on PATH), then each one on PATH."""
+    home = env.get("HOME") or os.path.expanduser("~")
+    folders = [env.get("XDG_BIN_HOME") or os.path.join(home, ".local", "bin"),
+               *env.get("PATH", os.defpath).split(os.pathsep)]
+    found = (shutil.which("uv", path=folder) for folder in folders)  # None for an empty entry, not the current folder
+    return list(dict.fromkeys(os.path.abspath(uv) for uv in found if uv is not None))
+
+
+def runs(uv: str) -> bool:
+    """Whether `uv --version` exits 0. It gets no input and its output is dropped: a uv that does not run may
+    complain, or ask a question (mise asks whether to trust a folder's config) that no one would see."""
+    try:
+        done = subprocess.run([uv, "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, check=False)
+    except OSError:
+        return False
+    return done.returncode == 0
 
 
 def python_flags(uv: str) -> list[str]:

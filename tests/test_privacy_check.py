@@ -24,9 +24,9 @@ RLO = chr(0x202E)  # right-to-left override: text that reads differently from wh
 @pytest.fixture
 def check(tmp_path):
     """check(files, projects=…) → (exit code, stdout, stderr) of the script run in a new git repository of `files`
-    (path → text or bytes) in the folder zoe-website, with HOME at tmp_path/home/zoe and a Claude Code folder whose
-    transcripts ran in the `projects` folders, the first cwd of each file counting. Files named in `untracked` are
-    written but not added."""
+    (path → text or bytes) in the folder zoe-website, with HOME at tmp_path/home/zoe (or at `home`, a folder that
+    need not exist) and a Claude Code folder whose transcripts ran in the `projects` folders, the first cwd of each
+    file counting. Files named in `untracked` are written but not added."""
     home = tmp_path / "home" / "zoe"
     home.mkdir(parents=True)
     claude = tmp_path / "claude"
@@ -35,7 +35,7 @@ def check(tmp_path):
     env.update({"HOME": str(home), "CLAUDE_CONFIG_DIR": str(claude)})
 
     def run(files: dict[str, str | bytes], projects: list[list[str]] | None = None,
-            untracked: tuple[str, ...] = ()) -> tuple[int, str, str]:
+            untracked: tuple[str, ...] = (), home: str | None = None) -> tuple[int, str, str]:
         repo = tmp_path / "zoe-website"
         repo.mkdir(exist_ok=True)
         subprocess.run(["git", "init", "-q", str(repo)], env=env, check=True)
@@ -55,8 +55,9 @@ def check(tmp_path):
             lines = [{"type": "file-history-snapshot", "snapshot": {}}]  # a record without a cwd comes first
             lines += [{"type": "user", "cwd": cwd, "sessionId": f"s{n}", "message": {"content": "hi"}} for cwd in cwds]
             (folder / f"s{n}.jsonl").write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
-        result = subprocess.run([sys.executable, str(SCRIPT)], cwd=repo, env=env, capture_output=True, text=True,
-                                check=False)
+        script_env = env if home is None else {**env, "HOME": home}
+        result = subprocess.run([sys.executable, str(SCRIPT)], cwd=repo, env=script_env, capture_output=True,
+                                text=True, check=False)
         return result.returncode, result.stdout, result.stderr
 
     run.home = home
@@ -72,6 +73,9 @@ def test_privacy_check_reports_each_planted_string_by_file_line_and_category(che
         "notes/raw.txt": "plain line\nreads " + RLO + "backwards\nbell \x07 here\n",
         "docs/linux.md": "On Linux the same folder is /home/zoe/.claude\n",
         "docs/case.md": "Also LEDGER-TOOL, in capitals.\n",
+        "tests/ids.txt": "org-" + UUID + "\n",  # a UUID after a '-'
+        # Claude Code's folder for /Users/zoe/acme-billing in ~/.claude/projects: the user's and the project's name
+        "tests/folders.txt": "transcripts in projects/-Users-zoe-acme-billing\n",
     }
 
     code, out, err = check(files, projects=[["/work/acme-billing"], ["/srv/ledger-tool"]])
@@ -86,8 +90,10 @@ def test_privacy_check_reports_each_planted_string_by_file_line_and_category(che
         "src/app.py:3: project name",
         "src/app.py:4: e-mail address",
         "tests/fixture.json:1: UUID",
+        "tests/folders.txt:1: home folder",
+        "tests/ids.txt:1: UUID",
     ]
-    assert "8 findings in 6 files" in err
+    assert "10 findings in 8 files" in err
 
 
 def test_privacy_check_never_prints_a_project_name(check):
@@ -107,6 +113,7 @@ def test_privacy_check_passes_a_clean_repository(check):
                         "NIL = '00000000-0000-0000-0000-000000000000'\n",
         "src/words.py": "# docs, demo, code, work and main are words, not project names; so is abc\n",
         "src/names.py": "# acme-billing-v2 and acme-billings are other names; zoe-website is this repository\n",
+        "src/users.py": "# -Users-zoey, -home-zoey and /home/zoey are another person's folders\n",
         "src/text.py": "TABS = 'a\\tb'\n\tindented\r\n",
         "assets/logo.bin": b"\x00\x01\x02\x1b[31m\x7f binary data",
     }
@@ -116,6 +123,22 @@ def test_privacy_check_passes_a_clean_repository(check):
 
     assert (code, out) == (0, "")
     assert "clean" in err
+
+
+def test_privacy_check_finds_the_home_folder_as_claude_code_names_its_folders(check):
+    # Claude Code puts '-' for every character but letters and digits, the '.' of zoe.ward too
+    code, out, _ = check({"a.txt": "projects/-Users-zoe-ward-acme-billing\n"}, home="/Users/zoe.ward")
+
+    assert (code, out) == (1, "a.txt:1: home folder\n")
+
+
+def test_privacy_check_with_home_at_root_finds_root_paths_but_not_root_options(check):
+    # '-root', /root as a folder name, would be every --root option
+    files = {"run.sh": "python3 scripts/privacy_check.py --root .\n", "notes.md": "kept in /root/.claude\n"}
+
+    code, out, _ = check(files, home="/root")
+
+    assert (code, out) == (1, "notes.md:1: home folder\n")
 
 
 def test_privacy_check_counts_only_the_first_cwd_of_a_transcript(check):

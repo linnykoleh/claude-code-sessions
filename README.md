@@ -312,7 +312,7 @@ from `~/.claude/settings.json` yourself.
   screen shows the archive as it was, and the next run catches up.
 - **A warning that the archive was set aside.** The archive was damaged. `ccstat` kept it as
   `archive-<id>.db.corrupt-<time>` beside a new one, and fills the new one from the transcripts still on disk.
-- **`ccstat update` says uv is not on PATH.** Run the install command; it installs uv too.
+- **`ccstat update` says uv is not on PATH, or that uv does not run.** Run the install command; it installs uv too.
 
 ## Development
 

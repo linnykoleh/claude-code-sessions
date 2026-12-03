@@ -1,14 +1,18 @@
 """Checks that the files git tracks hold nothing private, before a push (spec §6.9). For each file `git ls-files`
 lists it prints `file:line: category`, never the text that matched, and it exits 1 when it finds anything:
 
-- home folder: this machine's home folder ($HOME), also spelled /Users/<name> or /home/<name>;
+- home folder: this machine's home folder ($HOME), also spelled /Users/<name> or /home/<name>, and each of these
+  in a folder name: with '-' for '/', or as Claude Code names its folders in ~/.claude/projects, with '-' for every
+  character but letters and digits (-Users-zoe-acme-billing). A home of one part, such as /root, has no folder-name
+  spelling: '-root' would be every --root option;
 - project name: the name of a folder the person ran Claude Code in. The names are read when the check runs, from
   the first "cwd" of each transcript in $CLAUDE_CONFIG_DIR/projects (else ~/.claude/projects), and are never printed
   or written anywhere. Names shorter than 4 characters, common words (src, docs, test…) and the name of this
   repository's own folder are left out. A name matches in any case, as a whole word: letters, digits, '_' and '-'
   around it make another word;
 - e-mail address: any but noreply ones and those at example domains (example.com, .org, .net, *.example);
-- UUID: any but placeholders whose groups each repeat one character, such as 11111111-aaaa-bbbb-cccc-222222222222;
+- UUID: any, also one inside a longer id such as org-<uuid>, but placeholders whose groups each repeat one character,
+  such as 11111111-aaaa-bbbb-cccc-222222222222;
 - control character: in text files (a file with a NUL byte is binary), the bidi controls (U+202A–U+202E,
   U+2066–U+2069, U+200E, U+200F, U+061C), which can make code read differently from what it does, and every other
   control character but tab, newline and carriage return.
@@ -44,7 +48,8 @@ COMMON_WORDS = frozenset({
 MIN_NAME = 4  # characters
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 EXAMPLE_DOMAINS = ("example.com", "example.org", "example.net")
-UUID = re.compile(r"(?<![0-9A-Fa-f-])[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}(?![0-9A-Fa-f-])")
+UUID = re.compile(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}(?![0-9A-Fa-f])")
+NOT_ALNUM = re.compile(r"[^A-Za-z0-9]")  # what Claude Code turns into '-' when it names a project's folder
 # the control characters to report, as code points so that this file holds none of them: C0 but tab, newline and
 # carriage return; DEL; C1; then the bidi controls
 CONTROL_POINTS = (*range(0x00, 0x09), 0x0B, 0x0C, *range(0x0E, 0x20), *range(0x7F, 0xA0),
@@ -157,16 +162,25 @@ def name_pattern(names: list[str]) -> re.Pattern[str] | None:
 
 
 def home_pattern() -> re.Pattern[str] | None:
-    """This machine's home folder, and /Users/<name> and /home/<name> for its last part; None without one."""
+    """This machine's home folder, and /Users/<name> and /home/<name> for its last part, each also in a folder name;
+    None without a home folder."""
     try:
         home = Path.home()
     except RuntimeError:
         return None
     if len(home.parts) < 2:  # '/' or nothing
         return None
-    spellings = {str(home), f"/Users/{home.name}", f"/home/{home.name}"}
-    alternatives = "|".join(re.escape(spelling) for spelling in sorted(spellings, key=len, reverse=True))
-    return re.compile(rf"(?:{alternatives})(?![\w-])")
+    paths = {str(home), f"/Users/{home.name}", f"/home/{home.name}"}
+    folders = {spelling for path in paths if len(Path(path).parts) > 2  # not /root: '-root' is an option
+               for spelling in (path.replace("/", "-"), NOT_ALNUM.sub("-", path))}
+    # a path ends before anything but a letter, digit, '_' or '-'; a folder name goes on with '-' and the next part
+    # of the path, so it ends before anything but a letter, digit or '_': -Users-zoe-acme is zoe's, -Users-zoey is not
+    return re.compile(rf"(?:{_either(paths)})(?![\w-])|(?:{_either(folders)})(?![A-Za-z0-9_])")
+
+
+def _either(spellings: Iterable[str]) -> str:
+    """The spellings as alternatives of a regular expression, the longest first."""
+    return "|".join(re.escape(spelling) for spelling in sorted(spellings, key=len, reverse=True))
 
 
 def scan(root: Path, files: Iterable[str], rules: Rules) -> list[tuple[str, int, str]]:
