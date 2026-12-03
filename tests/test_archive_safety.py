@@ -1,7 +1,8 @@
 """Once Claude Code cleans its transcripts up the archive is the only copy, so ccstat is careful with it: an archive
-from a newer ccstat is refused and left as it is, a migration copies the archive first, a damaged archive or one
-from before a release is moved aside (never deleted) and built anew, a busy archive is never taken for a damaged
-one, and --refresh never drops the rows of vanished transcripts."""
+from a newer ccstat is refused and left as it is, a migration copies the archive first, the columns of each schema
+version are pinned so that changing them takes a new version and a migration, a damaged archive or one from before a
+release is moved aside (never deleted) and built anew, a busy archive is never taken for a damaged one, and
+--refresh never drops the rows of vanished transcripts."""
 
 from __future__ import annotations
 
@@ -137,6 +138,44 @@ def test_a_failed_migration_leaves_the_archive_as_it_was(fake_claude, tmp_path, 
 
 def test_every_schema_version_after_the_first_has_a_migration():
     assert sorted(store_module.MIGRATIONS) == list(range(2, SCHEMA_VERSION + 1))
+
+
+# The columns of each table, pinned for each schema version. Store.open sets aside, as one of an unknown layout, an
+# archive whose tables lack a column of SCHEMA_VERSION, so a column changed in the schema without a new version would
+# move every user's archive aside. Before the first release, edit LAYOUTS[1] along with the schema. After it, never
+# edit a released layout: add a new version here, raise SCHEMA_VERSION and add its step to MIGRATIONS. The tables
+# are in alphabetical order, as _expected_columns lists them, so that a failing diff shows only what changed.
+LAYOUTS: dict[int, dict[str, tuple[str, ...]]] = {
+    1: {
+        "cost_state": ("session_id", "file_id", "start_time", "total_cost", "lines_added", "lines_removed",
+                       "duration_ms", "api_duration_ms", "unknown_model_cost", "model_usage"),
+        "coverage": ("source", "first_ts", "last_ts"),
+        "edits": ("id", "file_id", "session_id", "agent_kind", "ts", "tool", "file_path", "op", "added", "removed",
+                  "method"),
+        "events": ("id", "file_id", "session_id", "agent_kind", "ts", "kind", "name", "value", "detail"),
+        "files": ("id", "path", "kind", "session_id", "agent_id", "agent_type", "run_id", "inode", "size", "mtime_ns",
+                  "head_hash", "parser_version", "gone"),
+        "history_entries": ("id", "ts", "project", "session_id", "kind", "name"),
+        "limit_snapshots": ("session_id", "ts", "model", "five_hour_pct", "five_hour_resets", "seven_day_pct",
+                            "seven_day_resets", "cost_usd", "context_pct"),
+        "messages": ("id", "request_id", "file_id", "session_id", "agent_id", "agent_kind", "agent_type", "run_id",
+                     "model", "ts", "input", "output", "cache_write_5m", "cache_write_1h", "cache_read", "thinking",
+                     "web_search", "web_fetch", "speed", "geo", "effort", "cache_ttl", "context", "is_extra",
+                     "stop_reason"),
+        "meta": ("key", "value"),
+        "prompts": ("uuid", "file_id", "session_id", "ts", "source", "permission_mode", "has_image"),
+        "sessions": ("session_id", "project", "cwd", "title", "title_source", "agent_name", "first_ts", "last_ts",
+                     "version", "version_ts", "branches", "entrypoint"),
+        "stats_cache_days": ("day", "messages", "sessions", "tool_calls", "tokens", "tokens_by_model",
+                             "tokens_version"),
+        "tool_calls": ("id", "file_id", "session_id", "agent_id", "agent_kind", "ts", "tool", "mcp_server", "detail",
+                       "bash_category", "is_error", "error_kind", "denial_kind", "decision", "decision_source"),
+    },
+}
+
+
+def test_the_tables_have_the_columns_pinned_for_this_schema_version():
+    assert store_module._expected_columns() == LAYOUTS[SCHEMA_VERSION]
 
 
 def test_corrupt_archive_is_set_aside_and_rebuilt(fake_claude, capsys):

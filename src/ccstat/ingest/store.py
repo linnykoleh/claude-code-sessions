@@ -33,7 +33,9 @@ SCHEMA_VERSION: int = 1
 BUSY_TIMEOUT_MS = 5000  # how long a statement waits for another connection's write to end
 
 # MIGRATIONS[n] brings an archive of version n - 1 to version n. Store.open runs the steps an older archive needs in
-# one transaction, after copying the archive to <db>.bak-v<old>; a step must not commit.
+# one transaction, after copying the archive to <db>.bak-v<old>; a step must not commit. The columns of a released
+# version never change: a changed column needs SCHEMA_VERSION + 1 and a step here, or Store.open sets every archive
+# aside as one of an unknown layout. LAYOUTS in tests/test_archive_safety.py pins the columns of each version.
 MIGRATIONS: dict[int, Callable[[sqlite3.Connection], None]] = {}
 
 _DAMAGED = (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB)  # the SQLite errors that mean the file itself is bad
