@@ -165,8 +165,8 @@ def _open_and_sync(path: Path, ctx: AppContext) -> tuple[Store, SyncReport]:
 def _sync_lock(archive: Path, wait: float) -> Iterator[bool]:
     """Holds `<db>.lock`, an advisory lock beside the archive, while the archive is synced. Yields whether this
     process may sync it (see _acquire): False when another process held the lock for `wait` seconds."""
-    archive.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(f"{archive}.lock", os.O_RDWR | os.O_CREAT, 0o644)
+    paths.private_dir(archive.parent)
+    fd = os.open(f"{archive}.lock", os.O_RDWR | os.O_CREAT, paths.PRIVATE_FILE)
     try:
         yield _acquire(fd, wait)
     finally:

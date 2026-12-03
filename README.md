@@ -504,7 +504,9 @@ when Claude Code sends `rate_limits`, which its docs say it does for Pro, Max an
   a fixed list, never their text.
 - Its archive holds numbers, times, ids, the names of models, tools, MCP servers, skills and slash commands, project
   folders, the paths of changed files, session titles and the `repo#number` of pull requests. It never keeps the text
-  of your prompts, Claude's replies, commands or files.
+  of your prompts, Claude's replies, commands or files. Only you can read it: `ccstat` makes its data folder
+  (`~/.local/share/ccstat` or `$CCSTAT_DATA_DIR`) with mode 700, and the archive, its lock, the status-line snapshots
+  and the page of `ccstat html` with mode 600, whatever your umask.
 - Nothing leaves your computer unless you run one of three commands, and there is no telemetry:
   - `ccstat update` downloads the new version with uv;
   - `ccstat prices update` downloads one public file, LiteLLM's price list, and sends nothing about you or your

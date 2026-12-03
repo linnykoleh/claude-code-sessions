@@ -1,4 +1,7 @@
-"""Where ccstat reads Claude Code's data and keeps its own archive, cache, snapshots and imports."""
+"""Where ccstat reads Claude Code's data and keeps its own archive, cache, snapshots and imports. What ccstat keeps
+of the person's sessions (the archive, its lock, the snapshots, the HTML page) holds their titles, project folders and
+the paths of changed files, so the folders made for it and its files are the person's alone (private_dir,
+private_opener), whatever the umask lets other users read."""
 
 from __future__ import annotations
 
@@ -6,6 +9,23 @@ import hashlib
 import os
 from collections.abc import Mapping
 from pathlib import Path
+
+PRIVATE_DIR = 0o700  # a folder ccstat makes for its data
+PRIVATE_FILE = 0o600  # a file that holds what ccstat keeps of the sessions
+
+
+def private_dir(folder: Path) -> Path:
+    """`folder`, made when it is missing (any missing folder above it in the usual mode) for the person alone, 0700
+    whatever the umask. A folder that is there keeps its mode, which may be the person's choice."""
+    if not folder.is_dir():
+        folder.mkdir(mode=PRIVATE_DIR, parents=True, exist_ok=True)
+        folder.chmod(PRIVATE_DIR)
+    return folder
+
+
+def private_opener(path: str, flags: int) -> int:
+    """An opener for open(): a file it creates is the person's alone (0600, less what the umask takes)."""
+    return os.open(path, flags, PRIVATE_FILE)
 
 
 def _home(env: Mapping[str, str]) -> Path:

@@ -11,7 +11,9 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import re
+import stat
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -607,6 +609,19 @@ def test_output_takes_a_file_or_a_folder_and_without_open_no_browser_starts(demo
     assert demo.printed == f"Wrote {demo.path}\n"
     code, out, err = run("html", "-o", str(tmp_path))
     assert (code, out, err) == (0, f"Wrote {tmp_path / 'ccstat-report.html'}\n", "")
+
+
+def test_the_page_is_the_persons_alone(fake_claude, run, tmp_path):
+    """The page holds project names and session titles: under the usual umask, which lets every user read, it is
+    0600."""
+    fake_claude.session("/work/alpha", "s1").prompt(at(12, 1, 9))
+    umask = os.umask(0o022)
+    try:
+        code, _, _ = run("html", "-o", str(tmp_path / "page.html"))
+    finally:
+        os.umask(umask)
+
+    assert code == 0 and stat.S_IMODE((tmp_path / "page.html").stat().st_mode) == 0o600
 
 
 def test_a_browser_that_cannot_be_found_is_said_and_the_page_stays(fake_claude, run, monkeypatch, tmp_path):

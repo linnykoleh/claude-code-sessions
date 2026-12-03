@@ -26,6 +26,7 @@ from operator import attrgetter
 from pathlib import Path
 from typing import Any, TypeVar
 
+from .. import paths
 from . import parse
 from .discover import TranscriptFile
 from .facts import CostStateFact, EditFact, EventFact, FileFacts, MessageFact, PromptFact, SessionFacts, ToolCallFact
@@ -169,13 +170,14 @@ class Store:
         aside (see set_aside) and a new one is opened in its place; with `set_aside_unusable` False, which a ccstat
         that does not hold the sync lock passes, it stays where it is and the error that showed the problem is
         raised: another ccstat may be syncing into it."""
-        path.parent.mkdir(parents=True, exist_ok=True)
+        paths.private_dir(path.parent)
         if not set_aside_unusable:
             return cls._open(path)
         return retry_if_unusable(path, lambda: cls._open(path))
 
     @classmethod
     def _open(cls, path: Path) -> Store:
+        _create_private(path)
         conn = sqlite3.connect(path, isolation_level=None)  # autocommit; transaction() groups writes
         try:
             conn.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
@@ -401,6 +403,7 @@ def _backup(path: Path, target: Path) -> None:
     was before that transaction."""
     partial = target.with_name(f"{target.name}.partial")
     partial.unlink(missing_ok=True)
+    _create_private(partial)
     source, copy = sqlite3.connect(path), sqlite3.connect(partial)
     try:
         source.backup(copy)
@@ -408,6 +411,15 @@ def _backup(path: Path, target: Path) -> None:
         copy.close()
         source.close()
     os.replace(partial, target)
+
+
+def _create_private(path: Path) -> None:
+    """An empty file at `path` for the person alone (paths.PRIVATE_FILE), unless one is there: SQLite takes an empty
+    file for a new database and gives its -wal and -shm files the database's mode."""
+    try:
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, paths.PRIVATE_FILE))
+    except FileExistsError:
+        pass
 
 
 def _missing_columns(conn: sqlite3.Connection) -> list[str]:

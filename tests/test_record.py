@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import stat
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -238,6 +239,27 @@ def test_throttle_state_forgets_sessions_that_have_been_quiet_for_a_day(tmp_path
     assert write_snapshot(snapshot("new", ts=NOW + 2 * 86400), tmp_path)
     state = json.loads((paths.statusline_dir(tmp_path) / ".last.json").read_text())
     assert list(state) == ["new"]
+
+
+def test_the_snapshots_and_the_folders_made_for_them_are_the_persons_alone(tmp_path):
+    """Under the usual umask, which lets every user read, a data folder and a statusline folder that ccstat makes are
+    0700 and the snapshots and the throttle state 0600; a data folder that is there keeps its mode."""
+    def mode(path: Path) -> int:
+        return stat.S_IMODE(path.stat().st_mode)
+
+    shared = tmp_path / "shared"
+    shared.mkdir(mode=0o755)
+    umask = os.umask(0o022)
+    try:
+        assert write_snapshot(snapshot(), tmp_path / "data")
+        assert write_snapshot(snapshot(), shared)
+    finally:
+        os.umask(umask)
+
+    for data, kept in ((tmp_path / "data", 0o700), (shared, 0o755)):
+        folder = paths.statusline_dir(data)
+        assert (mode(data), mode(folder)) == (kept, 0o700)
+        assert {path.name: mode(path) for path in folder.iterdir()} == {"2026-11.jsonl": 0o600, ".last.json": 0o600}
 
 
 def test_write_snapshot_lets_an_os_error_through_for_main_to_swallow(tmp_path):

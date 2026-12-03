@@ -6,6 +6,8 @@ history, the stats cache and the status-line snapshots."""
 from __future__ import annotations
 
 import argparse
+import os
+import stat
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -405,3 +407,25 @@ def test_a_file_with_a_value_the_archive_cannot_store_is_skipped_and_named(fake_
     assert set(store.file_index()) == {str(good.path)}
     assert store.conn.execute("SELECT session_id FROM messages").fetchall() == [(good.session_id,)]
     assert store.conn.execute("SELECT session_id FROM sessions").fetchall() == [(good.session_id,)]
+
+
+def test_the_data_folder_and_the_archive_are_the_persons_alone(fake_claude):
+    """The archive holds session titles, project folders, the paths of changed files, branches and PR numbers. Under
+    the usual umask, which lets every user read, the data folder ccstat makes is still 0700, and the archive, its log
+    and its lock are 0600."""
+    s = fake_claude.session()
+    s.prompt(T)
+    s.assistant(T, output=5)
+    umask = os.umask(0o022)
+    try:
+        store = open_synced_store(context())
+    finally:
+        os.umask(umask)
+    try:
+        data = paths.data_dir()
+        archive = archive_path(paths.config_dir(), data).name
+        modes = {path.name.removeprefix(archive): stat.S_IMODE(path.stat().st_mode) for path in data.iterdir()}
+        assert stat.S_IMODE(data.stat().st_mode) == 0o700
+        assert modes == {"": 0o600, ".lock": 0o600, "-wal": 0o600, "-shm": 0o600}
+    finally:
+        store.close()

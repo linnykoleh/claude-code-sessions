@@ -41,6 +41,7 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
     import sys
     import webbrowser
 
+    from .. import paths
     from ..metrics.checks import build_habits
     from ..metrics.code import build_code
     from ..metrics.context import build_context
@@ -85,7 +86,8 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
         store.close()
     page = render_html(report)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(page, encoding="utf-8")
+    with open(path, "w", encoding="utf-8", opener=paths.private_opener) as out:  # it holds names and titles
+        out.write(page)
     print(f"Wrote {path}")
     if getattr(args, "open", False) and not webbrowser.open(path.as_uri()):
         print("ccstat: found no browser to open the page in", file=sys.stderr)

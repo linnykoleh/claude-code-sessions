@@ -132,7 +132,8 @@ def _remember(state_path: Path, state: dict, snapshot: dict) -> None:
     state[snapshot["session_id"]] = {"ts": snapshot["ts"], **{key: snapshot[key] for key in _LIMIT_KEYS}}
     temp = state_path.with_name(f"{state_path.name}.{os.getpid()}.tmp")
     try:
-        temp.write_text(json.dumps(state, separators=(",", ":")), encoding="utf-8")
+        with open(temp, "w", encoding="utf-8", opener=paths.private_opener) as out:
+            out.write(json.dumps(state, separators=(",", ":")))
         os.replace(temp, state_path)
     except OSError:
         temp.unlink(missing_ok=True)
@@ -141,7 +142,8 @@ def _remember(state_path: Path, state: dict, snapshot: dict) -> None:
 def write_snapshot(snapshot: dict, data_dir: Path, *, min_interval: float = MIN_INTERVAL) -> bool:
     """Append the snapshot to `<data>/statusline/YYYY-MM.jsonl` (the month of its UTC `ts`) and return True, or
     skip it and return False when the same session wrote less than `min_interval` seconds ago and neither limit
-    percentage changed since. The throttle remembers each session in `<data>/statusline/.last.json`.
+    percentage changed since. The throttle remembers each session in `<data>/statusline/.last.json`. The folders it
+    makes and the files it writes are the person's alone (paths.private_dir, paths.private_opener).
 
     An OSError from creating the folder or appending the line propagates (nothing was recorded): `main` swallows
     it, a caller that wants to know must catch it. Only the throttle state is best effort and never raises."""
@@ -152,8 +154,9 @@ def write_snapshot(snapshot: dict, data_dir: Path, *, min_interval: float = MIN_
         return False
     line = json.dumps(snapshot, separators=(",", ":"), allow_nan=False) + "\n"
     month = datetime.fromtimestamp(snapshot["ts"], UTC).strftime("%Y-%m")
-    folder.mkdir(parents=True, exist_ok=True)
-    with open(folder / f"{month}.jsonl", "a", encoding="utf-8") as out:
+    paths.private_dir(data_dir)
+    paths.private_dir(folder)
+    with open(folder / f"{month}.jsonl", "a", encoding="utf-8", opener=paths.private_opener) as out:
         out.write(line)  # one short write on an O_APPEND file: lines of parallel sessions never interleave
     _remember(state_path, state, snapshot)
     return True
