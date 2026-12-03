@@ -10,7 +10,7 @@ tokens, cost and burn rate. `ccstat limits` shows all of it, the overview one li
 - A refusal counts on the days the transcripts cover: for the 5-hour window, for a weekly one (any 'seven_day' kind)
   or, when it names neither, in the total alone. checks.py counts L1's refusals with REFUSED and window_of too.
 - A block starts on the full hour of the first response after the previous block and lasts five hours. The hour is
-  UTC's, as ccusage and cc-statusline count it, so where the clocks are a half hour off UTC it starts on a half hour.
+  UTC's, as ccusage and your status line count it, so where the clocks are a half hour off UTC it starts on a half hour.
   Its burn rate is its cost per hour of its active span, from its first response to its last (to now in the block
   that is open), counted as half an hour at least, so a burst of a minute is no rate of hundreds of dollars an hour;
   a block of one response has none. Where a block starts depends on the responses before it back to a pause of five

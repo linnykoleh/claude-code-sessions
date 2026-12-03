@@ -157,7 +157,7 @@ def test_five_hour_blocks_start_on_the_hour_and_split_after_5h(archive):
     assert [b.active for b in blocks] == [False, False, True]
     assert not any(b.active for b in five_hour_blocks(ds.msgs))  # no moment to be open at
     assert build_limits(ds, now=NOW).blocks == blocks
-    # The hour is UTC's, as ccusage and cc-statusline count it: 14:30 where the clocks are 5½ hours ahead.
+    # The hour is UTC's, as ccusage and your status line count it: 14:30 where the clocks are 5½ hours ahead.
     assert five_hour_blocks(ds.msgs, tz=KOLKATA)[0].start.isoformat() == "2026-12-01T14:30:00+05:30"
 
 
@@ -189,7 +189,7 @@ def test_burn_rate_spans_half_an_hour_at_least_and_the_open_block_runs_until_now
 
 
 def test_a_block_that_began_before_the_period_keeps_its_start_and_its_responses(archive, fake_claude, run_limits):
-    """Nov 3's blocks as ccusage and cc-statusline count them: the period's first response falls in the block that a
+    """Nov 3's blocks as ccusage and your status line count them: the period's first response falls in the block that a
     response just before midnight began, so the blocks are 22:00 to 03:00 and 03:00 to 08:00, not one from 01:00."""
 
     def build(fake: FakeClaude) -> None:
