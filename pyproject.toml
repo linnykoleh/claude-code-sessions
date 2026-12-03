@@ -6,7 +6,8 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
-dependencies = ["rich>=15"]  # draws the screens of `ccs stat`; the session list needs only fzf
+# rich draws the screens of `ccs stat` and Textual its window; the session list needs only fzf
+dependencies = ["rich>=15", "textual>=8"]
 keywords = [
     "claude-code", "claude", "anthropic", "ai-coding", "agentic-coding", "cli", "terminal", "tui", "fzf",
     "session-manager", "session-history", "conversation-history", "resume", "developer-tools", "productivity",
@@ -19,9 +20,6 @@ classifiers = [
     "Programming Language :: Python :: 3",
 ]
 
-[project.optional-dependencies]
-tui = ["textual>=8"]  # `ccs stat tui`; the other commands need only rich
-
 [project.urls]
 Homepage = "https://github.com/linnykoleh/claude-code-sessions"
 Documentation = "https://github.com/linnykoleh/claude-code-sessions#readme"
@@ -32,7 +30,7 @@ Issues = "https://github.com/linnykoleh/claude-code-sessions/issues"
 ccs = "ccs:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.8", "textual>=8"]  # textual: the tests of `ccs stat tui`
+dev = ["pytest>=8", "ruff>=0.8"]
 
 [build-system]
 requires = ["hatchling>=1.27"]  # 1.27: PEP 639 license fields

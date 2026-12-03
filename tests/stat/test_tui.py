@@ -1,8 +1,8 @@
-"""`ccs stat tui`: the screens of the commands in one window, with Textual. Each tab shows what its command prints at
-the width of the window, and is drawn again when the window changes; Enter on a project or a session opens what
-`ccs stat project` or `ccs stat session` prints, Esc goes back and q quits. Without Textual the command says how to
-install the tui extra and exits 1, and the command module loads neither Textual nor rich until it runs. The app runs
-headless under Textual's Pilot."""
+"""The window of `ccs stat`: the screens of the commands in one window, with Textual, which `ccs stat` opens without a
+command in a terminal. Each tab shows what its command prints at the width of the window, and is drawn again when the
+window changes; Enter on a project opens what `ccs stat project` prints, its sessions open nothing, Esc goes back and q
+quits. In a pipe, with --json or --csv, or with a command named, `ccs stat` prints instead, and the command line loads
+neither Textual nor rich until the window opens. The app runs headless under Textual's Pilot."""
 
 from __future__ import annotations
 
@@ -28,13 +28,13 @@ from ccs.stat.commands._common import theme_for
 from ccs.stat.context import AppContext
 from ccs.stat.render.console import make_console
 from ccs.stat.render.theme import DARK
+from ccs.stat.tui import app as window
 from ccs.stat.tui.app import CcstatApp, DetailScreen, Pages, PageView, TabsScreen
 
 NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
-TABS = ["overview", "projects", "sessions", "time", "code", "tools", "context", "habits", "limits"]
+TABS = ["overview", "habits", "projects", "models", "time", "code", "tools", "context", "limits"]
 WIDTH = 98  # what a page of a 100-column window has: its scrollbar keeps 2
-INSTALL = ("uv tool install --force 'claude-code-sessions-cli[tui] @ "
-           "https://github.com/linnykoleh/claude-code-sessions/archive/refs/heads/main.tar.gz'")
+PROJECTS = str(TABS.index("projects") + 1)  # the key of the projects tab
 
 
 def at(month: int, day: int, hour: int = 10, minute: int = 0) -> datetime:
@@ -49,14 +49,14 @@ def demo(tmp_path):
 
 @pytest.fixture
 def tui(monkeypatch):
-    """tui(*flags) → the app that `ccs stat tui --tz UTC <flags>` runs at noon UTC on Dec 2, 2026, on the archive of
+    """tui(*flags) → the window that `ccs stat --tz UTC <flags>` opens at noon UTC on Dec 2, 2026, on the archive of
     conftest's Claude Code folder, without the animations the Pilot would wait for; the archive is closed after the
     test."""
     monkeypatch.setenv("CCSTAT_NOW", NOW.isoformat())
     stores = []
 
     def make(*flags: str) -> CcstatApp:
-        args = build_parser(discover()).parse_args(["tui", "--tz", "UTC", *flags])
+        args = build_parser(discover()).parse_args(["--tz", "UTC", *flags])
         ctx = AppContext.from_args(args)
         stores.append(ctx.open_store())
         app = CcstatApp(Pages(ctx, args, stores[-1], theme_for(ctx, args)))
@@ -177,14 +177,19 @@ def test_without_data_each_tab_says_so_as_its_command_does(tui, ccstat):
     assert seen["projects"][1].splitlines()[1:] == ["No projects with activity in this period.", "Try --period all."]
 
 
-def test_the_sessions_tab_is_titled_by_the_rule_that_titles_ccstat_sessions(demo, tui, ccstat, monkeypatch):
+def test_the_models_tab_is_titled_by_the_rule_that_titles_ccstat_models(demo, tui, ccstat, monkeypatch):
     """One rule titles both, so a change to it shows in the tab as in the command."""
-    monkeypatch.setitem(_common.SORT_NAMES, "cost", "spend")
+    monkeypatch.setattr(_common, "models_title", lambda ds: f"The models · {ds.period.label}")
+    monkeypatch.setattr("ccs.stat.tui.app.models_title", _common.models_title)
 
-    title = shown_on_tab(tui(), "sessions").splitlines()[0]
+    title = shown_on_tab(tui(), "models").splitlines()[0]
 
-    assert title == ccstat(WIDTH, "sessions").splitlines()[0]
-    assert title == "Sessions · last 30 days (Nov 3 – Dec 2) · top 20 by spend"
+    assert title == ccstat(WIDTH, "models").splitlines()[0]
+    assert title == "The models · last 30 days (Nov 3 – Dec 2)"
+
+
+def test_there_is_no_tab_of_sessions_ccs_shows_them():
+    assert "sessions" not in window.TABS and not hasattr(Pages, "sessions") and not hasattr(Pages, "session")
 
 
 def test_the_overview_tab_names_the_filters_as_ccstat_does_and_hides_the_project_with_anonymize(demo, tui, ccstat):
@@ -219,7 +224,7 @@ def test_left_and_right_go_through_the_tabs_esc_stays_and_q_quits(tui):
         tabs = app.screen.query_one(TabbedContent)
         assert offered(app) == ["left/right Tabs", "q Quit"]  # Enter only where a row opens something
         await keys(pilot, "right")
-        assert tabs.active == "projects" and page(app) is tabs.active_pane.query_one(PageView)
+        assert tabs.active == "habits" and page(app) is tabs.active_pane.query_one(PageView)
         await keys(pilot, "left", "left")
         assert tabs.active == "limits"
         await keys(pilot, "escape")
@@ -260,59 +265,37 @@ def test_with_ccstat_debug_the_error_of_a_page_goes_through(tui, monkeypatch):
     app = tui()
 
     async def scenario(pilot: Pilot) -> None:
-        await keys(pilot, "5")
+        await keys(pilot, str(TABS.index("code") + 1))
 
     with pytest.raises(ValueError, match="the code view broke"):
         drive(app, scenario)
     assert app.return_code == 1
 
 
-# Opening a project or a session
+# Opening a project
 
 
-def test_enter_on_a_project_opens_it_enter_on_its_session_opens_that_and_esc_goes_back(demo, tui, ccstat):
+def test_enter_on_a_project_opens_it_its_sessions_open_nothing_and_esc_goes_back(demo, tui, ccstat):
     app = tui()
     shown = []
 
     async def scenario(pilot: Pilot) -> None:
-        await keys(pilot, "2")
+        await keys(pilot, PROJECTS)
         assert offered(app) == ["enter Open", "left/right Tabs", "q Quit"]
         await keys(pilot, "down", "enter")  # the second costliest project
         assert isinstance(app.screen, DetailScreen)
-        assert offered(app) == ["enter Open", "esc Back", "q Quit"]
+        assert offered(app) == ["esc Back", "q Quit"]  # its sessions open nothing: ccs shows them
         shown.append(text(page(app)))
-        await keys(pilot, "down", "enter")  # its second costliest session
-        assert offered(app) == ["esc Back", "q Quit"]
-        shown.append(text(page(app)))
-        await keys(pilot, "escape")
-        assert page(app).cursor == 1
-        shown.append(text(page(app)))
+        await keys(pilot, "enter")
+        assert isinstance(app.screen, DetailScreen) and text(page(app)) == shown[0]
         await keys(pilot, "escape")
         assert isinstance(app.screen, TabsScreen)
         assert app.screen.query_one(TabbedContent).active == "projects" and page(app).cursor == 1
 
     drive(app, scenario)
-    project, session, back = shown
+    (project,) = shown
     assert project.startswith("Project · mobile-app · ")
-    assert project == ccstat(WIDTH, "project", "mobile-app") == back
-    second = json.loads(ccstat(WIDTH, "project", "mobile-app", "--json"))["sessions"][1]["session_id"]
-    assert session == ccstat(WIDTH, "session", second)
-
-
-def test_enter_on_a_session_opens_it_as_ccstat_session_does(demo, tui, ccstat):
-    app = tui("--period", "7d")
-    shown = []
-
-    async def scenario(pilot: Pilot) -> None:
-        await keys(pilot, "3", "down", "down", "enter")
-        assert isinstance(app.screen, DetailScreen)
-        shown.append(text(page(app)))
-        await keys(pilot, "escape")
-        assert app.screen.query_one(TabbedContent).active == "sessions" and page(app).cursor == 2
-
-    drive(app, scenario)
-    third = json.loads(ccstat(WIDTH, "sessions", "--period", "7d", "--json"))["sessions"][2]["session_id"]
-    assert shown == [ccstat(WIDTH, "session", third, "--period", "7d")]
+    assert project == ccstat(WIDTH, "project", "mobile-app")
 
 
 def test_with_anonymize_a_project_opens_under_a_hidden_name(demo, tui, ccstat):
@@ -320,7 +303,7 @@ def test_with_anonymize_a_project_opens_under_a_hidden_name(demo, tui, ccstat):
     shown = []
 
     async def scenario(pilot: Pilot) -> None:
-        await keys(pilot, "2", "enter")
+        await keys(pilot, PROJECTS, "enter")
         shown.append(text(page(app)))
 
     drive(app, scenario)
@@ -333,7 +316,7 @@ def test_the_cursor_row_is_highlighted_kept_in_view_and_stops_at_the_ends(demo, 
     seen = []
 
     async def scenario(pilot: Pilot) -> None:
-        await keys(pilot, "3", "up")
+        await keys(pilot, PROJECTS, "up")
         view = page(app)
         seen.append((view.cursor, cursor_lines(view)))
         for _ in range(25):
@@ -341,10 +324,10 @@ def test_the_cursor_row_is_highlighted_kept_in_view_and_stops_at_the_ends(demo, 
         await pilot.pause()
         seen.append((view.cursor, cursor_lines(view)))
         top, height = view.scroll_y, view.scrollable_content_region.height
-        assert top <= 3 + view.cursor < top + height  # the row is on the screen
+        assert top > 0 and top <= 3 + view.cursor < top + height  # scrolled, and the row is on the screen
 
-    drive(app, scenario, size=(100, 15))
-    assert seen == [(0, [3]), (19, [3 + 19])]  # a row is the 4th line on: under the title, the header and its rule
+    drive(app, scenario, size=(100, 8))  # a page of 5 lines, for 6 projects under a title, a header and its rule
+    assert seen == [(0, [3]), (5, [3 + 5])]  # a row is the 4th line on: under the title, the header and its rule
 
 
 def test_enter_on_the_row_without_a_project_folder_opens_nothing(fake_claude, tui, monkeypatch):
@@ -359,7 +342,7 @@ def test_enter_on_the_row_without_a_project_folder_opens_nothing(fake_claude, tu
     monkeypatch.setattr(app, "bell", lambda: bells.append(True))
 
     async def scenario(pilot: Pilot) -> None:
-        await keys(pilot, "2")
+        await keys(pilot, PROJECTS)
         assert "(no project)" in text(page(app))
         await keys(pilot, "enter")
         assert isinstance(app.screen, TabsScreen)
@@ -368,40 +351,16 @@ def test_enter_on_the_row_without_a_project_folder_opens_nothing(fake_claude, tu
     assert bells == [True]
 
 
-# The command
+# The command line
 
 
-def test_without_textual_the_command_says_how_to_install_the_tui_extra_and_exits_1(tmp_path):
-    code = "import sys; sys.modules['textual'] = None; from ccs.stat.cli import main; raise SystemExit(main(['tui']))"
-    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
-
-    assert (result.returncode, result.stdout) == (1, "")
-    assert result.stderr == (f"ccs stat: the TUI needs Textual, which comes with the tui extra; install with: "
-                             f"{INSTALL}\n")
-    assert not (tmp_path / "data").exists()  # said before the archive is opened
-
-
-def test_the_commands_load_neither_textual_nor_rich_until_the_tui_runs():
-    code = ("import sys; from ccs.stat.commands import discover; assert 'tui' in [m.NAME for m in discover()]; "
+def test_the_command_line_loads_neither_textual_nor_rich_until_the_window_opens():
+    code = ("import sys, ccs.stat.cli, ccs.stat.tui; from ccs.stat.commands import discover; "
+            "assert 'tui' not in [m.NAME for m in discover()]; "
             "sys.exit(1 if any(m.split('.')[0] in ('textual', 'rich') for m in sys.modules) else 0)")
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
 
     assert result.returncode == 0, result.stderr
-
-
-@pytest.mark.parametrize("flag", ["--json", "--csv"])
-def test_json_and_csv_are_for_the_other_commands(capsys, flag):
-    assert main(["tui", flag]) == 1
-    assert capsys.readouterr() == ("", "ccs stat: the TUI has no --json or --csv: the other commands print them\n")
-
-
-def test_outside_a_terminal_the_command_says_so_before_reading_anything(monkeypatch, capsys, tmp_path):
-    monkeypatch.setattr(sys, "stdin", io.StringIO())  # pipes, even under pytest -s in a terminal
-    monkeypatch.setattr(sys, "stdout", io.StringIO())
-
-    assert main(["tui"]) == 1
-    assert capsys.readouterr().err == "ccs stat: the TUI needs a terminal; in a pipe, use the other commands\n"
-    assert sys.stdout.getvalue() == "" and not (tmp_path / "data").exists()
 
 
 class Terminal(io.StringIO):
@@ -409,19 +368,60 @@ class Terminal(io.StringIO):
         return True
 
 
-def test_the_command_runs_the_app_on_the_synced_archive_and_closes_it_after(demo, monkeypatch):
+def in_a_terminal(monkeypatch) -> list[Pages]:
+    """Makes stdin and stdout a terminal, and a window that opens record its pages instead of running; called in the
+    test itself, as pytest sets sys.stdout again once the fixtures are set up."""
     monkeypatch.setenv("CCSTAT_NOW", NOW.isoformat())
     monkeypatch.setattr(sys, "stdin", Terminal())
     monkeypatch.setattr(sys, "stdout", Terminal())
-    ran = []
+    opened: list[Pages] = []
 
     def run(app: CcstatApp) -> None:
         assert app.pages.dataset.msgs  # the demo, synced, and the archive open while the app runs
-        ran.append(app.pages)
+        opened.append(app.pages)
 
     monkeypatch.setattr(CcstatApp, "run", run)
-    assert main(["tui", "--period", "7d", "--theme", "light", "--tz", "UTC"]) == 0
-    (pages,) = ran
+    return opened
+
+
+def test_in_a_terminal_ccs_stat_opens_the_window_on_the_synced_archive_and_closes_it_after(demo, monkeypatch):
+    opened = in_a_terminal(monkeypatch)
+
+    assert main(["--period", "7d", "--theme", "light", "--tz", "UTC"]) == 0
+
+    (pages,) = opened
     assert pages.dataset.period.label == "last 7 days (Nov 26 – Dec 2)" and pages.theme.name == "light"
     with pytest.raises(sqlite3.ProgrammingError):
         pages.store.conn.execute("SELECT 1")
+    assert sys.stdout.getvalue() == ""  # the window drew it all
+
+
+def test_in_a_terminal_json_prints_the_overview_and_a_named_command_prints_its_screen(demo, monkeypatch):
+    opened = in_a_terminal(monkeypatch)
+
+    assert main(["--json", "--tz", "UTC"]) == 0
+    assert json.loads(sys.stdout.getvalue())["title"].startswith("ccs stat · last 30 days (Nov 3 – Dec 2)")
+    sys.stdout.seek(0)
+    sys.stdout.truncate()
+
+    assert main(["overview", "--tz", "UTC", "--width", "80", "--color", "never"]) == 0
+    assert sys.stdout.getvalue().startswith("ccs stat · last 30 days (Nov 3 – Dec 2) · all projects")
+    assert opened == []  # no window
+
+
+def test_in_a_terminal_csv_says_the_overview_has_none_as_without_a_window(monkeypatch, capsys):
+    opened = in_a_terminal(monkeypatch)
+
+    assert main(["--csv"]) == 1
+    assert capsys.readouterr().err.startswith("ccs stat: the overview has no table to print as CSV")
+    assert opened == []
+
+
+def test_in_a_pipe_ccs_stat_prints_the_overview(demo, monkeypatch, capsys):
+    monkeypatch.setenv("CCSTAT_NOW", NOW.isoformat())
+    monkeypatch.setattr(sys, "stdin", io.StringIO())  # pipes, even under pytest -s in a terminal
+    monkeypatch.setattr(sys, "stdout", io.StringIO())
+    monkeypatch.setattr(CcstatApp, "run", lambda app: pytest.fail("the window opened in a pipe"))
+
+    assert main(["--tz", "UTC", "--width", "80", "--color", "never"]) == 0
+    assert sys.stdout.getvalue().startswith("ccs stat · last 30 days (Nov 3 – Dec 2) · all projects")

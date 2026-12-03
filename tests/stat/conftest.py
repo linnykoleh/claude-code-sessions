@@ -3,6 +3,8 @@ reads the real ~/.claude or writes to the real ~/.local/share/ccstat."""
 
 from __future__ import annotations
 
+import io
+import sys
 import tempfile
 
 import pytest
@@ -25,6 +27,8 @@ def pytest_unconfigure(config):
 
 @pytest.fixture(autouse=True)
 def isolated_env(tmp_path, monkeypatch):
+    # stdin is no terminal, so that `ccs stat` prints rather than opening its window, also under pytest -s
+    monkeypatch.setattr(sys, "stdin", io.StringIO())
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
     monkeypatch.setenv("CCSTAT_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))

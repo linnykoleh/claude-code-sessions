@@ -1,8 +1,8 @@
-"""The window of `ccs stat tui`, drawn with Textual. A tab each for the overview, projects, sessions, time, code, tools,
-context, habits and limits, each showing the screen its command prints: drawn for the width of the window, again
-when that changes, and scrolled when it is taller. Enter on a project opens it as `ccs stat project` shows it, and Enter
-on a session, in the sessions tab or in a project, opens it as `ccs stat session` does; Esc goes back and q quits;
-left and right, or 1 to 9, change the tab.
+"""The window of `ccs stat`, drawn with Textual. A tab each for the overview, habits, projects, models, time, code,
+tools, context and limits, each showing the screen its command prints: drawn for the width of the window, again when
+that changes, and scrolled when it is taller. Enter on a project opens it as `ccs stat project` shows it; Esc goes back
+and q quits; left and right, or 1 to 9, change the tab. Sessions have no tab and open from no page: ccs itself, the
+session list, shows each session.
 
 Pages builds each page as the command builds its screen: the same view models from the same flags, drawn by the same
 render functions, with the glue the commands share (commands._common: the periods, the rows a table shows, the
@@ -11,8 +11,8 @@ built the first time it is shown and kept; the archive stays open while the wind
 after. A page that cannot be built shows why, as `ccs stat: <message>`, and the other pages go on
 (CCSTAT_DEBUG=1 lets the error through, as the command line does).
 
-A page that lists projects or sessions says what Enter on each row of its first table opens (Page.opens). Up and down,
-or k and j, move a cursor over those rows: the cursor's row is drawn on the colour of the grid and kept in view."""
+A page that lists projects says what Enter on each row of its first table opens (Page.opens). Up and down, or k and
+j, move a cursor over those rows: the cursor's row is drawn on the colour of the grid and kept in view."""
 
 from __future__ import annotations
 
@@ -34,15 +34,13 @@ from textual.screen import Screen
 from textual.widgets import Footer, Static, TabbedContent, TabPane
 
 from ..commands import overview as overview_command
-from ..commands import sessions as sessions_command
 from ..commands import time as time_command
 from ..commands._common import (
     empty_hint,
     load_dataset,
-    load_session,
+    models_title,
     overview_scope,
     projects_title,
-    sessions_title,
     table_top,
     time_period,
     year_period,
@@ -50,21 +48,21 @@ from ..commands._common import (
 from ..metrics.checks import build_habits
 from ..metrics.code import build_code
 from ..metrics.context import build_context
-from ..metrics.detail import build_project_detail, build_session_detail
+from ..metrics.detail import build_project_detail
 from ..metrics.limits import build_limits
+from ..metrics.models import build_models, models_total
 from ..metrics.overview import build_overview
 from ..metrics.projects import build_projects
-from ..metrics.sessions import DEFAULT_TOP, build_sessions
 from ..metrics.timeview import build_time
 from ..metrics.tools import build_tools
 from ..render.screens.code import render_code
 from ..render.screens.context import render_context
-from ..render.screens.detail import render_project_detail, render_session_detail
+from ..render.screens.detail import render_project_detail
 from ..render.screens.habits import render_habits
 from ..render.screens.limits import render_limits
+from ..render.screens.models import render_models
 from ..render.screens.overview import render_overview
 from ..render.screens.projects import render_projects
-from ..render.screens.sessions import render_sessions
 from ..render.screens.time import render_time
 from ..render.screens.tools import render_tools
 from ..text import clean
@@ -78,7 +76,7 @@ if TYPE_CHECKING:
     from ..metrics.period import Period
     from ..render.theme import Theme
 
-TABS = ("overview", "projects", "sessions", "time", "code", "tools", "context", "habits", "limits")
+TABS = ("overview", "habits", "projects", "models", "time", "code", "tools", "context", "limits")
 CURSOR_KEY = "ccstat-cursor"  # marks the cursor's row, to find the line it is drawn on
 
 
@@ -92,8 +90,8 @@ class Page:
 
 
 class Pages:
-    """The pages of the window, each built as its command builds its screen, with the flags `ccs stat tui` was given:
-    the period, the filters, the theme, --compact, --anonymize, --metric and --no-advice."""
+    """The pages of the window, each built as its command builds its screen, with the flags `ccs stat` was given: the
+    period, the filters, the theme, --compact, --anonymize, --metric and --no-advice."""
 
     def __init__(self, ctx: AppContext, args: argparse.Namespace, store: Store, theme: Theme) -> None:
         self.ctx, self.args, self.store, self.theme = ctx, args, store, theme
@@ -138,14 +136,12 @@ class Pages:
         return Page(lambda width: render_projects(rows, self.theme, width=width, title=title, hint=self.hint),
                     [partial(self.project, folder) if folder else None for folder in folders])  # '': no project
 
-    def sessions(self) -> Page:
-        """`ccs stat sessions` in its default order, the costliest first; a session opens as `ccs stat session` shows
-        it."""
-        sort, top = sessions_command.DEFAULT_SORT, table_top(self.args, DEFAULT_TOP)
-        rows = build_sessions(self.dataset, sort=sort, top=top, anonymize=self.anonymize)
-        title = sessions_title(self.dataset, top, sort)
-        return Page(lambda width: render_sessions(rows, self.theme, width=width, title=title, hint=self.hint),
-                    [partial(self.session, row.session_id) for row in rows])
+    def models(self) -> Page:
+        """`ccs stat models`: each model's cost and tokens, and its cost by kind of agent and by effort."""
+        rows, total = build_models(self.dataset), models_total(self.dataset)
+        title = models_title(self.dataset)
+        return Page(lambda width: render_models(rows, total, self.theme, width=width, title=title, hint=self.hint,
+                                                compact=self.compact))
 
     def time(self) -> Page:
         """`ccs stat time`: the 12 months that end today, or the period of the flags."""
@@ -178,20 +174,11 @@ class Pages:
     # What Enter opens
 
     def project(self, folder: str) -> Page:
-        """`ccs stat project <folder>`; one of its sessions opens as `ccs stat session` shows it."""
+        """`ccs stat project <folder>`. Its sessions open nothing: ccs, the session list, shows each session."""
         view = build_project_detail(self.dataset, folder, anonymize=self.anonymize, config_dir=self.ctx.config_dir,
                                     no_advice=self.no_advice)
         return Page(lambda width: render_project_detail(view, self.theme, width=width, compact=self.compact,
-                                                        hint=self.hint),
-                    [partial(self.session, row.session_id) for row in view.sessions])
-
-    def session(self, session_id: str) -> Page:
-        """`ccs stat session <id>`: the session is looked for in the whole archive, or in the period of the flags, and
-        shown over the days it was open on."""
-        ds, hint = load_session(self.ctx, self.args, self.store, session_id)
-        view = build_session_detail(ds, session_id, anonymize=self.anonymize)
-        return Page(lambda width: render_session_detail(view, self.theme, width=width, compact=self.compact,
-                                                        hint=hint))
+                                                        hint=self.hint))
 
 
 class PageView(VerticalScroll, inherit_bindings=False):
@@ -338,7 +325,7 @@ class TabsScreen(Screen[None]):
 
 
 class DetailScreen(Screen[None]):
-    """A project or a session opened from a page, on top of it; Esc goes back."""
+    """A project opened from a page, on top of it; Esc goes back."""
 
     BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "app.pop_screen", "Back")]
 

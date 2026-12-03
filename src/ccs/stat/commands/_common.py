@@ -1,7 +1,8 @@
-"""What the command modules share, and `ccs stat tui` with them: the synced archive, the period and the Dataset that
-the flags select, the year of the calendar views, the period of the time view, the facts of one session, the theme,
-the rows a table shows, the titles of the projects and sessions tables, what the overview's title says the filters
-keep, what an empty table suggests trying, the period as --json gives it, and printing a screen, JSON or CSV.
+"""What the command modules share, and the window of `ccs stat` with them: the synced archive, the period and the
+Dataset that the flags select, the year of the calendar views, the period of the time view, the facts of one session,
+the theme, the rows a table shows, the titles of the projects, models and sessions tables, what the overview's title
+says the filters keep, what an empty table suggests trying, the period as --json gives it, and printing a screen, JSON
+or CSV.
 
 The leading '_' keeps this module out of the command list. Like the commands, it imports rich, the metrics and the
 archive only inside its functions, so `ccs stat --help` stays fast."""
@@ -137,6 +138,11 @@ def table_top(args: argparse.Namespace, default: int | None = None) -> int | Non
 def projects_title(ds: Dataset) -> str:
     """The title of the projects table: its period."""
     return f"Projects · {ds.period.label}"
+
+
+def models_title(ds: Dataset) -> str:
+    """The title of the models tables: their period."""
+    return f"Models · {ds.period.label}"
 
 
 def sessions_title(ds: Dataset, top: int, sort: str) -> str:

@@ -25,7 +25,17 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 def run(ctx: AppContext, args: argparse.Namespace) -> int:
     from ..metrics.models import build_models, models_total
-    from ._common import emit_csv, emit_json, empty_hint, load_dataset, load_store, period_summary, show, theme_for
+    from ._common import (
+        emit_csv,
+        emit_json,
+        empty_hint,
+        load_dataset,
+        load_store,
+        models_title,
+        period_summary,
+        show,
+        theme_for,
+    )
 
     store = load_store(ctx)
     try:
@@ -41,6 +51,6 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
         from ..render.screens.models import render_models
 
         show(ctx, render_models(rows, total, theme_for(ctx, args), width=ctx.console().width,
-                                title=f"Models · {ds.period.label}", hint=empty_hint(args),
+                                title=models_title(ds), hint=empty_hint(args),
                                 compact=bool(getattr(args, "compact", False))))
     return 0
