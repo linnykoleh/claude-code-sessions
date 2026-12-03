@@ -1,12 +1,14 @@
-"""What the command modules share: the synced archive, the period and the Dataset that the flags select, the year
-of the calendar views, the theme, the rows a table shows with --compact, what an empty table suggests trying, the
-period as --json gives it, and printing a screen, JSON or CSV.
+"""What the command modules share, and `ccstat tui` with them: the synced archive, the period and the Dataset that
+the flags select, the year of the calendar views, the period of the time view, the facts of one session, the theme,
+the rows a table shows, the titles of the projects and sessions tables, what the overview's title says the filters
+keep, what an empty table suggests trying, the period as --json gives it, and printing a screen, JSON or CSV.
 
 The leading '_' keeps this module out of the command list. Like the commands, it imports rich, the metrics and the
 archive only inside its functions, so `ccstat --help` stays fast."""
 
 from __future__ import annotations
 
+import argparse
 import sys
 from collections.abc import Sequence
 from dataclasses import replace
@@ -14,17 +16,18 @@ from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    import argparse
-
     from rich.console import RenderableType
 
     from ..context import AppContext
     from ..ingest.store import Store
-    from ..metrics.dataset import Dataset
+    from ..metrics.dataset import Dataset, Session
     from ..metrics.period import Period
     from ..render.theme import Theme
 
 COMPACT_TOP = 18  # the rows of a table that leave room for its title, header and caption on a 24-row terminal
+PERIOD_FLAGS = ("period", "since", "until")  # the flags that pick a period
+# Each order --sort gives the sessions table, as its title says it.
+SORT_NAMES = {"cost": "cost", "ctx": "peak context", "time": "time", "started": "start"}
 
 
 def load_store(ctx: AppContext) -> Store:
@@ -73,10 +76,86 @@ def year_period(ctx: AppContext, store: Store, year: int | None = None) -> Perio
     return replace(span, label=str(year))
 
 
+def time_period(ctx: AppContext, args: argparse.Namespace, store: Store) -> Period:
+    """The period of the time view: the year --year names, else the period of --period, --since and --until, else
+    the last 12 months."""
+    year = getattr(args, "year", None)
+    given = [f"--{flag}" for flag in PERIOD_FLAGS if getattr(args, flag, None) is not None]
+    if year is not None and given:
+        raise ValueError(f"--year cannot be combined with {' or '.join(given)}")
+    return period_for(ctx, args, store) if given else year_period(ctx, store, year)
+
+
+def load_session(ctx: AppContext, args: argparse.Namespace, store: Store,
+                 session_id: str) -> tuple[Dataset, str | None]:
+    """The facts that the view of one session is built from, and what its screen suggests trying when no session has
+    the id `session_id` or one that begins with it. The session is looked for in the whole archive, or in the period
+    of --period, --since and --until, where its id must be the only one to match; then only the days it was open on
+    are read. The suggestion leaves out --period all when the whole archive was searched."""
+    from ..metrics.dataset import data_start
+    from ..metrics.detail import find_session
+    from ..metrics.period import parse_period
+
+    period = parse_period(period=getattr(args, "period", None), since=getattr(args, "since", None),
+                          until=getattr(args, "until", None), now=ctx.now, tz=ctx.tz,
+                          data_start=data_start(store, ctx.tz), default="all")
+    ds = load_dataset(ctx, args, store, period, with_previous=False)
+    session = find_session(ds, session_id)
+    if session is not None:
+        ds = load_dataset(ctx, args, store, open_on(session, period, ctx), with_previous=False)
+    searched = argparse.Namespace(**{**vars(args), "period": getattr(args, "period", None) or "all"})
+    return ds, empty_hint(searched)
+
+
+def open_on(session: Session, period: Period, ctx: AppContext) -> Period:
+    """The days of `period` that `session` was open on, from the day of its first record to that of its last."""
+    from ..metrics.period import parse_period, safe_local_day
+
+    days = period.days()
+    first = max(safe_local_day(session.first_ts, ctx.tz) or days[0], days[0])
+    last = min(safe_local_day(session.last_ts, ctx.tz) or days[-1], days[-1])
+    return parse_period(period=None, since=first.isoformat(), until=last.isoformat(), now=ctx.now, tz=ctx.tz,
+                        data_start=None)
+
+
 def period_summary(period: Period) -> dict[str, Any]:
     """The period as --json gives it: its label, first day and last day."""
     days = period.days()
     return {"label": period.label, "since": days[0], "until": days[-1]}
+
+
+def table_top(args: argparse.Namespace, default: int | None = None) -> int | None:
+    """The rows a table shows: --top N when it is given, else COMPACT_TOP on a screen with --compact (--json and --csv
+    are not bound by the screen), else `default` (None: every row)."""
+    top = getattr(args, "top", None)
+    if top is not None:
+        return top
+    on_screen = not (getattr(args, "json", False) or getattr(args, "csv", False))
+    return COMPACT_TOP if on_screen and getattr(args, "compact", False) else default
+
+
+def projects_title(ds: Dataset) -> str:
+    """The title of the projects table: its period."""
+    return f"Projects · {ds.period.label}"
+
+
+def sessions_title(ds: Dataset, top: int, sort: str) -> str:
+    """The title of the sessions table: its period and its order, 'top N by …' when the period holds more sessions
+    than the N rows shown. It counts the sessions of the period: make it before the archive is closed."""
+    ranking = f"top {top} by" if len(ds.active_session_ids()) > top else "by"
+    return f"Sessions · {ds.period.label} · {ranking} {SORT_NAMES[sort]}"
+
+
+def overview_scope(args: argparse.Namespace) -> str:
+    """What the filters keep, for the overview's title: 'all projects', 'project alpha', 'model opus'…; with
+    --anonymize the project is not named."""
+    parts = []
+    project, model = getattr(args, "project", None), getattr(args, "model", None)
+    if project is not None:
+        parts.append("selected projects" if getattr(args, "anonymize", False) else f"project {project.strip()}")
+    if model is not None:
+        parts.append(f"model {model.strip()}")
+    return " · ".join(parts) or "all projects"
 
 
 def empty_hint(args: argparse.Namespace) -> str | None:

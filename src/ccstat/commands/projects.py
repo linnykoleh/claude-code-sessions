@@ -30,20 +30,19 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 def run(ctx: AppContext, args: argparse.Namespace) -> int:
     from ..metrics.projects import build_projects
     from ._common import (
-        COMPACT_TOP,
         emit_csv,
         emit_json,
         empty_hint,
         load_dataset,
         load_store,
         period_summary,
+        projects_title,
         show,
+        table_top,
         theme_for,
     )
 
-    top = args.top
-    if top is None and args.compact and not (args.json or args.csv):  # --json and --csv are not bound by the screen
-        top = COMPACT_TOP
+    top = table_top(args)
     store = load_store(ctx)
     try:  # the rows read the archive (the weekly costs, lazily), so build them before it is closed
         ds = load_dataset(ctx, args, store, with_previous=False)
@@ -57,8 +56,8 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
     else:
         from ..render.screens.projects import render_projects
 
-        show(ctx, render_projects(rows, theme_for(ctx, args), width=ctx.console().width,
-                                  title=f"Projects · {ds.period.label}", hint=empty_hint(args)))
+        show(ctx, render_projects(rows, theme_for(ctx, args), width=ctx.console().width, title=projects_title(ds),
+                                  hint=empty_hint(args)))
     return 0
 
 

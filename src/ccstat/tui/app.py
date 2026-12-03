@@ -5,9 +5,10 @@ on a session, in the sessions tab or in a project, opens it as `ccstat session` 
 left and right, or 1 to 9, change the tab.
 
 Pages builds each page as the command builds its screen: the same view models from the same flags, drawn by the same
-render functions, with the commands' own helpers where they have them, so a tab shows what its command prints. A
-page is built the first time it is shown and kept; the archive stays open while the window does, and the command
-closes it after. A page that cannot be built shows why, as `ccstat: <message>`, and the other pages go on
+render functions, with the glue the commands share (commands._common: the periods, the rows a table shows, the
+titles, the facts of one session, what an empty table suggests), so a tab shows what its command prints. A page is
+built the first time it is shown and kept; the archive stays open while the window does, and the command closes it
+after. A page that cannot be built shows why, as `ccstat: <message>`, and the other pages go on
 (CCSTAT_DEBUG=1 lets the error through, as the command line does).
 
 A page that lists projects or sessions says what Enter on each row of its first table opens (Page.opens). Up and down,
@@ -15,7 +16,6 @@ or k and j, move a cursor over those rows: the cursor's row is drawn on the colo
 
 from __future__ import annotations
 
-import argparse
 import os
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -34,17 +34,25 @@ from textual.screen import Screen
 from textual.widgets import Footer, Static, TabbedContent, TabPane
 
 from ..commands import overview as overview_command
-from ..commands import session as session_command
+from ..commands import sessions as sessions_command
 from ..commands import time as time_command
-from ..commands._common import COMPACT_TOP, empty_hint, load_dataset, year_period
+from ..commands._common import (
+    empty_hint,
+    load_dataset,
+    load_session,
+    overview_scope,
+    projects_title,
+    sessions_title,
+    table_top,
+    time_period,
+    year_period,
+)
 from ..metrics.checks import build_habits
 from ..metrics.code import build_code
 from ..metrics.context import build_context
-from ..metrics.dataset import data_start
-from ..metrics.detail import build_project_detail, build_session_detail, find_session
+from ..metrics.detail import build_project_detail, build_session_detail
 from ..metrics.limits import build_limits
 from ..metrics.overview import build_overview
-from ..metrics.period import parse_period
 from ..metrics.projects import build_projects
 from ..metrics.sessions import DEFAULT_TOP, build_sessions
 from ..metrics.timeview import build_time
@@ -62,6 +70,8 @@ from ..render.screens.tools import render_tools
 from ..text import clean
 
 if TYPE_CHECKING:
+    import argparse
+
     from ..context import AppContext
     from ..ingest.store import Store
     from ..metrics.dataset import Dataset
@@ -114,33 +124,32 @@ class Pages:
         """`ccstat`: the period at a glance, and the calendar of the 12 months that end today."""
         view = build_overview(self.dataset, self._dataset(year_period(self.ctx, self.store)),
                               metric=getattr(self.args, "metric", None) or overview_command.DEFAULT_METRIC,
-                              anonymize=self.anonymize, scope=overview_command._scope(self.args),
-                              no_advice=self.no_advice)
+                              anonymize=self.anonymize, scope=overview_scope(self.args), no_advice=self.no_advice)
         return Page(lambda width: render_overview(view, self.theme, width=width, compact=self.compact,
                                                   config_dir=self.ctx.config_dir))
 
     def projects(self) -> Page:
         """`ccstat projects`, by cost; a project opens as `ccstat project` shows it. With --anonymize the rows hide
         their folders, so the folders come from the same rows unhidden: the order is the same."""
-        top = COMPACT_TOP if self.compact else None
+        top = table_top(self.args)
         rows = build_projects(self.dataset, top=top, anonymize=self.anonymize)
         folders = [row.path for row in (build_projects(self.dataset, top=top) if self.anonymize else rows)]
-        title = f"Projects · {self.dataset.period.label}"
+        title = projects_title(self.dataset)
         return Page(lambda width: render_projects(rows, self.theme, width=width, title=title, hint=self.hint),
                     [partial(self.project, folder) if folder else None for folder in folders])  # '': no project
 
     def sessions(self) -> Page:
-        """`ccstat sessions`, the costliest first; a session opens as `ccstat session` shows it."""
-        top = COMPACT_TOP if self.compact else DEFAULT_TOP
-        rows = build_sessions(self.dataset, top=top, anonymize=self.anonymize)
-        ranking = f"top {top} by" if len(self.dataset.active_session_ids()) > top else "by"
-        title = f"Sessions · {self.dataset.period.label} · {ranking} cost"
+        """`ccstat sessions` in its default order, the costliest first; a session opens as `ccstat session` shows
+        it."""
+        sort, top = sessions_command.DEFAULT_SORT, table_top(self.args, DEFAULT_TOP)
+        rows = build_sessions(self.dataset, sort=sort, top=top, anonymize=self.anonymize)
+        title = sessions_title(self.dataset, top, sort)
         return Page(lambda width: render_sessions(rows, self.theme, width=width, title=title, hint=self.hint),
                     [partial(self.session, row.session_id) for row in rows])
 
     def time(self) -> Page:
         """`ccstat time`: the 12 months that end today, or the period of the flags."""
-        view = build_time(self._dataset(time_command._period(self.ctx, self.args, self.store)),
+        view = build_time(self._dataset(time_period(self.ctx, self.args, self.store)),
                           metric=getattr(self.args, "metric", None) or time_command.DEFAULT_METRIC)
         return Page(lambda width: render_time(view, self.theme, width=width, compact=self.compact))
 
@@ -179,16 +188,8 @@ class Pages:
     def session(self, session_id: str) -> Page:
         """`ccstat session <id>`: the session is looked for in the whole archive, or in the period of the flags, and
         shown over the days it was open on."""
-        ctx, args = self.ctx, self.args
-        period = parse_period(period=getattr(args, "period", None), since=getattr(args, "since", None),
-                              until=getattr(args, "until", None), now=ctx.now, tz=ctx.tz,
-                              data_start=data_start(self.store, ctx.tz), default="all")
-        ds = self._dataset(period)
-        found = find_session(ds, session_id)
-        if found is not None:  # the days it was open on, read for it alone
-            ds = load_dataset(ctx, args, self.store, session_command._open_on(found, period, ctx), with_previous=False)
+        ds, hint = load_session(self.ctx, self.args, self.store, session_id)
         view = build_session_detail(ds, session_id, anonymize=self.anonymize)
-        hint = empty_hint(argparse.Namespace(**{**vars(args), "period": getattr(args, "period", None) or "all"}))
         return Page(lambda width: render_session_detail(view, self.theme, width=width, compact=self.compact,
                                                         hint=hint))
 

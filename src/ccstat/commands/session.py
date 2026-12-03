@@ -15,8 +15,6 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ..context import AppContext
-    from ..metrics.dataset import Session
-    from ..metrics.period import Period
 
 NAME = "session"
 HELP = "one session in detail: cost per hour, tokens, threads and agents, tools, edits and Claude Code's own cost"
@@ -29,20 +27,12 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def run(ctx: AppContext, args: argparse.Namespace) -> int:
-    from ..metrics.dataset import data_start
-    from ..metrics.detail import build_session_detail, find_session
-    from ..metrics.period import parse_period
-    from ._common import emit_csv, emit_json, empty_hint, load_dataset, load_store, show, theme_for
+    from ..metrics.detail import build_session_detail
+    from ._common import emit_csv, emit_json, load_session, load_store, show, theme_for
 
     store = load_store(ctx)
     try:  # the detail reads the tables it needs before the archive closes
-        period = parse_period(period=getattr(args, "period", None), since=getattr(args, "since", None),
-                              until=getattr(args, "until", None), now=ctx.now, tz=ctx.tz,
-                              data_start=data_start(store, ctx.tz), default="all")
-        ds = load_dataset(ctx, args, store, period, with_previous=False)
-        session = find_session(ds, args.id)
-        if session is not None:  # read the days it was open on, not the whole archive: no other session it holds
-            ds = load_dataset(ctx, args, store, _open_on(session, period, ctx), with_previous=False)  # matches too
+        ds, hint = load_session(ctx, args, store, args.id)
         detail = build_session_detail(ds, args.id, anonymize=bool(getattr(args, "anonymize", False)))
     finally:
         store.close()
@@ -53,18 +43,6 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
     else:
         from ..render.screens.detail import render_session_detail
 
-        searched = argparse.Namespace(**{**vars(args), "period": getattr(args, "period", None) or "all"})
         show(ctx, render_session_detail(detail, theme_for(ctx, args), width=ctx.console().width,
-                                        compact=bool(getattr(args, "compact", False)), hint=empty_hint(searched)))
+                                        compact=bool(getattr(args, "compact", False)), hint=hint))
     return 0
-
-
-def _open_on(session: Session, period: Period, ctx: AppContext) -> Period:
-    """The days of `period` that `session` was open on, from the day of its first record to that of its last."""
-    from ..metrics.period import parse_period, safe_local_day
-
-    days = period.days()
-    first = max(safe_local_day(session.first_ts, ctx.tz) or days[0], days[0])
-    last = min(safe_local_day(session.last_ts, ctx.tz) or days[-1], days[-1])
-    return parse_period(period=None, since=first.isoformat(), until=last.isoformat(), now=ctx.now, tz=ctx.tz,
-                        data_start=None)

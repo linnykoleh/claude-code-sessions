@@ -32,7 +32,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 def run(ctx: AppContext, args: argparse.Namespace) -> int:
     from ..metrics.overview import build_overview, overview_to_json
-    from ._common import emit_json, load_dataset, load_store, show, theme_for, year_period
+    from ._common import emit_json, load_dataset, load_store, overview_scope, show, theme_for, year_period
 
     if getattr(args, "csv", False):
         raise ValueError("the overview has no table to print as CSV: use --json, or --csv with ccstat projects")
@@ -41,7 +41,7 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
         ds = load_dataset(ctx, args, store)
         year = load_dataset(ctx, args, store, year_period(ctx, store), with_previous=False)
         ov = build_overview(ds, year, metric=getattr(args, "metric", None) or DEFAULT_METRIC,
-                            anonymize=bool(getattr(args, "anonymize", False)), scope=_scope(args),
+                            anonymize=bool(getattr(args, "anonymize", False)), scope=overview_scope(args),
                             no_advice=bool(getattr(args, "no_advice", False)))
     finally:
         store.close()
@@ -56,12 +56,7 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
 
 
 def _scope(args: argparse.Namespace) -> str:
-    """What the filters keep, for the title: 'all projects', 'project alpha', 'model opus'…; with --anonymize the
-    project is not named."""
-    parts = []
-    project, model = getattr(args, "project", None), getattr(args, "model", None)
-    if project is not None:
-        parts.append("selected projects" if getattr(args, "anonymize", False) else f"project {project.strip()}")
-    if model is not None:
-        parts.append(f"model {model.strip()}")
-    return " · ".join(parts) or "all projects"
+    """The former name of _common.overview_scope, which `ccstat html` imports; overview_scope is the one to call."""
+    from ._common import overview_scope
+
+    return overview_scope(args)

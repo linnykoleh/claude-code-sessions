@@ -23,7 +23,7 @@ from textual.pilot import Pilot
 from textual.widgets import TabbedContent
 
 from ccstat.cli import build_parser, main
-from ccstat.commands import discover
+from ccstat.commands import _common, discover
 from ccstat.commands._common import theme_for
 from ccstat.context import AppContext
 from ccstat.render.console import make_console
@@ -144,6 +144,18 @@ def tabs_as_shown(app: CcstatApp) -> dict[str, tuple[int, str]]:
     return seen
 
 
+def shown_on_tab(app: CcstatApp, name: str) -> str:
+    """What the tab of that name shows, chosen by its number."""
+    seen = []
+
+    async def scenario(pilot: Pilot) -> None:
+        await keys(pilot, str(TABS.index(name) + 1))
+        seen.append(text(page(app)))
+
+    drive(app, scenario)
+    return seen[0]
+
+
 # The tabs
 
 
@@ -163,6 +175,25 @@ def test_without_data_each_tab_says_so_as_its_command_does(tui, ccstat):
     for name, (width, shown) in seen.items():
         assert shown == ccstat(width, name), name
     assert seen["projects"][1].splitlines()[1:] == ["No projects with activity in this period.", "Try --period all."]
+
+
+def test_the_sessions_tab_is_titled_by_the_rule_that_titles_ccstat_sessions(demo, tui, ccstat, monkeypatch):
+    """One rule titles both, so a change to it shows in the tab as in the command."""
+    monkeypatch.setitem(_common.SORT_NAMES, "cost", "spend")
+
+    title = shown_on_tab(tui(), "sessions").splitlines()[0]
+
+    assert title == ccstat(WIDTH, "sessions").splitlines()[0]
+    assert title == "Sessions · last 30 days (Nov 3 – Dec 2) · top 20 by spend"
+
+
+def test_the_overview_tab_names_the_filters_as_ccstat_does_and_hides_the_project_with_anonymize(demo, tui, ccstat):
+    flags = ["--project", "mobile-app", "--model", "sonnet", "--anonymize"]
+
+    shown = shown_on_tab(tui(*flags), "overview")
+
+    assert shown == ccstat(WIDTH, "overview", *flags)
+    assert "selected projects · model sonnet" in shown and "mobile" not in shown
 
 
 def test_a_page_is_drawn_again_at_the_new_width_when_the_window_changes(demo, tui, ccstat):
