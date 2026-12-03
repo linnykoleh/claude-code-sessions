@@ -1,0 +1,72 @@
+name: Release
+
+# Publishes ccstat to PyPI when a version tag is pushed (git tag v0.3.0 && git push origin v0.3.0).
+# It uses PyPI trusted publishing: PyPI trusts this workflow through GitHub's OIDC token, so there is no API token
+# and no secret. The one-time setup is on PyPI: Publishing > Add a trusted publisher, with this repository, the
+# workflow file release.yml and the environment pypi.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check the tag, lint and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - name: The tag names the version in src/ccstat/__init__.py
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/ccstat/__init__.py)
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::The tag $TAG does not match __version__ $version in src/ccstat/__init__.py"
+            exit 1
+          fi
+      - name: Lint
+        run: uv run --group dev ruff check .
+      - name: Test
+        run: uv run --group dev pytest -q
+      # A change on the official pricing page must not stop a release, so this step may fail without failing the job;
+      # the run shows it as a failed step. Fix prices.json and release again, or release and fix it in the next version.
+      - name: The bundled prices match the official pricing page
+        continue-on-error: true
+        run: uv run python scripts/check_prices.py
+
+  build:
+    name: Build the sdist and the wheel
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - name: Build
+        run: uv build
+      - name: The wheel installs and runs
+        run: uv run --isolated --no-project --with dist/*.whl ccstat --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: Publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/ccstat
+    permissions:
+      id-token: write # the OIDC token that PyPI trusted publishing exchanges for a short-lived upload token
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
