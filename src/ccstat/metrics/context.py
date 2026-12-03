@@ -6,6 +6,7 @@ that cost more than a read of it.
 - A turn's context is its input, cache writes and cache reads (spec §6.4). The turns are those of every thread, the
   main thread's, its subagents' and its workflow agents': spec §6.4 counts the share of all turns, and Appendix A
   measured every thread's (opus-5-5: median ≈148K, 29% over 200K). An extra iteration has no context of its own.
+  turn_context counts them, the one definition for this view and for any other that shows them.
 - A session's peak fill is the largest context of its main thread, since an agent works in a context of its own,
   over its model's window (Msg.window, so a 200K model past 200K ran on its 1M variant), counted in ten bins of a
   tenth of the window. The fills and their 90th percentile are the ones the overview's context tile gives
@@ -72,6 +73,16 @@ class ContextView:
     rebuild_share: float | None  # rebuild_cost.usd over the main thread's cost, as A2 judges it; None: it cost $0
 
 
+class TurnContext(NamedTuple):
+    """The turns of every thread and how large their context was, under the names ContextView gives them."""
+
+    turns: int  # the turns of every thread, each with its context
+    median_context: int | None  # tokens; None without turns
+    p90_context: int | None
+    share_over_200k: float | None  # of the turns; None without turns
+    share_over_400k: float | None
+
+
 class Rebuilds(NamedTuple):
     """The cache rebuilt after breaks, as check A2 judges it."""
 
@@ -90,7 +101,7 @@ def build_context(ds: Dataset, *, anonymize: bool = False) -> ContextView:
     for fill in fills.values():
         counts[min(int(fill * BINS), BINS - 1)] += 1  # a fill past the window (none so far) is in the last bin
     main = [m for m in msgs if m.agent_kind == "main"]
-    turns = [m.context for m in msgs if m.context is not None]  # an extra iteration has no context of its own
+    turns = turn_context(msgs)
     rebuilt = cache_rebuilds(msgs, ds.prices)
     return ContextView(
         label=ds.period.label,
@@ -98,11 +109,11 @@ def build_context(ds: Dataset, *, anonymize: bool = False) -> ContextView:
         sessions=len(fills),
         peak_bins=list(zip(BIN_LABELS, counts, strict=True)),
         peak_p90=percentile(list(fills.values()), 90),
-        turns=len(turns),
-        median_context=_whole(percentile(turns, 50)),
-        p90_context=_whole(percentile(turns, 90)),
-        share_over_200k=_share_above(turns, LONG_TURN),
-        share_over_400k=_share_above(turns, LONGER_TURN),
+        turns=turns.turns,
+        median_context=turns.median_context,
+        p90_context=turns.p90_context,
+        share_over_200k=turns.share_over_200k,
+        share_over_400k=turns.share_over_400k,
         compactions=[(e.day, e.name or UNKNOWN_TRIGGER, _whole(e.value)) for e in ds.events if e.kind == "compaction"],
         base_context=_base_context(ds, main, anonymize),
         cache_hit_main=token_totals(main).cache_share,
@@ -111,6 +122,15 @@ def build_context(ds: Dataset, *, anonymize: bool = False) -> ContextView:
         rebuild_cost=rebuilt.cost,
         rebuild_share=rebuilt.share,
     )
+
+
+def turn_context(msgs: Iterable[Msg]) -> TurnContext:
+    """The turns of every thread, the main thread's, its subagents' and its workflow agents', with the median and the
+    90th percentile of their context and the shares of them above LONG_TURN and LONGER_TURN tokens. An extra
+    iteration has no context of its own, so it is no turn."""
+    contexts = [m.context for m in msgs if m.context is not None]
+    return TurnContext(len(contexts), _whole(percentile(contexts, 50)), _whole(percentile(contexts, 90)),
+                       _share_above(contexts, LONG_TURN), _share_above(contexts, LONGER_TURN))
 
 
 def cache_rebuilds(msgs: Iterable[Msg], prices: PriceTable, rule: Mapping[str, Any] | None = None) -> Rebuilds:

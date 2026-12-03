@@ -25,7 +25,7 @@ from ccstat.ingest.sync import sync
 from ccstat.metrics import checks
 from ccstat.metrics import context as context_model
 from ccstat.metrics.aggregate import Money, percentile
-from ccstat.metrics.context import ContextView, Rebuilds, build_context, cache_rebuilds
+from ccstat.metrics.context import ContextView, Rebuilds, build_context, cache_rebuilds, turn_context
 from ccstat.metrics.dataset import Dataset
 from ccstat.metrics.overview import build_overview
 from ccstat.metrics.period import Period, parse_period
@@ -137,10 +137,12 @@ def test_turn_context_counts_the_turns_of_every_thread(dataset):
         flow.task_prompt(at(12, 1, 13))
         flow.assistant(at(12, 1, 13), read=50_000)  # a workflow agent's turn
 
-    view = build_context(dataset(build))  # 50K, 100K, 150K, 250K, 300K, 450K and 950K; the advisor's iteration: none
+    ds = dataset(build)
+    turns = turn_context(ds.msgs)  # 50K, 100K, 150K, 250K, 300K, 450K and 950K; the advisor's iteration: none
+    view = build_context(ds)
 
-    assert (view.turns, view.median_context, view.p90_context) == (7, 250_000, 650_000)
-    assert (view.share_over_200k, view.share_over_400k) == (pytest.approx(4 / 7), pytest.approx(2 / 7))
+    assert turns == (7, 250_000, 650_000, pytest.approx(4 / 7), pytest.approx(2 / 7))
+    assert {name: getattr(view, name) for name in turns._fields} == turns._asdict()  # the view's fields, the same
 
 
 def test_compactions_keep_their_day_trigger_and_tokens_before(dataset):
@@ -451,6 +453,15 @@ def test_the_peak_fill_agrees_with_the_overview_context_tile(demo):
 
     assert view.peak_p90 == tile.numbers["peak_fill_p90"]
     assert view.sessions == sum(count for _, count in view.peak_bins) > 0
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="the overview's context tile still counts the main thread's turns alone (overview._context); "
+                          "once it takes them from context.turn_context, drop this mark")
+def test_the_turns_agree_with_the_overview_context_tile(demo):
+    view, tile = demo["view"], demo["tile"]
+
+    assert (view.turns, view.share_over_200k) == (tile.numbers["turns"], tile.numbers["turns_over_200k_share"])
 
 
 @pytest.mark.parametrize("width", [60, 80, 100, 120])
