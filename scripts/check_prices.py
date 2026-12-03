@@ -3,7 +3,7 @@
     uv run python scripts/check_prices.py              # downloads the Markdown of the page
     uv run python scripts/check_prices.py --page FILE  # reads a saved copy of it
 
-It is a maintainer's and CI's check, not part of ccs stat: the page is read here and never at run time, because its
+It is a maintainer's check, not part of ccs stat: the page is read here and never at run time, because its
 tables are keyed by display names. For each row of the page's "Model pricing" table it compares the five rates
 (input, output, 5-minute and 1-hour cache write, cache read) with the table's model of that display name, the Haiku
 rows "for prompts over N tokens" with the model's long-prompt tier, and each row of the "Fast mode pricing" table

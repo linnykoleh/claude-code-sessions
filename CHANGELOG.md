@@ -28,8 +28,9 @@ The statistics of your Claude Code usage, until now a separate tool named ccstat
 - **One installer**: `install.sh --uninstall` also removes the statistics' cache, and `--uninstall --purge` their
   archive and limit snapshots. ccstat's own `install.sh` is gone.
 - **Screens**: the help, the hints, the errors, the HTML page and the interactive window say `ccs stat`.
-- **For maintainers**: the tests of both are one suite (`tests/`, the statistics' in `tests/stat/`), ruff checks the
-  code of `ccs stat`, and the CI and release workflows of ccstat run for this repository.
+- **For maintainers**: the tests of both are one suite (`tests/`, the statistics' in `tests/stat/`), and ruff checks
+  the code of `ccs stat`. ccstat's CI and release workflows are not kept: the checks run on the developer's machine
+  (`mise run test`, `mise run lint`).
 
 ## ccstat, before it joined ccs
 
