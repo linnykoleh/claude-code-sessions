@@ -2,7 +2,8 @@
 the cost of each day, a calendar of the last 12 months, the top projects, the models and the spend by kind of token.
 
 --metric picks what the calendar counts; --json prints the same numbers; --compact fits a 24-row terminal;
---anonymize hides the project names. An archive without data gets a message that says where ccstat looked."""
+--anonymize hides the project names; --no-advice leaves out the verdict of the habit checks. An archive without data
+gets a message that says where ccstat looked."""
 
 from __future__ import annotations
 
@@ -22,9 +23,11 @@ DEFAULT_METRIC = "prompts"
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     from ..metrics.aggregate import METRICS
 
-    # Without a default, so that a value given before the subcommand (`ccstat --metric cost overview`) is kept.
+    # Without defaults, so that a value given before the subcommand (`ccstat --metric cost overview`) is kept.
     parser.add_argument("--metric", choices=METRICS, default=argparse.SUPPRESS,
                         help=f"what the calendar counts per day (default: {DEFAULT_METRIC})")
+    parser.add_argument("--no-advice", action="store_true", default=argparse.SUPPRESS,
+                        help="leave out the verdict of the habit checks and its advice")
 
 
 def run(ctx: AppContext, args: argparse.Namespace) -> int:
@@ -38,7 +41,8 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
         ds = load_dataset(ctx, args, store)
         year = load_dataset(ctx, args, store, year_period(ctx, store), with_previous=False)
         ov = build_overview(ds, year, metric=getattr(args, "metric", None) or DEFAULT_METRIC,
-                            anonymize=bool(getattr(args, "anonymize", False)), scope=_scope(args))
+                            anonymize=bool(getattr(args, "anonymize", False)), scope=_scope(args),
+                            no_advice=bool(getattr(args, "no_advice", False)))
     finally:
         store.close()
     if getattr(args, "json", False):

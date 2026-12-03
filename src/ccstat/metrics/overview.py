@@ -83,10 +83,11 @@ class Overview:
 
 
 def build_overview(ds: Dataset, year: Dataset, *, metric: str = "prompts", anonymize: bool = False,
-                   scope: str = ALL_PROJECTS) -> Overview:
+                   scope: str = ALL_PROJECTS, no_advice: bool = False) -> Overview:
     """The overview of `ds`, loaded with its previous period for the trends, and the heatmap of `year` in `metric`
     (one of aggregate.METRICS). `scope` names what the filters keep, for the title; `anonymize` hides the project
-    names. The project rows read their 12 weeks from the archive, so build the overview before closing it."""
+    names; `no_advice` leaves out the verdict (--no-advice). The project rows read their 12 weeks from the archive,
+    so build the overview before closing it."""
     if metric not in METRICS:
         raise ValueError(f"unknown metric {metric!r}: use {', '.join(METRICS)}")
     title = f"ccstat · {ds.period.label} · {scope} · {CAPTION}"
@@ -112,7 +113,7 @@ def build_overview(ds: Dataset, year: Dataset, *, metric: str = "prompts", anony
         spend_mix=_spend_mix(ds),
         fast=_fast(ds.msgs),
         limits=limits.limits_summary(ds),
-        verdict=checks.verdict(ds),
+        verdict=None if no_advice else checks.verdict(ds),
     )
 
 

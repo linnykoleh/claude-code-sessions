@@ -163,43 +163,40 @@ def _top(findings: Sequence[_Finding], advice: Rule) -> list[CheckResult]:
 
 def _limit_hits(facts: _Facts, rule: Rule) -> _Finding:
     """L1: requests refused (429) because a window of the plan was full, per week of the period's days that the
-    transcripts cover; the 5-hour and the weekly window apart in the text. Impact: the sessions that were refused."""
+    transcripts cover; the 5-hour and the weekly window apart in the text. Good only without a refusal: one
+    refusal in a long period is a rate that rounds to none, and still a watch. Impact: the sessions that were
+    refused."""
     ds = facts.ds
     days = sum(1 for day in ds.period.days() if ds.coverage.covers(day))
     if not days or not facts.enough_sessions(rule):
         return _not_enough("L1", rule)
-    weeks = days / 7
     hits = [e for e in ds.events if e.kind == "api_error" and e.value == REFUSED]
+    if not hits:
+        return _judged("L1", rule, "good", "none", value=0.0, short=0.0, scope=0.0)
+    weeks = days / 7
     found = len(hits) / weeks
     shown, text = _rate(found)
     windows = (("5h", sum(1 for e in hits if e.detail == "five_hour") / weeks),
                ("weekly", sum(1 for e in hits if (e.detail or "").startswith("seven_day")) / weeks))
     split = ", ".join(f"{label} {_rate(per_week)[1]}" for label, per_week in windows if per_week)
-    if not hits:
-        text = "none"
-    else:
-        text = f"{text} a week ({split})" if split else f"{text} a week"
     refused = facts.share_of_sessions(e.session_id for e in hits)
-    return _judged("L1", rule, _status(shown, rule), text, value=found, short=refused, scope=refused,
-                   repeats=len(hits))
+    return _judged("L1", rule, _worst(("watch", _status(shown, rule))),
+                   f"{text} a week ({split})" if split else f"{text} a week", value=found, short=refused,
+                   scope=refused, repeats=len(hits))
 
 
 def _max_effort(facts: _Facts, rule: Rule) -> _Finding:
-    """A3: the share of the cost spent at max effort, of the replies that say their effort."""
-    if not facts.enough_sessions(rule):
+    """A3: the share of the period's cost spent at max effort. A reply that says no effort (from a Claude Code
+    before effort levels, or of a model without them) is usage below max; N/A when no reply says its effort. A
+    good result is about the replies that say it."""
+    stated = [m for m in facts.ds.msgs if m.effort is not None]
+    if not facts.enough_sessions(rule) or not stated or facts.cost <= 0:
         return _not_enough("A3", rule)
-    known = at_max = 0.0
-    for m in facts.ds.msgs:
-        if m.effort is not None:
-            known += m.cost
-            if m.effort == rule["effort"]:
-                at_max += m.cost
-    if known <= 0:
-        return _not_enough("A3", rule)
-    found = at_max / known
+    at_max = sum(m.cost for m in stated if m.effort == rule["effort"])
+    found = at_max / facts.cost
     shown, text = _share(found)
     return _judged("A3", rule, _status(shown, rule), f"{text} of usage", value=found, short=facts.share(at_max),
-                   scope=facts.share(known))
+                   scope=facts.share(sum(m.cost for m in stated)))
 
 
 def _checked_edits(facts: _Facts, rule: Rule) -> _Finding:
@@ -320,25 +317,26 @@ def _cache_hits(facts: _Facts, rule: Rule) -> _Finding:
 
 
 def _cache_rebuilds(facts: _Facts, rule: Rule) -> _Finding:
-    """A2: what the main thread paid to write its cache again after a pause longer than the TTL its request asked
-    for (rule['ttl'] when the request does not say), as a share of the main thread's cost. A request after such a
-    pause that read less than rule['cold'] of its input from the cache rebuilt it, at its write rates less its read
-    rate. Each session's main thread is timed on its own, so the replies of its agents never cut a pause short; the
-    agents' own pauses wait for a tool rather than for the person, and are left out."""
+    """A2: what the threads paid to write their cache again after a pause longer than the TTL their request asked
+    for, as a share of the main thread's cost. A thread is a session's main thread or one of its agents, each timed
+    on its own, so a reply in one never cuts the pause of another short. A request that names no TTL keeps
+    rule['ttl'] in the main thread and rule['agent_ttl'] in an agent. A request after such a pause that read less
+    than rule['cold'] of its input from the cache rebuilt it, at its write rates less its read rate. Every thread
+    is judged, so a good result is about all of the usage."""
     if not facts.enough_sessions(rule):
         return _not_enough("A2", rule)
-    main = [m for m in facts.ds.msgs if m.agent_kind == "main"]
-    main_cost = sum(m.cost for m in main)
+    main_cost = sum(m.cost for m in facts.ds.msgs if m.agent_kind == "main")
     if main_cost <= 0:
         return _not_enough("A2", rule)
-    last: dict[str, float] = {}
+    last: dict[tuple[str, str | None], float] = {}
     rebuilt, times = 0.0, 0
-    for m in main:  # in time order
+    for m in facts.ds.msgs:  # in time order
         if m.is_extra:  # an extra iteration belongs to the request before it
             continue
-        before, last[m.session_id] = last.get(m.session_id), m.ts
+        thread = (m.session_id, m.agent_id)  # the main thread has no agent id
+        before, last[thread] = last.get(thread), m.ts
         prompt = m.input + m.cw5 + m.cw1h + m.read
-        ttl = m.cache_ttl or rule["ttl"]
+        ttl = m.cache_ttl or (rule["ttl"] if m.agent_kind == "main" else rule["agent_ttl"])
         if before is None or not prompt or m.ts - before <= ttl or m.read / prompt >= rule["cold"]:
             continue
         times += 1
@@ -348,8 +346,8 @@ def _cache_rebuilds(facts: _Facts, rule: Rule) -> _Finding:
                         + m.cw1h * (rates.cache_write_1h - rates.cache_read)) / _PER_MILLION
     found = rebuilt / main_cost
     shown, text = _share(found)
-    return _judged("A2", rule, _status(shown, rule), text, value=found, short=facts.share(rebuilt),
-                   scope=facts.share(main_cost), repeats=times)
+    return _judged("A2", rule, _status(shown, rule), text, value=found, short=facts.share(rebuilt), scope=1.0,
+                   repeats=times)
 
 
 _CHECKS: dict[str, Callable[[_Facts, Rule], _Finding]] = {
@@ -410,9 +408,12 @@ def _share(share: float) -> tuple[float, str]:
 
 
 def _rate(rate: float) -> tuple[float, str]:
-    """(the rate as shown, its text): '0', '0.8', '14'. Judged as shown, as _share's."""
+    """(the rate as shown, its text): '0', '<0.1', '0.8', '14'. Judged as shown, as _share's. A rate above zero
+    never shows as zero: below 0.05 it shows as '<0.1' and is judged unrounded, never as zero."""
     if rate == 0:
         return 0.0, "0"
+    if rate < 0.05:
+        return rate, "<0.1"
     if rate < 9.95:
         shown = round(rate, 1)
         return shown, f"{shown:.1f}"

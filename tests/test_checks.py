@@ -1,7 +1,8 @@
 """The habit checks of spec §6.6 and the verdict that the overview shows: every check's good, watch, fix and N/A on
 synthetic transcripts; each dimension's worst status with data; the results shown first and the rule that keeps a
-small problem out of them; spend that never gives fix; a cache rebuilt after a pause longer than the TTL its request
-asked for; muted checks; and the rules file with its thresholds, texts and links."""
+small problem out of them; spend that never gives fix; a refusal that is never good; a cache rebuilt after a pause
+longer than the TTL its request asked for, in the main thread and in each agent; muted checks; and the rules file
+with its thresholds, texts and links."""
 
 from __future__ import annotations
 
@@ -18,11 +19,12 @@ from ccstat.ingest.store import Store
 from ccstat.ingest.sync import sync
 from ccstat.metrics.checks import DIMENSIONS, CheckResult, load_rules, run_checks, verdict
 from ccstat.metrics.dataset import Dataset
-from ccstat.metrics.period import parse_period
+from ccstat.metrics.period import Period, parse_period
 from ccstat.pricing import PriceTable
 
 NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
 PERIOD = parse_period(period="28d", since=None, until=None, now=NOW, tz=UTC, data_start=None)  # Nov 5 – Dec 2
+HALF_YEAR = parse_period(period=None, since="2026-06-03", until="2026-12-02", now=NOW, tz=UTC, data_start=None)
 FIRST = datetime(2026, 11, 5, 10, 0, tzinfo=UTC)  # 10:00 on the first day of the period
 PRICES = PriceTable.load()
 CHECKS = ("L1", "A3", "C1", "D1", "E1", "A0", "A1", "A2")  # in the order of the dimensions
@@ -89,19 +91,19 @@ class Usage:
 
 
 @pytest.fixture
-def dataset(tmp_path) -> Iterator[Callable[[Build], Dataset]]:
-    """dataset(build) → the Dataset of PERIOD, from a fake folder that build(usage) filled; the archives close after
-    the test."""
+def dataset(tmp_path) -> Iterator[Callable[..., Dataset]]:
+    """dataset(build, period=PERIOD) → the Dataset of `period`, from a fake folder that build(usage) filled; the
+    archives close after the test."""
     stores: list[Store] = []
 
-    def load(build: Build) -> Dataset:
+    def load(build: Build, period: Period = PERIOD) -> Dataset:
         n = len(stores)
         usage = Usage(tmp_path / f"claude-{n}")
         build(usage)
         store = Store.open(tmp_path / f"archive-{n}.db")
         stores.append(store)
         sync(store, usage.fake.root, workers=1)
-        return Dataset.load(store, PERIOD, PRICES, with_previous=False)
+        return Dataset.load(store, period, PRICES, with_previous=False)
 
     yield load
     for store in stores:
@@ -234,6 +236,7 @@ CASES = [
     ("A3", "watch", efforts(3), "30% of usage"),
     ("A3", "fix", efforts(6), "60% of usage"),
     ("A3", "na", efforts(6, sessions=9), "not enough data"),
+    ("A3", "watch", efforts(3, effort=None), "30% of usage"),  # a reply that says no effort is usage all the same
     ("A3", "na", efforts(0, effort=None), "not enough data"),  # no reply says its effort
     ("C1", "good", after_edits(10), "100%"),
     ("C1", "watch", after_edits(5), "50%"),
@@ -299,6 +302,20 @@ def test_a_status_judges_the_number_its_text_shows(dataset):
     assert (result.status, result.value_text) == ("good", "main 95%, agents 90%")
 
 
+def test_a_refusal_is_never_good_however_long_the_period(dataset):
+    """One refusal in the 26 weeks of HALF_YEAR is 0.04 a week, which one decimal rounds to 0.0."""
+    def build(u: Usage) -> None:
+        early = u.fake.session("/work/early", "early")  # the transcripts cover the half year from its first day
+        early.prompt(datetime(2026, 6, 3, 10, tzinfo=UTC))
+        early.assistant(datetime(2026, 6, 3, 10, tzinfo=UTC), output=1_000)
+        limit_hits(1, 0)(u)
+
+    result = by_id(run_checks(dataset(build, HALF_YEAR)))["L1"]
+
+    assert (result.status, result.value_text) == ("watch", "<0.1 a week (5h <0.1)")
+    assert result.advice == load_rules()["checks"]["L1"]["advice"]
+
+
 def test_tool_errors_advise_on_the_part_that_fails(dataset):
     rules = load_rules()["checks"]["D1"]
     edits = by_id(run_checks(dataset(tool_errors(2))))["D1"]
@@ -345,6 +362,30 @@ def test_an_agent_at_work_does_not_shorten_the_pause_of_the_main_thread(dataset)
         reply(first, u.at(first, 90), read=0, cw1h=30_000)  # 90 minutes after the main thread's last reply
 
     assert by_id(run_checks(dataset(build)))["A2"].status == "fix"
+
+
+def test_an_agent_whose_request_names_no_ttl_keeps_its_cache_five_minutes(dataset):
+    def back_after(pause: int, *, agent: bool) -> Build:
+        """The first session's main thread, or an agent of it, comes back after `pause` minutes to a request that
+        names no TTL, reads nothing from the cache and writes 30K tokens to it for 5 minutes ($0.144 more than a
+        read of them)."""
+        def build(u: Usage) -> None:
+            first, *_ = u.sessions(10)
+            thread = first
+            if agent:
+                thread = first.subagent()
+                thread.task_prompt(u.at(first, 1))
+                reply(thread, u.at(first, 1), cache_ttl=None)
+            reply(thread, u.at(first, 1 + pause), read=0, cw5=30_000, cw1h=0, cache_ttl=None)
+        return build
+
+    def a2(pause: int, *, agent: bool) -> tuple[str, str]:
+        result = by_id(run_checks(dataset(back_after(pause, agent=agent))))["A2"]
+        return result.status, result.value_text
+
+    assert a2(9, agent=True) == ("fix", "18%")  # of the main thread's $0.79, without the agent's own cost
+    assert a2(4, agent=True) == ("good", "0%")
+    assert a2(9, agent=False) == ("good", "0%")  # the main thread keeps the hour
 
 
 # The verdict

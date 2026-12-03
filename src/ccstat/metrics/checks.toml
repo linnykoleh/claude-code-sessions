@@ -32,7 +32,8 @@ link = "https://code.claude.com/docs/en/costs#plan-usage-breakdown"
 [checks.A3]
 dimension = "limits"
 title = "max effort"
-# the share of the cost of the replies that ran at this effort, of those that say their effort
+# the share of the period's cost spent on replies at this effort; a reply that says no effort is usage below it,
+# and the check is N/A when no reply says its effort
 effort = "max"
 good = { below = 0.10 }  # the threshold of /usage
 fix = { above = 0.50 }  # (g)
@@ -127,11 +128,13 @@ link = "https://code.claude.com/docs/en/prompt-caching#check-cache-performance"
 [checks.A2]
 dimension = "spend"
 title = "cache rebuilt after breaks"
-# what the main thread paid to write its cache again after a pause longer than the cache's lifetime (the TTL its
-# request asked for), as a share of the main thread's cost: a request after such a pause that read less than
-# `cold` of its input from the cache rebuilt it, at its write rates less its read rate
+# what the threads (a session's main thread and each of its agents, timed apart) paid to write their cache again
+# after a pause longer than the cache's lifetime (the TTL the request asked for), as a share of the main thread's
+# cost: a request after such a pause that read less than `cold` of its input from the cache rebuilt it, at its
+# write rates less its read rate
 cold = 0.5
-ttl = 3600  # seconds, for a request that does not say which TTL it asked for
+ttl = 3600  # seconds, for a request of the main thread that does not say which TTL it asked for
+agent_ttl = 300  # seconds, for a request of an agent that does not say
 good = { below = 0.03 }  # (g)
 fix = { at_least = 0.10 }  # the threshold of /usage
 min_sessions = 10

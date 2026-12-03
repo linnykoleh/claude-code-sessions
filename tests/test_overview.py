@@ -496,7 +496,8 @@ def test_limits_and_verdict_show_once_their_tasks_provide_them(archive):
     ds = Dataset.load(store, last("7d"), PRICES)
     ov = overview(store, "7d")
 
-    assert (run_checks(ds), verdict(ds), limits_summary(ds), limits_checks(ds)) == ([], None, None, [])  # stubs
+    assert verdict(ds) is None and {r.status for r in run_checks(ds)} == {"na"}  # two sessions: too few to judge
+    assert (limits_summary(ds), limits_checks(ds)) == (None, [])  # stubs until Task 12
     assert not any(line.startswith(("Limits", "Verdict")) for line in draw(ov, 100).splitlines())
     text = draw(replace(ov, limits=LIMITS, verdict=VERDICT), 100)
     limits = line_of(text, "Limits")
@@ -513,6 +514,23 @@ def test_limits_and_verdict_show_once_their_tasks_provide_them(archive):
     assert line_of(draw(replace(ov, limits=no_window), 100), "Limits").startswith("Limits      9 limit hits in 7 days")
     quiet = replace(no_window, hits=0, hits_five_hour=0, hits_seven_day=0)
     assert "Limits" not in draw(replace(ov, limits=quiet), 100)  # neither snapshots nor refusals: nothing to say
+
+
+def test_no_advice_leaves_out_the_verdict(fake_claude, ccstat):
+    for day in range(20, 30):  # ten sessions, enough for the checks to judge
+        s = fake_claude.session("/work/alpha", f"v{day}")
+        s.prompt(at(11, day))
+        s.assistant(at(11, day), output=1_000)
+    parser = cli.build_parser([overview_command])
+
+    for argv in (["--no-advice"], ["overview", "--no-advice"], ["--no-advice", "overview"]):
+        assert parser.parse_args(argv).no_advice is True
+    assert "no_advice" not in vars(parser.parse_args(["overview"]))  # the command reads it as False
+    screen = ccstat().splitlines()
+    block = screen.index(line_of("\n".join(screen), "Verdict"))
+    assert [row.split()[:2] for row in screen[block + 1:]] == [["✓", "GOOD"]]  # a strength under the verdict
+    assert ccstat(no_advice=True).splitlines() == screen[:block]  # the verdict and its results, and nothing else
+    assert json.loads(ccstat(json=True, no_advice=True))["verdict"] is None
 
 
 def test_overview_with_no_data_says_so(ccstat, tmp_path):
