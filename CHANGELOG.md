@@ -1,6 +1,30 @@
 # Changelog
 
-## 0.3.0 (2026-12-03)
+The releases of ccs up to 0.5.0 are described in their commits (`git log`); this file starts with `ccs stat`.
+
+## Unreleased
+
+The statistics of your Claude Code usage, until now a separate tool named ccstat, are part of ccs.
+
+- **`ccs stat`**: every command and screen of ccstat 0.3.0, as `ccs stat COMMAND`: the overview, `habits`, `projects`,
+  `project`, `sessions`, `session`, `code`, `context`, `tools`, `models`, `daily`, `weekly`, `monthly`, `time`,
+  `limits`, `verify`, `html`, `tui`, `narrate`, `prices`, `record`, `sync`, `claude-command` and `update`. `ccs` alone
+  still opens the session list, and `ccs --help` names `ccs stat`.
+- **One package**, `claude-code-sessions-cli`, of one version: it needs Python 3.11 or later (3.9 before) and rich;
+  `ccs stat tui` needs its `tui` extra, Textual. `ccs stat update` installs ccs from this repository (`CCS_REPO`, no
+  longer `CCSTAT_REPO`), and `/ccstat` in Claude Code runs `python -m ccs stat`.
+- **What stays**: the archive of the statistics in `~/.local/share/ccstat`, their cache in `~/.cache/ccstat`, the
+  `CCSTAT_*` variables and `/ccstat` in Claude Code, so an archive that ccstat kept is read as it is.
+- **One installer**: `install.sh --uninstall` also removes the statistics' cache, and `--uninstall --purge` their
+  archive and limit snapshots. ccstat's own `install.sh` is gone.
+- **Screens**: the help, the hints, the errors, the HTML page and the interactive window say `ccs stat`; `ccs stat
+  verify` heads its own columns `ccs`, `+ccs` and `−ccs`.
+- **For maintainers**: the tests of both are one suite (`tests/`, the statistics' in `tests/stat/`), ruff checks the
+  code of `ccs stat`, and the CI and release workflows of ccstat run for this repository.
+
+## ccstat, before it joined ccs
+
+### ccstat 0.3.0 (2026-12-03)
 
 The screens on an HTML page, in an interactive window and inside Claude Code, what a model makes of your work, and
 newer prices without a new version.
@@ -29,7 +53,7 @@ newer prices without a new version.
   publishing, once that is set up on PyPI; `scripts/check_prices.py` compares the shipped prices with Anthropic's
   pricing page.
 
-## 0.2.0 (2026-12-03)
+### ccstat 0.2.0 (2026-12-03)
 
 A screen for each part of the main one, the habit checks in full, and a demo to watch.
 
@@ -58,7 +82,7 @@ A screen for each part of the main one, the habit checks in full, and a demo to 
   screenshots of the new screens in the README.
 - **Fixes**: `ccstat update` takes the first uv that runs, from `~/.local/bin` first, then each one on PATH.
 
-## 0.1.0 (2026-12-03)
+### ccstat 0.1.0 (2026-12-03)
 
 The first release: statistics of your Claude Code usage in the terminal.
 

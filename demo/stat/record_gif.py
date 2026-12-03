@@ -1,5 +1,5 @@
-"""Records the README's animated demo from made-up data: types ccs stat commands at a shell prompt in tmux, captures
-each screen with its colours, and saves the frames as an animated SVG and, when ffmpeg and Chrome (or Chromium)
+"""Records the animated demo of docs/stat.md from made-up data: types ccs stat commands at a shell prompt in tmux,
+captures each screen with its colours, and saves the frames as an animated SVG and, when ffmpeg and Chrome (or Chromium)
 are installed, as a GIF of the same frames and timing, for places that do not play an animated SVG:
 
     uv run python demo/stat/record_gif.py               # writes demo/stat/ccs-stat.svg and demo/stat/ccs-stat.gif

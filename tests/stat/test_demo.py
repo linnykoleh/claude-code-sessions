@@ -1,4 +1,4 @@
-"""demo/stat/make_demo.py, the made-up data behind the README's screens and the golden tests: session ids that
+"""demo/stat/make_demo.py, the made-up data behind the screens of docs/stat.md and the golden tests: session ids that
 scripts/privacy_check.py takes for placeholders, and, with priced_cost_state, cost-state records that hold what
 Claude Code would keep, so that `ccs stat verify` and `ccs stat session` show on the demo what they show on real
 data."""

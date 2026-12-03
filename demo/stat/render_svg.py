@@ -1,4 +1,4 @@
-"""Renders the README's screenshots, demo/stat/*.svg, from made-up data only:
+"""Renders the screenshots of docs/stat.md, demo/stat/*.svg, from made-up data only:
 
     uv run python demo/stat/render_svg.py               # writes demo/stat/<screen>.svg for each screen in SCREENS
     uv run python demo/stat/render_svg.py --out /tmp/x  # somewhere else

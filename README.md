@@ -2,6 +2,8 @@
 
 `ccs` lists every [Claude Code](https://docs.anthropic.com/en/docs/claude-code) session you have run, across all your projects, newest first. Search it, preview what you asked, and press Enter to jump back into a session in the right folder.
 
+`ccs stat` shows how you use Claude Code over time: what it costs by project, session, model and day, how full the context gets, how close you run to your plan's limits, and which habits cost you the most ([Usage statistics](#usage-statistics-ccs-stat)).
+
 ![ccs: statistics on top, sessions of all projects below with cost, time and context fill, the selected session's lines added and removed, context and cache bars and prompts on the right; then search, renaming and sorting by a column](demo/ccs.svg)
 
 ## Install
@@ -19,8 +21,8 @@ installs what is missing and then the `ccs` command itself:
 |---|---|---|
 | [uv](https://docs.astral.sh/uv/) | installs and runs `ccs` in its own environment | `mise use -g uv`, else Homebrew, else uv's own installer into `~/.local/bin` |
 | [fzf](https://github.com/junegunn/fzf) | the interactive list; 0.74.5 or later keeps it [live](#live-list), so an older one is replaced | `mise use -g fzf`, else Homebrew, else its GitHub release into `~/.local/bin` |
-| Python | runs `ccs` (3.9 or later) | downloaded by uv for `ccs` alone; a Python already on the computer is not used |
-| `ccs` | this tool, no other packages | `uv tool install` |
+| Python | runs `ccs` (3.11 or later) | downloaded by uv for `ccs` alone; a Python already on the computer is not used |
+| `ccs` | this tool, with [rich](https://github.com/Textualize/rich) to draw `ccs stat` | `uv tool install` |
 
 When `~/.local/bin` is not on your PATH yet, the script adds it in your shell's profile (`uv tool update-shell`)
 and asks you to open a new terminal.
@@ -49,12 +51,13 @@ Run the install command again, the same way you installed:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-sessions/main/install.sh | bash
+# or: ccs stat update
 # or: uv tool upgrade --reinstall claude-code-sessions-cli
 # or: pipx reinstall claude-code-sessions-cli
 # or, in a clone: git pull && ./install.sh
 ```
 
-The script prints the version change, for example `Upgraded ccs 0.4.0 -> 0.5.0`. `ccs --version` shows the version you have.
+The script prints the version change, for example `Upgraded ccs 0.4.0 -> 0.5.0`. `ccs --version` shows the version you have. `ccs stat tui` needs the `tui` extra, which an upgrade leaves out: [Interactive window](docs/stat.md#interactive-window) has its install line.
 
 ## Why not `claude --resume`?
 
@@ -174,6 +177,23 @@ Below them is the conversation, newest first, so you see where the session stopp
 
 With fzf 0.74.5 or later, the list refreshes itself about three times a second while it is open: the status marks and the count above the column titles follow what each Claude Code is doing, and `◐` turns while Claude works. The rows stay where they are, so the cursor stays on its session: a session started since the list opened, or one that has come to match your search, shows up with the next key you press. A transcript that keeps growing is read again at most every two seconds, so the cost, time and context of a working session follow a little behind. Each refresh runs `ccs` once, about 45 ms of CPU, so an open list takes roughly a tenth of one core. With an older fzf, the statuses are those of the moment the list opened, and they change only when you type.
 
+## Usage statistics: `ccs stat`
+
+`ccs stat` reads the same transcripts and shows how you use Claude Code over time: what it costs by project, session, model and day, how full the context gets, how many lines Claude changed, how close you run to your plan's limits, and which habits cost you the most. It keeps an archive of the numbers (never the text) that outlives Claude Code's cleanup of old sessions, and judges your habits by rules, without spending a token.
+
+![ccs stat in a terminal: the main screen with the cost, sessions, tokens, code, context and active days of the last 30 days, the cost per day, a year of activity, the top projects, models, limits and the verdict of the habit checks; then ccs stat habits, ccs stat code, ccs stat context, ccs stat time and ccs stat models](demo/stat/ccs-stat.svg)
+
+```bash
+ccs stat                       # the last 30 days at a glance, and a year of activity
+ccs stat habits                # which habits cost you the most, and what to do
+ccs stat projects              # a table of projects
+ccs stat sessions --sort ctx   # the sessions that filled the context most
+ccs stat html --open           # every screen on one HTML page, in your browser
+ccs stat --help                # every command
+```
+
+Every command and screen, the HTML page, the interactive window, `/ccstat` inside Claude Code and how each number is computed: [docs/stat.md](docs/stat.md).
+
 ## How it works
 
 - Claude Code stores each session as `~/.claude/projects/<project>/<session-id>.jsonl`, and its subagents under `<session-id>/subagents/`. A running Claude Code registers its session in `~/.claude/sessions/<pid>.json` with its status (working, waiting for you, idle), which gives `◐`, `◉` and `○`. `ccs` reads these files and nothing else; your sessions never leave your machine.
@@ -197,20 +217,23 @@ Claude Code deletes sessions older than 30 days by default. To keep a year of th
 { "cleanupPeriodDays": 365 }
 ```
 
+`ccs stat` keeps the numbers of a session in its archive after Claude Code deletes the transcript: [Keep more history](docs/stat.md#keep-more-history) has a hook that keeps the archive up to date.
+
 ## Uninstall
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-sessions/main/install.sh | bash -s -- --uninstall
-# or: uv tool uninstall claude-code-sessions-cli && rm -rf ~/.cache/cc-sessions
+# or: uv tool uninstall claude-code-sessions-cli && rm -rf ~/.cache/cc-sessions ~/.cache/ccstat
 ```
 
-uv and fzf stay installed.
+uv and fzf stay installed, and so does the archive of your statistics in `~/.local/share/ccstat`, so installing again starts with your history. To delete it and the limit snapshots too, add `--purge` (`bash -s -- --uninstall --purge`). If you added `/ccstat` to Claude Code, run `ccs stat claude-command uninstall` first, and remove the status line script or the hook of `ccs stat` from `~/.claude/settings.json` yourself.
 
 ## Troubleshooting
 
 - **`ccs: command not found` after installing.** Open a new terminal: the script added `~/.local/bin` to PATH in your shell's profile, and a terminal opened before that does not see it. If it is still not found, run `uv tool update-shell` and open a new terminal.
 - **COST shows `—`.** The price table could not be downloaded (no internet, proxy) and none is cached yet, or the model is too new for the table. It fills in on a later run.
 - **Old sessions are missing.** Claude Code already deleted them; see [Keep more history](#keep-more-history).
+- **`ccs stat` says something is wrong.** See [Troubleshooting](docs/stat.md#troubleshooting) of the statistics.
 - **"Folder … no longer exists".** The project folder was moved or deleted. The message shows the session ID, so you can still run `claude --resume <id>` from the new location.
 
 ## Development
@@ -218,8 +241,12 @@ uv and fzf stay installed.
 ```bash
 mise install            # uv and fzf
 mise run test           # or: uv run --group dev pytest -q
+mise run lint           # or: uv run --group dev ruff check .   (the code of ccs stat)
 uv run ccs --list       # run from the checkout
+uv run ccs stat         # the statistics, from the checkout
 python demo/record.py   # re-record demo/ccs.svg on made-up sessions (needs tmux)
 ```
 
-The code is in `src/ccs/`: `sessions.py` reads transcripts, `pricing.py` handles prices, `index.py` the cache, `cli.py` the list and fzf, `search.py` search, `launch.py` how a session is opened.
+The code is in `src/ccs/`: `sessions.py` reads transcripts, `pricing.py` handles prices, `index.py` the cache, `cli.py` the list and fzf, `search.py` search, `launch.py` how a session is opened, and `stat/` is `ccs stat` ([its notes](docs/stat.md#development)). The command is `main` in `__init__.py`: it hands `ccs stat …` to `stat/cli.py` before the list's modules are loaded, and everything else to `cli.py`.
+
+[`ci.yml`](.github/workflows/ci.yml) runs the lint and the tests on Linux and macOS, with Python 3.11 and 3.15, for every push and pull request. A release goes to PyPI from a tag: pushing `v0.6.0`, which must match `__version__` in `src/ccs/__init__.py`, runs [`release.yml`](.github/workflows/release.yml): the lint, the tests and the price check (which may fail without stopping the release), then `uv build`, a run of the built wheel, and the upload to PyPI by trusted publishing, with no token. It needs a trusted publisher on PyPI first, set up once: this repository, the workflow `release.yml` and the environment `pypi`. Until the first release is there, install from GitHub as above.

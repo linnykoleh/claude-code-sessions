@@ -86,7 +86,7 @@ def test_the_module_runs_the_ccstat_that_installed_it_whatever_the_sessions_fold
 
 
 def test_the_module_shows_the_output_to_the_person_alone_and_never_to_the_model():
-    """What README promises: /ccstat costs no tokens, as its answer goes in no request to the model."""
+    """What docs/stat.md promises: /ccstat costs no tokens, as its answer goes in no request to the model."""
     module = claude_command.plugin_files(THIS_CCSTAT)["hooks/register.ts"]
 
     assert "name: 'ccstat'" in module
