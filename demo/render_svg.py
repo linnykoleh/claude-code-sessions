@@ -1,0 +1,116 @@
+"""Renders the README's screenshots, demo/*.svg, from made-up data only:
+
+    uv run python demo/render_svg.py               # writes demo/overview.svg, time.svg, projects.svg, sessions.svg
+                                                   # and limits.svg
+    uv run python demo/render_svg.py --out /tmp/x  # somewhere else
+
+It builds the demo's Claude Code folder with make_demo (120 days to Dec 2, 2026) and a month of status-line
+snapshots in a temporary folder, then runs each screen as its command does, at 23:30 UTC on Dec 2, 2026 (late
+enough that the demo's last sessions have ended), in UTC, 110 columns wide, in the dark theme and in 24-bit colour,
+through a console that records what it prints, and saves that with rich's save_svg. The same code gives the same
+files. Nothing is read from the real ~/.claude."""
+
+from __future__ import annotations
+
+import argparse
+import io
+import os
+import random
+import sys
+import tempfile
+from datetime import UTC, date, datetime, time, timedelta
+from pathlib import Path
+
+from make_demo import make_demo  # demo/ is the script's folder, so it is on sys.path
+
+from ccstat import cli, commands
+from ccstat.context import AppContext
+from ccstat.record import snapshot_from_statusline, write_snapshot
+from ccstat.render.console import make_console
+
+HERE = Path(__file__).resolve().parent
+TODAY = date(2026, 12, 2)
+NOW = datetime(2026, 12, 2, 23, 30, tzinfo=UTC)
+WIDTH = 110
+# file name → the command line after `ccstat`; each also gets the flags in COMMON
+SCREENS = {
+    "overview": [],
+    "time": ["time"],
+    "projects": ["projects"],
+    "sessions": ["sessions"],
+    "limits": ["limits"],
+}
+COMMON = ["--tz", "UTC", "--width", str(WIDTH), "--theme", "dark", "--color", "always"]
+# what ccstat reads from the environment, set here so a developer's own settings never reach the pictures
+CLEARED = ("NO_COLOR", "FORCE_COLOR", "COLORFGBG", "COLUMNS", "CCSTAT_MUTE", "CCSTAT_DEBUG", "TZ")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--out", type=Path, default=HERE, help="folder to write the SVG files to (default: demo/)")
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="ccstat-demo-") as folder:
+        root = Path(folder)
+        make_demo(root / "claude", today=TODAY)
+        write_snapshots(root / "data", until=NOW)
+        for name in CLEARED:  # in os.environ itself, which some parts of ccstat read
+            os.environ.pop(name, None)
+        os.environ.update({"CLAUDE_CONFIG_DIR": str(root / "claude"), "CCSTAT_DATA_DIR": str(root / "data"),
+                           "XDG_CACHE_HOME": str(root / "cache"), "CCSTAT_NOW": NOW.isoformat()})
+        for name, flags in SCREENS.items():
+            path = args.out / f"{name}.svg"
+            render(flags + COMMON, path, title=" ".join(["ccstat", *flags]))
+            print(path)
+
+
+def render(argv: list[str], path: Path, *, title: str) -> None:
+    """Runs `ccstat <argv>` with a console that records it, and saves what it printed as an SVG."""
+    modules = commands.discover()
+    args = cli.build_parser(modules).parse_args(argv)
+    module = {m.NAME: m for m in modules}[args.command or cli.DEFAULT_COMMAND]
+    ctx = AppContext.from_args(args)
+    ctx._console = make_console(color="always", width=WIDTH, file=io.StringIO(), record=True,
+                                env={"COLORTERM": "truecolor"})
+    try:
+        if module.run(ctx, args) != 0:
+            sys.exit(f"ccstat {' '.join(argv)} failed")
+    finally:
+        if ctx._store is not None:
+            ctx._store.close()
+    ctx._console.save_svg(str(path), title=title)
+
+
+def write_snapshots(data: Path, *, until: datetime, days: int = 30, seed: int = 7) -> None:
+    """Status-line snapshots of the `days` days to `until`, as `ccstat record` writes them for a subscriber: every
+    two hours from 09:00 to 21:00 on three days in four. The 5-hour window fills within its windows (from 09:00,
+    14:00 and 19:00), on a busy morning to 100 %; the weekly one fills through the week from Monday."""
+    rng = random.Random(seed)
+    weekly = 0.0
+    for n in range(days):
+        day = until.date() - timedelta(days=days - 1 - n)
+        if day.weekday() == 0:
+            weekly = 0.0
+        if rng.random() < 0.25:
+            continue  # no Claude Code that day, so no status line
+        load = rng.uniform(0.35, 1.5)
+        week_end = datetime.combine(day + timedelta(days=7 - day.weekday()), time(), UTC)
+        window, five = None, 0.0
+        for hour in range(9, 22, 2):
+            when = datetime.combine(day, time(hour), UTC)
+            if when > until:
+                return
+            index = (hour - 9) // 5
+            if index != window:
+                window, five = index, 0.0
+            five = min(100.0, five + round(rng.randint(3, 40) * load))
+            weekly = min(100.0, round(weekly + rng.uniform(0.4, 3.4) * load, 1))
+            resets = when.replace(hour=9) + timedelta(hours=5 * (index + 1))
+            update = {"session_id": f"demo-{n}", "model": {"id": "claude-opus-5-5"}, "rate_limits": {
+                "five_hour": {"used_percentage": five, "resets_at": resets.timestamp()},
+                "seven_day": {"used_percentage": weekly, "resets_at": week_end.timestamp()}}}
+            write_snapshot(snapshot_from_statusline(update, when.timestamp()), data, min_interval=0)
+
+
+if __name__ == "__main__":
+    main()
