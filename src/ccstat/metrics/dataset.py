@@ -9,8 +9,9 @@ source covers, so a day without data is never shown as zero.
 Loading reads what every screen needs: the coverage, the sessions open during the period and the project labels.
 Each list of facts, the history prompts and the stats-cache days are read through the archive's time indexes the
 first time they are asked for, and kept, so a screen pays only for what it shows. The previous period of equal
-length, for trends, works the same way, and so do the 12 weeks of responses behind the weekly sparklines. The
-archive must still be open by then; once it is closed, asking for something not read yet raises RuntimeError.
+length, for trends, works the same way, and so do the 12 weeks of responses behind the weekly sparklines and the
+turns that run past the period's end, for Claude's time. The archive must still be open by then; once it is
+closed, asking for something not read yet raises RuntimeError.
 
 Text that a transcript can carry from a repository or a web page is cleaned as it is read (ccstat.text.clean), so
 no screen, --json or --csv prints a control character from it: session titles, project paths and so their labels,
@@ -229,6 +230,12 @@ class Dataset:
         return self._loader.events(self._days, self._keep)
 
     @cached_property
+    def turns_past_end(self) -> list[Event]:
+        """The turns that began before the period's end and ended after it. A turn's event comes at its end, so
+        `events` leaves them out, though their part inside the period is Claude's time too (timeview.claude_time)."""
+        return self._loader.turns_past_end(self.period, self.sessions)
+
+    @cached_property
     def snapshots(self) -> list[Snapshot]:
         """Never filtered: the limits are the account's."""
         return self._loader.snapshots(self._days)
@@ -311,6 +318,8 @@ _TOOLS_SQL = ("SELECT session_id, ts, tool, mcp_server, detail, bash_category, i
               "decision_source, agent_kind FROM tool_calls WHERE ts >= ? AND ts < ? ORDER BY ts, rowid")
 _EVENTS_SQL = ("SELECT session_id, ts, kind, name, value, detail, agent_kind FROM events "
                "WHERE ts >= ? AND ts < ? ORDER BY ts, rowid")
+_TURNS_PAST_END_SQL = ("SELECT session_id, ts, kind, name, value, detail, agent_kind FROM events "
+                       "WHERE ts >= ? AND ts <= ? AND kind = 'turn' AND ts - value < ? ORDER BY ts, rowid")
 _SNAPSHOTS_SQL = ("SELECT ts, session_id, model, five_hour_pct, five_hour_resets, seven_day_pct, seven_day_resets, "
                   "cost_usd, context_pct FROM limit_snapshots WHERE ts >= ? AND ts < ? ORDER BY ts, session_id")
 _HISTORY_SQL = "SELECT ts, project FROM history_entries WHERE kind = 'prompt' AND ts >= ? AND ts < ?"
@@ -408,6 +417,24 @@ class _Loader:
                              agent_kind))
                 for sid, ts, kind, name, value, detail, agent_kind in self._rows(_EVENTS_SQL, start, end)
                 if keep(sid)]
+
+    def turns_past_end(self, period: Period, sessions: dict[str, Session]) -> list[Event]:
+        """The turns of these sessions (a Dataset's: open during the period, filters applied) that began before the
+        period's end and whose event comes after it. That event is a record of its session, so it is no later than
+        the session's last record: when no session went on past the end, as when the period ends today, nothing is
+        read. Each has the local day it ended on; one that no date can be made of is left out."""
+        end = period.end.timestamp()
+        last = max((s.last_ts for s in sessions.values() if s.last_ts >= end), default=None)
+        if last is None:
+            return []
+        found: list[Event] = []
+        project_of, cleaned = self.project_by_session.get, self.cleaned
+        for sid, ts, kind, name, value, detail, agent_kind in self._rows(_TURNS_PAST_END_SQL, end, last, end):
+            day = safe_local_day(ts, self.tz)
+            if sid in sessions and day is not None:
+                found.append(Event._make((ts, day, sid, project_of(sid), kind, cleaned[name], value, cleaned[detail],
+                                          agent_kind)))
+        return found
 
     def snapshots(self, days: _Days) -> list[Snapshot]:
         start, end, day_of = days

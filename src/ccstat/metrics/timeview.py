@@ -12,23 +12,23 @@ hour and the shares of late and weekend prompts.
   in that year is that year, whole or through its last day (--year, --period ytd); any other period has none.
 - Claude's time is the union of its turns: a turn runs from its end (when Claude Code wrote its duration) back by
   that duration, cut to its session's first and last record, and turns of parallel sessions count once. Each local
-  day takes its part, at most 24 hours, which is also never more than the sessions spanned that day. Your active time
-  is the calendar's 'hours' (aggregate.daily_metric). Both count the turns and events of the period, so a turn that
-  ends after it does not count. Responses without a single turn mean Claude Code did not record the turns, so
-  Claude's time is not known then, which is not zero."""
+  day takes its part, at most 24 hours, which is also never more than the sessions spanned that day. A turn that
+  ends after the period counts for its part inside it (Dataset.turns_past_end), so a day's time does not depend on
+  whether the period ends with it. Your active time is the calendar's 'hours' (aggregate.daily_metric), from the
+  events of the period. Responses without a single turn mean Claude Code did not record the turns, so Claude's time
+  is not known then, which is not zero."""
 
 from __future__ import annotations
 
 import math
-from bisect import bisect_right
 from collections import Counter
 from dataclasses import dataclass, fields
 from datetime import date, datetime
+from itertools import chain
 from typing import TYPE_CHECKING, Any
 
 from ..render.export import to_jsonable
-from .aggregate import current_streak, daily_metric, longest_streak
-from .period import day_start
+from .aggregate import current_streak, daily_metric, longest_streak, merge_spans, seconds_by_day
 
 if TYPE_CHECKING:
     from .dataset import Dataset
@@ -115,11 +115,12 @@ def build_time(ds_year: Dataset, *, metric: str = "prompts") -> TimeView:
 
 
 def claude_time(ds: Dataset) -> dict[date, float]:
-    """The seconds Claude worked on each day of ds's period that it worked on, in order: the union of the period's
-    turns over all sessions, each cut to its session's records, split at local midnight and at most DAY_SECONDS a
-    day. A turn without a duration, or with one that is not a positive number, is left out."""
+    """The seconds Claude worked on each day of ds's period that it worked on, in order: the union of the turns over
+    all sessions, each cut to its session's records, split at local midnight and at most DAY_SECONDS a day. The
+    turns are those whose event is in the period and those that run past its end, for their part inside it. A turn
+    without a duration, or with one that is not a positive number, is left out."""
     turns = []
-    for event in ds.events:
+    for event in chain(ds.events, ds.turns_past_end):
         if event.kind != "turn" or event.value is None or not 0 < event.value < math.inf:
             continue
         start, end = event.ts - event.value, event.ts
@@ -128,17 +129,8 @@ def claude_time(ds: Dataset) -> dict[date, float]:
             start, end = max(start, session.first_ts), min(end, session.last_ts)
         if end > start:
             turns.append((start, end))
-    days = ds.period.days()
-    bounds = [day_start(day, ds.period.tz).timestamp() for day in days] + [ds.period.end.timestamp()]
-    seconds: dict[date, float] = {}
-    for start, end in _union(turns):
-        i = max(bisect_right(bounds, start) - 1, 0)
-        while i < len(days) and bounds[i] < end:
-            part = min(end, bounds[i + 1]) - max(start, bounds[i])
-            if part > 0:
-                seconds[days[i]] = seconds.get(days[i], 0.0) + part
-            i += 1
-    return {day: min(worked, DAY_SECONDS) for day, worked in seconds.items()}
+    return {day: min(worked, DAY_SECONDS) for day, worked in seconds_by_day(merge_spans(turns), ds.period).items()
+            if worked > 0}
 
 
 def time_to_json(tv: TimeView) -> dict[str, Any]:
@@ -150,17 +142,6 @@ def time_to_json(tv: TimeView) -> dict[str, Any]:
     doc["punch"] = [{"weekday": weekday, "hour": hour, "prompts": prompts}
                     for (weekday, hour), prompts in sorted(tv.punch.items())]
     return to_jsonable(doc)
-
-
-def _union(spans: list[tuple[float, float]]) -> list[tuple[float, float]]:
-    """The moments that any of the (start, end) spans covers, as sorted spans that do not overlap."""
-    merged: list[list[float]] = []
-    for start, end in sorted(spans):
-        if merged and start <= merged[-1][1]:
-            merged[-1][1] = max(merged[-1][1], end)
-        else:
-            merged.append([start, end])
-    return [(start, end) for start, end in merged]
 
 
 def _year(days: list[date]) -> int | None:

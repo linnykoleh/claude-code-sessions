@@ -1,6 +1,6 @@
 """Aggregates over the facts of a Dataset: money and token totals, values per day, project labels, streaks,
-percentiles, the change against the previous period, active time, each session's peak context, and the daily
-metrics that heatmaps and sparklines draw.
+percentiles, the change against the previous period, active time, spans of time merged and split between local
+days, each session's peak context, and the daily metrics that heatmaps and sparklines draw.
 
 A day outside the coverage of the sources has no value (None), which is not zero: screens draw it as 'no data'."""
 
@@ -167,6 +167,35 @@ def active_time(ts_by_stream: Mapping[str, Sequence[float]], cap: float = ACTIVE
     return sum(end - start for start, end in _active_spans(ts_by_stream, cap))
 
 
+def merge_spans(spans: Iterable[tuple[float, float]]) -> list[tuple[float, float]]:
+    """The moments that any of the (start, end) spans covers, as sorted spans that do not overlap: spans that
+    overlap or touch become one."""
+    merged: list[list[float]] = []
+    for start, end in sorted(spans):
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    return [(start, end) for start, end in merged]
+
+
+def seconds_by_day(spans: Iterable[tuple[float, float]], period: Period) -> dict[date, float]:
+    """The seconds of the (start, end) spans on each local day of the period, 0.0 on a day they miss: a span over
+    midnight is split between its days, and its parts outside the period are left out. A moment that two spans
+    share counts twice, so merge them first (merge_spans)."""
+    days = period.days()
+    bounds = [day_start(day, period.tz).timestamp() for day in days] + [period.end.timestamp()]
+    seconds = dict.fromkeys(days, 0.0)
+    for start, end in spans:
+        i = max(bisect_right(bounds, start) - 1, 0)
+        while i < len(days) and bounds[i] < end:
+            overlap = min(end, bounds[i + 1]) - max(start, bounds[i])
+            if overlap > 0:
+                seconds[days[i]] += overlap
+            i += 1
+    return seconds
+
+
 def session_peak_fill(msgs: Iterable[Msg]) -> dict[str, float]:
     """Each session's peak context as a share of its model's window, from its main-thread responses: a subagent
     works in a context of its own. Responses without a context or a known window are left out."""
@@ -210,15 +239,8 @@ def daily_metric(ds: Dataset, metric: str) -> dict[date, float | None]:
 
 def _active_spans(ts_by_stream: Mapping[str, Sequence[float]], cap: float) -> list[tuple[float, float]]:
     """The moments of activity as sorted, disjoint (start, end) spans."""
-    spans = sorted((a, min(b, a + cap)) for times in ts_by_stream.values()
-                   for a, b in pairwise(sorted(times)) if b > a)
-    merged: list[list[float]] = []
-    for start, end in spans:
-        if merged and start <= merged[-1][1]:
-            merged[-1][1] = max(merged[-1][1], end)
-        else:
-            merged.append([start, end])
-    return [(start, end) for start, end in merged]
+    return merge_spans((a, min(b, a + cap)) for times in ts_by_stream.values()
+                       for a, b in pairwise(sorted(times)) if b > a)
 
 
 def _active_seconds_by_day(ds: Dataset) -> dict[date, float]:
@@ -227,14 +249,4 @@ def _active_seconds_by_day(ds: Dataset) -> dict[date, float]:
     streams: dict[str, list[float]] = defaultdict(list)
     for fact in chain(ds.msgs, ds.prompts, ds.tools):
         streams[fact.session_id].append(fact.ts)
-    days = ds.period.days()
-    bounds = [day_start(day, ds.period.tz).timestamp() for day in days] + [ds.period.end.timestamp()]
-    seconds = dict.fromkeys(days, 0.0)
-    for start, end in _active_spans(streams, ACTIVE_GAP_CAP):
-        i = max(bisect_right(bounds, start) - 1, 0)
-        while i < len(days) and bounds[i] < end:
-            overlap = min(end, bounds[i + 1]) - max(start, bounds[i])
-            if overlap > 0:
-                seconds[days[i]] += overlap
-            i += 1
-    return seconds
+    return seconds_by_day(_active_spans(streams, ACTIVE_GAP_CAP), ds.period)

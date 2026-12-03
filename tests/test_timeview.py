@@ -23,6 +23,7 @@ from ccstat.commands._common import load_dataset, load_store, year_period
 from ccstat.context import AppContext
 from ccstat.ingest.history import import_history
 from ccstat.ingest.sync import sync
+from ccstat.metrics.aggregate import merge_spans, seconds_by_day
 from ccstat.metrics.dataset import Dataset
 from ccstat.metrics.period import parse_period
 from ccstat.metrics.timeview import TimeView, build_time, claude_time
@@ -52,10 +53,11 @@ def opus(**tokens: int) -> float:
                                              "cache_read": 0, **tokens})
 
 
-def dataset(store, since: str, until: str | None = None, *, tz=UTC, now: datetime = NOW) -> Dataset:
-    """The facts of the days from `since` through `until` (or today), counted in `tz`."""
+def dataset(store, since: str, until: str | None = None, *, tz=UTC, now: datetime = NOW,
+            project: str | None = None) -> Dataset:
+    """The facts of the days from `since` through `until` (or today), counted in `tz`, of `project` alone if given."""
     period = parse_period(period=None, since=since, until=until, now=now, tz=tz, data_start=None)
-    return Dataset.load(store, period, PRICES, with_previous=False)
+    return Dataset.load(store, period, PRICES, project=project, with_previous=False)
 
 
 def view(store, since: str, until: str | None = None, *, tz=UTC, now: datetime = NOW,
@@ -231,6 +233,18 @@ def test_the_year_of_the_view_comes_from_its_period(fake_claude, store):
     assert view(store, "2026-01-01", tz=KYIV).year == 2026
 
 
+def test_both_times_merge_their_spans_and_split_them_between_the_local_days_of_the_period():
+    assert merge_spans([(5.0, 9.0), (1.0, 3.0), (3.0, 4.0), (8.0, 12.0)]) == [(1.0, 4.0), (5.0, 12.0)]  # touching join
+    assert merge_spans([]) == []
+    period = parse_period(period=None, since="2026-10-24", until="2026-10-27", now=NOW, tz=KYIV, data_start=None)
+    start, end = period.start.timestamp(), period.end.timestamp()
+    long_day = datetime(2026, 10, 25, tzinfo=KYIV).timestamp(), datetime(2026, 10, 26, tzinfo=KYIV).timestamp()
+    spans = [(start - 600, start + 600), long_day, (end - 60, end + 60)]
+    # The parts outside the period are left out; Oct 25 is 25 hours long in Kyiv; a day without a span has zero.
+    assert seconds_by_day(spans, period) == {date(2026, 10, 24): 600.0, date(2026, 10, 25): 25 * 3600.0,
+                                             date(2026, 10, 26): 0.0, date(2026, 10, 27): 60.0}
+
+
 def test_claude_time_merges_overlapping_turns_and_caps_at_24h(fake_claude, store):
     a = fake_claude.session("/work/alpha", "a")
     a.prompt(T)
@@ -268,8 +282,29 @@ def test_claude_time_is_cut_to_its_session_and_split_at_local_midnight(fake_clau
     assert claude_time(dataset(store, "2026-11-20", "2026-11-20")) == {nov(20): 30 * 60.0}
     assert claude_time(dataset(store, "2026-11-21", tz=KYIV)) == {nov(21): 10 * 60.0, nov(22): 20 * 60.0}
     assert claude_time(dataset(store, "2026-11-22", tz=KYIV)) == {nov(22): 20 * 60.0}  # the period's part of it
+    assert claude_time(dataset(store, "2026-11-21", "2026-11-21", tz=KYIV)) == {nov(21): 10 * 60.0}  # at either end
     assert claude_time(dataset(store, "2026-11-21", "2026-11-21")) == {nov(21): 30 * 60.0}  # all of it in UTC
     assert claude_time(dataset(store, "2026-11-10", "2026-11-15")) == {}
+
+
+def test_claude_time_of_a_period_keeps_the_part_of_a_turn_that_ends_after_it(fake_claude, store):
+    f = fake_claude.session("/work/alpha", "f")
+    late = datetime(2026, 11, 20, 23, 30, tzinfo=UTC)
+    f.prompt(late)
+    f.system("turn_duration", late + 60 * MIN, durationMs=2 * 3600_000)  # says 22:30–00:30; its session's: 23:30–00:30
+    f.prompt(late + 90 * MIN)
+    f.system("turn_duration", late + 100 * MIN, durationMs=10 * 60_000)  # 01:00–01:10, after the period
+    g = fake_claude.session("/work/beta", "g")
+    g.prompt(late - 30 * MIN)
+    g.system("turn_duration", late + 45 * MIN, durationMs=75 * 60_000)  # 23:00–00:15, beside f's first turn
+    sync(store, fake_claude.root)
+
+    # The last day of a period counts what it does inside a longer one: 23:00 to midnight, the two turns once.
+    assert claude_time(dataset(store, "2026-11-20", "2026-11-20")) == {nov(20): 60 * 60.0}
+    assert claude_time(dataset(store, "2026-11-20", "2026-11-21")) == {nov(20): 60 * 60.0, nov(21): 40 * 60.0}
+    assert view(store, "2026-11-20", "2026-11-20").claude_time == 60 * 60.0
+    # The filters choose these turns as they choose the others.
+    assert claude_time(dataset(store, "2026-11-20", "2026-11-20", project="alpha")) == {nov(20): 30 * 60.0}
 
 
 # The command
