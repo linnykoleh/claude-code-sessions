@@ -42,7 +42,7 @@ class FakeTTY(io.StringIO):
 
 
 class Terminal:
-    """A pseudo-terminal whose other end the test plays: it reads all that ccstat writes and, once the whole query
+    """A pseudo-terminal whose other end the test plays: it reads all that ccs stat writes and, once the whole query
     has come, writes `answer` (None: never answers). `path` is the terminal's device, for ask_background to open."""
 
     def __init__(self, answer: bytes | None) -> None:
@@ -227,7 +227,7 @@ def test_a_screen_at_sixteen_colours_draws_its_heat_by_density(tmp_path, golden)
     env.update({"CCSTAT_NOW": "2026-12-02T12:00:00+00:00", "TERM": "xterm"})  # 16 colours
 
     def ccstat(color: str) -> str:
-        """`ccstat time` in a process of its own: rich keeps the escape codes of a style once it has printed it,
+        """`ccs stat time` in a process of its own: rich keeps the escape codes of a style once it has printed it,
         whatever the colours of the console, so printing here in 16 colours would change later tests' output."""
         flags = ["time", "--tz", "UTC", "--width", "80", "--theme", "dark", "--color", color]
         result = subprocess.run([sys.executable, "-m", "ccs", "stat", *flags], env=env, capture_output=True, text=True,

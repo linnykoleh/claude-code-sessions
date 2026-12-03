@@ -7,7 +7,7 @@ It builds the demo's Claude Code folder with make_demo (120 days to Dec 2, 2026,
 Code would keep) and a month of status-line snapshots in a temporary folder (make_data), then runs each screen as
 its command does, at 23:30 UTC on Dec 2, 2026 (late enough that the demo's last sessions have ended), in UTC, 110
 columns wide, in the dark theme and in 24-bit colour, through a console that records what it prints, and saves that
-with rich's save_svg. `ccstat session` shows the session `ccstat sessions` lists first, and `ccstat verify` leaves
+with rich's save_svg. `ccs stat session` shows the session `ccs stat sessions` lists first, and `ccs stat verify` leaves
 ccusage out, whether or not it is installed. The same code gives the same files. Nothing is read from the real
 ~/.claude. demo/stat/record_gif.py records the animated demo from the same data; draw both again together."""
 
@@ -36,14 +36,14 @@ HERE = Path(__file__).resolve().parent
 TODAY = date(2026, 12, 2)
 NOW = datetime(2026, 12, 2, 23, 30, tzinfo=UTC)
 WIDTH = 110
-# file name → the command line after `ccstat`; each also gets the flags in COMMON
+# file name → the command line after `ccs stat`; each also gets the flags in COMMON
 SCREENS = {
     "overview": [],
     "habits": ["habits"],
     "projects": ["projects"],
     "project": ["project", "payments"],
     "sessions": ["sessions"],
-    "session": ["session"],  # and the id of the session `ccstat sessions` lists first: see main()
+    "session": ["session"],  # and the id of the session `ccs stat sessions` lists first: see main()
     "code": ["code"],
     "context": ["context"],
     "tools": ["tools"],
@@ -54,7 +54,7 @@ SCREENS = {
     "verify": ["verify", "--no-ccusage"],
 }
 COMMON = ["--tz", "UTC", "--width", str(WIDTH), "--theme", "dark", "--color", "always"]
-# what ccstat reads from the environment, set here so a developer's own settings never reach the pictures
+# what ccs stat reads from the environment, set here so a developer's own settings never reach the pictures
 CLEARED = ("NO_COLOR", "FORCE_COLOR", "COLORFGBG", "COLUMNS", "CCSTAT_MUTE", "CCSTAT_DEBUG", "TZ")
 
 
@@ -66,7 +66,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="ccstat-demo-") as folder:
         root = Path(folder)
         make_data(root)
-        for name in CLEARED:  # in os.environ itself, which some parts of ccstat read
+        for name in CLEARED:  # in os.environ itself, which some parts of ccs stat read
             os.environ.pop(name, None)
         os.environ.update({"CLAUDE_CONFIG_DIR": str(root / "claude"), "CCSTAT_DATA_DIR": str(root / "data"),
                            "XDG_CACHE_HOME": str(root / "cache"), "CCSTAT_NOW": NOW.isoformat()})
@@ -74,7 +74,7 @@ def main() -> None:
         for name, flags in SCREENS.items():
             flags = [*flags, session] if name == "session" else flags
             path = args.out / f"{name}.svg"
-            render(flags + COMMON, path, title=" ".join(["ccstat", *flags]))
+            render(flags + COMMON, path, title=" ".join(["ccs", "stat", *flags]))
             print(path)
 
 
@@ -86,7 +86,7 @@ def make_data(root: Path) -> None:
 
 
 def costliest_session() -> str:
-    """The id of the session `ccstat sessions` lists first: the costliest of the last 30 days."""
+    """The id of the session `ccs stat sessions` lists first: the costliest of the last 30 days."""
     printed = io.StringIO()
     with contextlib.redirect_stdout(printed):  # --json prints the document on stdout, not on the console
         run(["sessions", "--top", "1", "--json", *COMMON], make_console(color="never", file=io.StringIO()))
@@ -94,7 +94,7 @@ def costliest_session() -> str:
 
 
 def render(argv: list[str], path: Path, *, title: str) -> None:
-    """Runs `ccstat <argv>` with a console that records it, and saves what it printed as an SVG."""
+    """Runs `ccs stat <argv>` with a console that records it, and saves what it printed as an SVG."""
     console = make_console(color="always", width=WIDTH, file=io.StringIO(), record=True,
                            env={"COLORTERM": "truecolor"})
     run(argv, console)
@@ -102,7 +102,7 @@ def render(argv: list[str], path: Path, *, title: str) -> None:
 
 
 def run(argv: list[str], console: Console) -> None:
-    """Runs `ccstat <argv>` as its command does, printing the screen on `console`."""
+    """Runs `ccs stat <argv>` as its command does, printing the screen on `console`."""
     modules = commands.discover()
     args = cli.build_parser(modules).parse_args(argv)
     module = {m.NAME: m for m in modules}[args.command or cli.DEFAULT_COMMAND]
@@ -110,14 +110,14 @@ def run(argv: list[str], console: Console) -> None:
     ctx._console = console
     try:
         if module.run(ctx, args) != 0:
-            sys.exit(f"ccstat {' '.join(argv)} failed")
+            sys.exit(f"ccs stat {' '.join(argv)} failed")
     finally:
         if ctx._store is not None:
             ctx._store.close()
 
 
 def write_snapshots(data: Path, *, until: datetime, days: int = 30, seed: int = 7) -> None:
-    """Status-line snapshots of the `days` days to `until`, as `ccstat record` writes them for a subscriber: every
+    """Status-line snapshots of the `days` days to `until`, as `ccs stat record` writes them for a subscriber: every
     two hours from 09:00 to 21:00 on three days in four. The 5-hour window fills within its windows (from 09:00,
     14:00 and 19:00), on a busy morning to 100 %; the weekly one fills through the week from Monday."""
     rng = random.Random(seed)

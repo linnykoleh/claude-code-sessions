@@ -1,4 +1,4 @@
-"""`ccstat verify`: each session's cost and lines as ccstat counts them against the totals Claude Code keeps itself
+"""`ccs stat verify`: each session's cost and lines as ccs stat counts them against the totals Claude Code keeps itself
 (its cost-state records), the spread of the ratios and the sessions that fall below the threshold the spread gives;
 when ccusage is already installed, also a day-by-day check of the cost against it, run offline with its telemetry off.
 
@@ -6,7 +6,7 @@ when ccusage is already installed, also a day-by-day check of the cost against i
 screen in 24 rows. Sessions that began before the period or go on after it are left out, and --model does not apply:
 Claude Code's totals cover every model. --top sets how many flagged sessions the screen lists; --no-ccusage skips the
 ccusage run, which can take a while; under --project it is skipped anyway, since ccusage covers every project.
-ccusage counts its days in the system's time zone, so with another --tz the days it shares with ccstat can differ at
+ccusage counts its days in the system's time zone, so with another --tz the days it shares with ccs stat can differ at
 their ends."""
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from ..metrics.verify import VerifyView
 
 NAME = "verify"
-HELP = "ccstat's cost and lines per session against Claude Code's own totals, and ccusage if installed"
+HELP = "ccs stat's cost and lines per session against Claude Code's own totals, and ccusage if installed"
 ORDER = 60
 NEEDS_DATA = True
 

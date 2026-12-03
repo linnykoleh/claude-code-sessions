@@ -1,4 +1,4 @@
-"""`ccstat verify`: the sessions compared with Claude Code's own totals (cost-state) for cost and lines, the spread of
+"""`ccs stat verify`: the sessions compared with Claude Code's own totals (cost-state) for cost and lines, the spread of
 the ratios and the flags drawn from it, the optional ccusage cross-check, the screen at 60 to 120 columns and the
 command with --json and --csv.
 
@@ -92,7 +92,7 @@ def fake_ccusage(tmp_path, monkeypatch, *, stdout="{}", exit_code=0, extra_path=
 
 
 def ledgered(fake_claude, ratios, *, project="/work/alpha", day=1, lines=(10, 2)):
-    """A session for each ratio: ccstat counts ratio × $10 of cost in it, and Claude Code $10. Returns the ids."""
+    """A session for each ratio: ccs stat counts ratio × $10 of cost in it, and Claude Code $10. Returns the ids."""
     ids = []
     for n, ratio in enumerate(ratios):
         session = fake_claude.session(project, f"s{n:02d}")
@@ -245,7 +245,7 @@ def test_lines_are_compared_with_the_last_cost_state_of_the_session(fake_claude,
             s.cost_state(1.0, lines=ledger_lines)
 
     session("same", (10, 2))
-    session("close", (101, 0))  # 1 line more than ccstat counted, 1%
+    session("close", (101, 0))  # 1 line more than ccs stat counted, 1%
     session("far", (50, 5))
     session("unknown", None)
     store = archive()
@@ -400,7 +400,7 @@ def test_ccusage_that_cannot_be_run_is_skipped_with_a_note(fake_claude, archive,
 # --- the screen ------------------------------------------------------------------------------------------------
 
 
-# What ccstat's cost is of Claude Code's in each demo session, in turn: like real data, mostly just below 1, with a
+# What ccs stat's cost is of Claude Code's in each demo session, in turn: like real data, mostly just below 1, with a
 # few sessions far below. (The demo writes cost-state totals that have nothing to do with the cost of its responses.)
 DEMO_RATIOS = [0.97, 0.96, 0.99, 0.93, 0.98, 0.91, 1.00, 0.95, 0.88, 0.97, 0.96, 0.82, 0.99, 0.94, 0.62, 0.98, 0.97,
                0.90, 1.01, 0.96, 0.95]
@@ -484,10 +484,10 @@ def test_lines_of_numbers_go_on_to_further_lines_and_cut_no_number(demo_store):
     for width, left_out, ccusage in (
             (80, ["Left out  12 reach outside the period · 12 without cost-state",
                   "          12 without a ratio"],
-             ["ccusage   120 days · ccstat $12,346 · ccusage $12,401 · 99.6%"]),
+             ["ccusage   120 days · ccs stat $12,346 · ccusage $12,401 · 99.6%"]),
             (60, ["Left out  12 reach outside the period",
                   "          12 without cost-state · 12 without a ratio"],
-             ["ccusage   120 days · ccstat $12,346 · ccusage $12,401", "          99.6%"])):
+             ["ccusage   120 days · ccs stat $12,346 · ccusage $12,401", "          99.6%"])):
         lines = [line.rstrip() for line in screen(view, width).splitlines()]
         assert max(len(line) for line in lines) <= width
         assert not any(re.search(r"[0-9]…", line) for line in lines), width
@@ -511,9 +511,9 @@ def test_the_flagged_table_drops_columns_in_order_and_never_wraps(demo_store):
             "1 more flagged, not shown (--top 4 shows all)")
         assert all(len(line) <= width for line in lines)
     assert headers[60] <= headers[80] < headers[100] <= headers[120]  # a narrower screen only loses columns
-    assert {"ID", "ccstat", "Claude", "Ratio", "Start", "Project"} <= headers[80]
-    assert {"+ccstat", "−Claude"} <= headers[100] and not {"+ccstat", "−Claude"} & headers[80]
-    assert {"ID", "ccstat", "Claude", "Ratio"} <= headers[60]  # what tells a flagged session apart stays
+    assert {"ID", "ccs", "Claude", "Ratio", "Start", "Project"} <= headers[80]
+    assert {"+ccs", "−Claude"} <= headers[100] and not {"+ccs", "−Claude"} & headers[80]
+    assert {"ID", "ccs", "Claude", "Ratio"} <= headers[60]  # what tells a flagged session apart stays
 
 
 def test_the_screen_colours_the_changed_lines_and_names_the_price_basis(demo_store):
@@ -600,7 +600,7 @@ def run_cli(capsys, monkeypatch, *argv):
 
 @pytest.fixture
 def demo_cli(tmp_path):
-    """The demo as the Claude Code folder `ccstat` reads."""
+    """The demo as the Claude Code folder `ccs stat` reads."""
     return make_demo(tmp_path / "claude", today=date(2026, 12, 2))
 
 
@@ -683,7 +683,7 @@ def test_verify_top_limits_the_flagged_rows_and_not_the_data(fake_claude, capsys
     assert len(json.loads(out)["sessions"]) == 50
 
     code, out, err = run_cli(capsys, monkeypatch, "verify", "--top", "0")
-    assert (code, out, err) == (1, "", "ccstat: --top needs a number from 1, got 0\n")
+    assert (code, out, err) == (1, "", "ccs stat: --top needs a number from 1, got 0\n")
 
 
 def test_verify_hides_project_names_with_anonymize(fake_claude, capsys, monkeypatch):
@@ -701,7 +701,7 @@ def test_verify_refuses_a_model_filter_that_would_compare_part_of_a_session(fake
     code, out, err = run_cli(capsys, monkeypatch, "verify", "--model", "opus")
 
     assert (code, out) == (1, "")
-    assert err == "ccstat: verify compares whole sessions, so --model does not apply\n"
+    assert err == "ccs stat: verify compares whole sessions, so --model does not apply\n"
 
 
 def test_verify_project_filter_compares_only_that_projects_sessions(fake_claude, capsys, monkeypatch):
@@ -745,7 +745,7 @@ def test_verify_no_ccusage_flag_leaves_ccusage_alone(fake_claude, capsys, monkey
 
     code, out, err = run_cli(capsys, monkeypatch, "verify", "--json")
     assert (code, err, log.exists()) == (0, "", True)
-    result = json.loads(out)["ccusage"]  # ccusage knows no day, and ccstat has one with cost: nothing to divide by
+    result = json.loads(out)["ccusage"]  # ccusage knows no day, and ccs stat has one with cost: nothing to divide by
     assert (result["compared_days"], [d["ratio"] for d in result["days"]]) == (0, [None])
 
 
@@ -782,7 +782,7 @@ def test_a_ccusage_with_no_day_in_common_says_so(fake_claude, capsys, monkeypatc
     code, out, err = run_cli(capsys, monkeypatch, "verify")
 
     assert (code, err) == (0, "")
-    assert out.splitlines()[-1] == "ccusage   no day to compare: it has no cost on the days ccstat has"
+    assert out.splitlines()[-1] == "ccusage   no day to compare: it has no cost on the days ccs stat has"
 
 
 def test_the_verify_model_and_command_load_no_rich():

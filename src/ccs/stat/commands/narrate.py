@@ -1,6 +1,6 @@
-"""`ccstat narrate`: a few paragraphs on the period, written by Claude through Claude Code (`claude -p`) from
-aggregates alone. The payload is JSON of numbers and of ccstat's own words: the period, the totals (lines and files
-as `ccstat code` counts them), the shares of the cost by kind of agent, by model and by effort as `ccstat models`
+"""`ccs stat narrate`: a few paragraphs on the period, written by Claude through Claude Code (`claude -p`) from
+aggregates alone. The payload is JSON of numbers and of ccs stat's own words: the period, the totals (lines and files
+as `ccs stat code` counts them), the shares of the cost by kind of agent, by model and by effort as `ccs stat models`
 splits it, the projects as P1, P2… in order of cost, the verdict, every check and the figures for information, and
 the counts of /insights when it judged some of the period's sessions. It names no project, path, title, branch,
 prompt, command, file, tool, MCP server, skill or agent type: a model the price table does not know counts as
@@ -9,12 +9,12 @@ none); a check gives its value and target, never its advice, which can name an M
 prints the payload exactly as it would be sent, and sends nothing. The flags that narrow the data are named in it,
 never their values.
 
-Without --dry-run, ccstat runs Claude Code's `claude` from PATH, in <cache>/narrate so that no project's CLAUDE.md or
+Without --dry-run, ccs stat runs Claude Code's `claude` from PATH, in <cache>/narrate so that no project's CLAUDE.md or
 settings apply, with the payload on stdin and only flags that `claude --help` lists (Claude Code 2.1.334): -p,
 --safe-mode (none of the person's customizations: their CLAUDE.md and auto-memory stay out of the request, and their
 plugins, hooks, MCP servers and skills neither load nor run; admin-managed (policy) settings and the hooks of managed
 plugins still apply, as to every call of Claude Code), --no-session-persistence (the call is not saved among the
-sessions, so ccstat never counts it), --tools "" (no tool), --strict-mcp-config (no MCP server),
+sessions, so ccs stat never counts it), --tools "" (no tool), --strict-mcp-config (no MCP server),
 --disable-slash-commands (no skill), --model sonnet, --effort low, --max-budget-usd 0.10, --output-format json, and
 --system-prompt with the text of narrate_prompt.txt, which ships beside this module (not --system-prompt-file or
 --max-turns, which `claude --help` does not list; without tools the answer takes one turn). The call uses the
@@ -55,7 +55,7 @@ SCHEMA_VERSION = 1  # of the payload
 TOP_PROJECTS = 10
 FILTERS = ("project", "model")  # the flags that narrow the data, named in the payload without their values
 EMPTY = "No Claude Code sessions in this period."
-NO_CLAUDE = ("narrate runs Claude Code's `claude`, which is not on PATH; ccstat narrate --dry-run shows what it "
+NO_CLAUDE = ("narrate runs Claude Code's `claude`, which is not on PATH; ccs stat narrate --dry-run shows what it "
              "would send")
 WAITING = "waiting for claude -p"  # on a terminal's stderr while the call runs
 _SAID = 200  # the most of an error's text that the message quotes
@@ -63,7 +63,7 @@ _SAID = 200  # the most of an error's text that the message quotes
 
 @dataclass(frozen=True)
 class Narrative:
-    """What `ccstat narrate` shows, and what its --json carries, field by field."""
+    """What `ccs stat narrate` shows, and what its --json carries, field by field."""
 
     label: str  # the period, e.g. 'last 30 days (Nov 3 – Dec 2)'
     empty: bool  # no response and no prompt in the period: nothing was sent
@@ -106,9 +106,9 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
 
 
 def build_payload(ds: Dataset, *, config_dir: Path, filtered_by: Sequence[str] = ()) -> dict[str, Any]:
-    """The aggregates that `ccstat narrate` sends: numbers and ccstat's own words, nothing of a transcript's text (see
-    the module's docstring). `filtered_by` names the flags that narrow `ds`. Reads the tables it needs and the 12 weeks
-    of the projects, and /insights' facets in `config_dir`: build it before the archive is closed."""
+    """The aggregates that `ccs stat narrate` sends: numbers and ccs stat's own words, nothing of a transcript's text
+    (see the module's docstring). `filtered_by` names the flags that narrow `ds`. Reads the tables it needs and the 12
+    weeks of the projects, and /insights' facets in `config_dir`: build it before the archive is closed."""
     from ..ingest.insights import build_insights, read_facets
     from ..metrics.checks import build_habits, cost_per_active_day
     from ..metrics.code import build_code
@@ -146,7 +146,7 @@ def build_payload(ds: Dataset, *, config_dir: Path, filtered_by: Sequence[str] =
             "files_changed": code.files_created + code.files_edited,
         },
         "previous_period": _previous(ds),
-        "cost_by_agent": _shares(total.by_agent_kind.items()),  # main, subagent, workflow: ccstat's own words
+        "cost_by_agent": _shares(total.by_agent_kind.items()),  # main, subagent, workflow: ccs stat's own words
         "cost_by_model": _shares(("other" if row.family == "other" else row.model, row.share)  # not in the table
                                  for row in build_models(ds)),
         "cost_by_effort": _shares((_effort(effort), share) for effort, share in total.by_effort.items()),
@@ -365,7 +365,7 @@ def _previous(ds: Dataset) -> dict[str, Any] | None:
 
 
 def _shares(named: Iterable[tuple[str, float | None]]) -> dict[str, float | None]:
-    """The shares of `ccstat models` (metrics.models) under the names the payload gives them, in the order they come,
+    """The shares of `ccs stat models` (metrics.models) under the names the payload gives them, in the order they come,
     rounded. The shares of one name add up; a share that is unknown (None: no price) adds nothing, so a name's share
     is None only when all of its shares are."""
     merged: dict[str, float | None] = {}
@@ -376,7 +376,7 @@ def _shares(named: Iterable[tuple[str, float | None]]) -> dict[str, float | None
 
 
 def _effort(effort: str) -> str:
-    """An effort of `ccstat models` as the payload names it: one of Claude Code's levels or UNKNOWN_EFFORT (a response
+    """An effort of `ccs stat models` as the payload names it: one of Claude Code's levels or UNKNOWN_EFFORT (a response
     that says none) as it is, and any other text of a transcript 'other'."""
     from ..metrics.models import EFFORTS, UNKNOWN_EFFORT
 

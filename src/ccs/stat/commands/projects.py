@@ -1,4 +1,4 @@
-"""`ccstat projects`: the projects of the period as a table, --json or --csv. Each row has the project's cost and
+"""`ccs stat projects`: the projects of the period as a table, --json or --csv. Each row has the project's cost and
 share of the cost, sessions, cost per session, 90th percentile of the peak context, lines added and removed, files
 changed and its cost in each of the last 12 weeks."""
 

@@ -1,4 +1,4 @@
-"""The table of `ccstat daily`, `weekly` and `monthly`: a row per day, week or month with a response, oldest first,
+"""The table of `ccs stat daily`, `weekly` and `monthly`: a row per day, week or month with a response, oldest first,
 with its input, output, cache writes, cache reads, all its tokens and its cost; with the breakdown each model's cost
 on a line of its own under the row, indented; and the total of the period on the last row, bold.
 

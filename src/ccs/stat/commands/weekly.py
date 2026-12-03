@@ -1,4 +1,4 @@
-"""`ccstat weekly`: the table of `ccstat daily` by week, Monday to Sunday, over the last 12 weeks unless --period or
+"""`ccs stat weekly`: the table of `ccs stat daily` by week, Monday to Sunday, over the last 12 weeks unless --period or
 --since says otherwise; daily.run_periods draws it."""
 
 from __future__ import annotations

@@ -1,8 +1,8 @@
 """Builds a fake Claude Code data folder with a few months of made-up work, for README screenshots, golden
-tests and trying ccstat without real data:
+tests and trying ccs stat without real data:
 
     uv run python demo/stat/make_demo.py /tmp/ccstat-demo
-    CLAUDE_CONFIG_DIR=/tmp/ccstat-demo CCSTAT_DATA_DIR=/tmp/ccstat-demo-data uv run ccstat
+    CLAUDE_CONFIG_DIR=/tmp/ccstat-demo CCSTAT_DATA_DIR=/tmp/ccstat-demo-data uv run ccs stat
 
 Like a real machine after Claude Code's cleanup, transcripts cover only the last weeks, history.jsonl covers
 every day, and stats-cache.json covers a few early months. The same seed and day give the same files. A session's
@@ -14,7 +14,7 @@ line and the README's screens use, they are what Claude Code would keep: the lis
 session and its agents, divided by the share of it the transcripts hold (Claude Code also bills calls that never
 reach them: 0.90 to 1.00 for most sessions, down to 0.60 for a few), and the lines their edits added and removed,
 counted as Claude Code counts them. Without it the totals are made up from the context and a random number, as the
-golden files of `ccstat session` (tests/golden/detail_session_*) still show; it can become the default when those
+golden files of `ccs stat session` (tests/golden/detail_session_*) still show; it can become the default when those
 are drawn again. Either way the rest of the files is the same.
 """
 
@@ -47,7 +47,7 @@ PROMPTS = ["fix the failing test", "why is this slow?", "add a unit test for the
 BASH = ["pytest -q", "npm test", "ruff check .", "make build", "git commit -m 'wip'", "git push", "ls -la",
         "git status", "go test ./...", "cargo build"]
 EFFORTS = (["max", "high", "xhigh", "medium"], [5, 3, 2, 1])
-# the shipped prices, for the totals of priced_cost_state: not what `ccstat prices update` left in this machine's
+# the shipped prices, for the totals of priced_cost_state: not what `ccs stat prices update` left in this machine's
 # cache, which a demo drawn again would bake in
 PRICES = PriceTable.bundled()
 
@@ -179,7 +179,7 @@ def _turn(s: SessionWriter, rng: random.Random, model: str, t: datetime, ctx: in
                       decision=decision, denial="user-rejected" if decision[0] == "reject" else None)
         if not is_error:
             added, removed = a, r
-            # Claude Code counts the empty line after a written text's last newline too, as ccstat does
+            # Claude Code counts the empty line after a written text's last newline too, as ccs stat does
             ledger.added += a + (1 if name == "Write" else 0)
             ledger.removed += r
     return added, removed, ctx + cw + out

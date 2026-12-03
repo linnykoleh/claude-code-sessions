@@ -10,4 +10,4 @@ Opportunities
 ▲ WATCH  spend     cache hit rate: main 97%, agents 89%
 Trend · against the previous 30 days (Oct 4 – Nov 2)
 n/a: the transcripts do not cover all of it
-The 15 checks in detail: ccstat habits without --compact
+The 15 checks in detail: ccs stat habits without --compact

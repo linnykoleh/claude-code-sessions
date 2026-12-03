@@ -1,4 +1,4 @@
-"""Tests of the price table, the cost of a request and the `ccstat prices` command."""
+"""Tests of the price table, the cost of a request and the `ccs stat prices` command."""
 
 from __future__ import annotations
 

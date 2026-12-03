@@ -1,4 +1,4 @@
-"""`ccstat prices update` and the price cache it writes, the checks a price file must pass, the width of the price
+"""`ccs stat prices update` and the price cache it writes, the checks a price file must pass, the width of the price
 table, and scripts/check_prices.py. Nothing here uses the network: a fake opener stands in for urlopen and a pasted
 page for the official pricing page. Every test has a cache folder of its own (conftest), so none reads or writes a
 real one."""
@@ -99,7 +99,7 @@ def at_fetch_day(monkeypatch):
 
 @pytest.fixture
 def network(monkeypatch):
-    """network(opener) makes `ccstat prices update` use the fake opener."""
+    """network(opener) makes `ccs stat prices update` use the fake opener."""
 
     def install(opener: FakeOpener) -> FakeOpener:
         monkeypatch.setattr(prices_command, "_urlopen", opener)
@@ -177,7 +177,7 @@ def test_update_refuses_a_row_that_fails_the_checks(row, complaint, at_fetch_day
     code, out, err = run_update(capsys)
     assert code == 1
     assert out == ""
-    assert err.startswith("ccstat: ") and "claude-opus-9-9" in err and complaint in err
+    assert err.startswith("ccs stat: ") and "claude-opus-9-9" in err and complaint in err
     assert "Traceback" not in err
     assert not cache_file().exists()  # nothing half-written
 
@@ -197,7 +197,7 @@ def test_update_says_when_the_answer_is_not_a_price_list(body, at_fetch_day, net
     network(FakeOpener(body))
     code, out, err = run_update(capsys)
     assert code == 1 and out == ""
-    assert err.startswith("ccstat: ") and LITELLM_URL in err and "Traceback" not in err
+    assert err.startswith("ccs stat: ") and LITELLM_URL in err and "Traceback" not in err
     assert not cache_file().exists()
 
 
@@ -212,7 +212,7 @@ def test_update_says_when_the_download_fails_and_keeps_the_old_cache(failure, at
     network(FakeOpener(failure))
     code, out, err = run_update(capsys)
     assert code == 1 and out == ""
-    assert err.startswith("ccstat: could not download ") and LITELLM_URL in err and "Traceback" not in err
+    assert err.startswith("ccs stat: could not download ") and LITELLM_URL in err and "Traceback" not in err
     assert cache_file().read_text(encoding="utf-8") == "kept as it was"
 
 
@@ -230,7 +230,7 @@ def test_offline_env_blocks_network(network, capsys, monkeypatch):
         monkeypatch.setenv("CCSTAT_OFFLINE", value)
         code, out, err = run_update(capsys)
         assert code == 1 and out == ""
-        assert err == (f"ccstat: CCSTAT_OFFLINE={value} is set, so ccstat does not use the network; "
+        assert err == (f"ccs stat: CCSTAT_OFFLINE={value} is set, so ccs stat does not use the network; "
                        "unset it to update the prices\n")
     assert opener.calls == []
     assert not cache_file().exists()
@@ -296,7 +296,7 @@ def test_update_follows_the_command_arguments():
 
 @pytest.mark.parametrize("module", ["ccs.stat.pricing", "ccs.stat.commands.prices"])
 def test_importing_the_pricing_code_does_not_load_the_network_code(module):
-    """`ccstat --help` imports every command, and the status line loads the price table: neither pays for urllib."""
+    """`ccs stat --help` imports every command, and the status line loads the price table: neither pays for urllib."""
     src = str(Path(ccs.stat.__file__).resolve().parents[2])
     code = f"import sys, {module}; sys.exit(1 if 'urllib.request' in sys.modules else 0)"
     result = subprocess.run([sys.executable, "-c", code], env={**os.environ, "PYTHONPATH": src}, capture_output=True,
@@ -501,7 +501,7 @@ def test_bad_cache_file_is_ignored_with_warning(text, capsys):
     assert table.models() == BUNDLED.models() and table.as_of == BUNDLED.as_of
     err = capsys.readouterr().err
     assert len(err.splitlines()) == 1  # one warning, not one per problem
-    assert err.startswith("ccstat: ignoring the price cache ") and str(path) in err
+    assert err.startswith("ccs stat: ignoring the price cache ") and str(path) in err
     assert err.endswith("; using the bundled prices\n")
     assert "Traceback" not in err
 
@@ -511,12 +511,12 @@ def test_an_unreadable_cache_file_is_ignored_with_a_warning_too(capsys):
     path.parent.mkdir(parents=True)
     path.write_bytes(b"\xff\xfe\x00")  # not UTF-8
     assert PriceTable.load().models() == BUNDLED.models()
-    assert capsys.readouterr().err.startswith("ccstat: ignoring the price cache ")
+    assert capsys.readouterr().err.startswith("ccs stat: ignoring the price cache ")
 
     path.unlink()
     path.mkdir()  # a folder where the file should be: reading it fails with an OS error
     assert PriceTable.load().models() == BUNDLED.models()
-    assert capsys.readouterr().err.startswith("ccstat: ignoring the price cache ")
+    assert capsys.readouterr().err.startswith("ccs stat: ignoring the price cache ")
 
 
 def test_the_prices_command_still_works_with_a_bad_cache(capsys):
@@ -526,7 +526,7 @@ def test_the_prices_command_still_works_with_a_bad_cache(capsys):
     assert main(["prices", "--json", "--color", "never"]) == 0
     captured = capsys.readouterr()
     assert json.loads(captured.out)["as_of"] == BUNDLED.as_of  # stdout stays clean JSON
-    assert captured.err.startswith("ccstat: ignoring the price cache ")
+    assert captured.err.startswith("ccs stat: ignoring the price cache ")
 
 
 def test_prices_shows_the_updated_table_after_an_update(at_fetch_day, network, capsys):
@@ -833,7 +833,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def poisoned_cache() -> None:
-    """A cache like the one `ccstat prices update` leaves, newer than the shipped table, with a model the table lacks
+    """A cache like the one `ccs stat prices update` leaves, newer than the shipped table, with a model the table lacks
     and a rate that differs from the shipped one."""
     update = PriceTable.from_litellm({
         "claude-opus-9-9": litellm_row(6, 30, 7.5, 12, 0.6),

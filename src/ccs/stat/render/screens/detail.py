@@ -1,8 +1,8 @@
-"""The screens of `ccstat project` and `ccstat session`: one project, or one session, in detail.
+"""The screens of `ccs stat project` and `ccs stat session`: one project, or one session, in detail.
 
 A project: the title (the project, the period and what the dollars are) and its folder; a line each for its cost
 (its share of all projects, the change against the previous period and the cost per active day), sessions, tokens,
-code and context; its cost of each day; its costliest sessions with the ids that `ccstat session` takes; the models'
+code and context; its cost of each day; its costliest sessions with the ids that `ccs stat session` takes; the models'
 shares of its cost; its tool calls; and the verdict of the habit checks on the project alone, with the results to act
 on first.
 
@@ -53,11 +53,11 @@ RESULTS = {False: 3, True: 2}  # the verdict's results listed, by --compact
 TOOLS = 6  # the session's most called tools, without --compact
 MOST_CALLED = 3  # the tools that the project's line of tool calls names
 BAR_WIDTH = 8
-ID_LENGTH = 8  # as `ccstat sessions` shows the ids
+ID_LENGTH = 8  # as `ccs stat sessions` shows the ids
 UNTITLED = "(untitled)"
 THREADS = {"main": "main thread", "subagent": "subagents", "workflow": "workflows"}
-NO_PROJECT_HINT = "ccstat projects --period all lists every project."
-NO_SESSION_HINT = "ccstat project <name> lists a project's sessions with their ids."
+NO_PROJECT_HINT = "ccs stat projects --period all lists every project."
+NO_SESSION_HINT = "ccs stat project <name> lists a project's sessions with their ids."
 
 
 def render_project_detail(view: ProjectDetail, theme: Theme, *, width: int, compact: bool = False,
@@ -254,13 +254,13 @@ def _context(view: SessionDetail, row: SessionRow) -> list[str]:
 
 
 def _ledger(view: SessionDetail, theme: Theme) -> list[str | Text]:
-    """'Claude Code $7.80 · ccstat $7.44 · ratio 0.95 · lines the same': the session's cost and lines as ccstat
+    """'Claude Code $7.80 · ccs stat $7.44 · ratio 0.95 · lines the same': the session's cost and lines as ccs stat
     counts them against Claude Code's last cost-state; why there is no comparison when there is none."""
     ledger = view.ledger
     if ledger is None:
         return [f"not compared: {view.ledger_note}"]
     parts: list[str | Text] = [f"Claude Code {fmt_usd(ledger.ledger)}",
-                               f"ccstat {fmt_usd(ledger.ours.usd, partial=ledger.ours.partial)}",
+                               f"ccs stat {fmt_usd(ledger.ours.usd, partial=ledger.ours.partial)}",
                                f"ratio {DASH if ledger.ratio is None else f'{ledger.ratio:.2f}'}"]
     if ledger.lines_ledger is not None:
         if ledger.lines_ledger == ledger.lines_ours:

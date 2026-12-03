@@ -10,7 +10,7 @@ import pytest
 
 def pytest_configure(config):
     """Test modules build their PriceTable when they are imported, before any fixture runs, and a PriceTable adds the
-    prices `ccstat prices update` left in the cache. Until the fixture below takes over, the cache is an empty folder,
+    prices `ccs stat prices update` left in the cache. Until the fixture below takes over, the cache is an empty folder,
     so a collection never reads the developer's own ~/.cache/ccstat nor warns about it."""
     config._ccstat_cache = tempfile.TemporaryDirectory(prefix="ccstat-test-cache-")
     config._ccstat_env = pytest.MonkeyPatch()

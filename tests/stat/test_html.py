@@ -1,8 +1,8 @@
-"""`ccstat html`: the screens on one page. The page loads nothing (no URL, no script, no style attribute, and a
+"""`ccs stat html`: the screens on one page. The page loads nothing (no URL, no script, no style attribute, and a
 Content-Security-Policy that admits its one style sheet by its hash), escapes every text that comes from the
 archive, shows the numbers of each command's --json, draws a day without data apart from a day of zero, gives every
 mark of a chart a tooltip and every chart a table of its numbers, follows the theme palettes in a light and a dark
-scheme, and is written where -o says (by default to ccstat's cache folder), then opened with --open."""
+scheme, and is written where -o says (by default to ccs stat's cache folder), then opened with --open."""
 
 from __future__ import annotations
 
@@ -178,16 +178,16 @@ class Page(HTMLParser):
 
 @dataclass(frozen=True)
 class Demo:
-    page: Page  # `ccstat html` of the demo
+    page: Page  # `ccs stat html` of the demo
     anonymized: Page  # the same with --anonymize
     filtered: Page  # with --project payments --model opus
     docs: dict[str, dict]  # each command's --json; 'filtered <command>' with the filters
-    printed: str  # what `ccstat html` printed
+    printed: str  # what `ccs stat html` printed
     path: Path  # the page
 
 
 def ccstat(*argv: str) -> str:
-    """What `ccstat <argv>` prints in UTC; it must exit with 0 and print nothing on stderr."""
+    """What `ccs stat <argv>` prints in UTC; it must exit with 0 and print nothing on stderr."""
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         code = main([*argv, "--tz", "UTC", "--color", "never", "--width", "80"])
@@ -221,7 +221,7 @@ def snapshots(data: Path) -> None:
 
 @pytest.fixture(scope="module")
 def demo(tmp_path_factory) -> Demo:
-    """The demo's data (120 days to Dec 2, 2026, and a month of snapshots) as `ccstat html` and each command's --json
+    """The demo's data (120 days to Dec 2, 2026, and a month of snapshots) as `ccs stat html` and each command's --json
     show it: built once for the module, in folders of its own."""
     root = tmp_path_factory.mktemp("html-demo")
     make_demo(root / "claude", today=NOW.date())
@@ -248,7 +248,7 @@ def demo(tmp_path_factory) -> Demo:
 
 @pytest.fixture
 def run(monkeypatch, capsys):
-    """run(command, *flags) → (exit code, stdout, stderr) of `ccstat <command>` in UTC at NOW."""
+    """run(command, *flags) → (exit code, stdout, stderr) of `ccs stat <command>` in UTC at NOW."""
     monkeypatch.setenv("CCSTAT_NOW", NOW.isoformat())
 
     def go(command: str, *flags: str) -> tuple[int, str, str]:
@@ -291,7 +291,7 @@ def svg_of(document: str, label: str) -> str:
 
 
 def lines_per_day(code: dict) -> list[dict[str, str]]:
-    """The rows of the table of lines per day, from `ccstat code --json`."""
+    """The rows of the table of lines per day, from `ccs stat code --json`."""
     return [{"Day": day, "+Lines": signed("+", added), f"{MINUS}Lines": signed(MINUS, removed)}
             for day, added, removed in code["daily"]]
 
@@ -457,7 +457,7 @@ def test_html_numbers_equal_json(demo):
 
 def test_the_time_section_covers_what_ccstat_time_covers_with_the_same_flags(demo, run, tmp_path):
     year = demo.docs["time"]
-    assert demo.page.text("time").startswith(f"Time · {year['label']}")  # the last 12 months, as `ccstat time`
+    assert demo.page.text("time").startswith(f"Time · {year['label']}")  # the last 12 months, as `ccs stat time`
 
     make_demo(paths.config_dir(), today=NOW.date())
     code, _, err = run("html", "-o", str(tmp_path / "week.html"), "--period", "7d")
@@ -527,7 +527,7 @@ def test_html_escapes_project_names(fake_claude: FakeClaude, run, tmp_path):
     assert "<em>&x" in [row["Model"] for row in page.rows("sessions-table")]
     assert page.rows("agents-table") == [{"Subagent type": '<b class="x">', "Agents": "1"}]
     assert any(tip.startswith(f"{HOSTILE}:") for tip in page.tooltips)  # and so in the tooltips
-    assert page.title == "ccstat · last 30 days (Nov 3 – Dec 2) · all projects"
+    assert page.title == "ccs stat · last 30 days (Nov 3 – Dec 2) · all projects"
 
 
 # No data is not zero
@@ -630,7 +630,7 @@ def test_a_browser_that_cannot_be_found_is_said_and_the_page_stays(fake_claude, 
     code, out, err = run("html", "-o", str(tmp_path / "page.html"), "--open")
 
     assert (code, out) == (0, f"Wrote {tmp_path / 'page.html'}\n")
-    assert err == "ccstat: found no browser to open the page in\n" and (tmp_path / "page.html").exists()
+    assert err == "ccs stat: found no browser to open the page in\n" and (tmp_path / "page.html").exists()
 
 
 def test_an_archive_without_data_gives_a_page_that_says_so_and_exits_zero(run, tmp_path):
@@ -683,7 +683,7 @@ def test_json_and_csv_are_for_the_other_commands(run, tmp_path):
     for flag in ("--json", "--csv"):
         code, out, err = run("html", "-o", str(tmp_path / "page.html"), flag)
         assert (code, out) == (1, "")
-        assert err == "ccstat: ccstat html writes a page: --json and --csv go with the other commands\n"
+        assert err == "ccs stat: ccs stat html writes a page: --json and --csv go with the other commands\n"
     assert not (tmp_path / "page.html").exists()
 
 

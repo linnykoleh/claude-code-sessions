@@ -1,4 +1,4 @@
-"""Sorts a Bash command line into categories (spec §6.4): test, lint, build, git_commit, git_push or other. ccstat
+"""Sorts a Bash command line into categories (spec §6.4): test, lint, build, git_commit, git_push or other. ccs stat
 keeps the categories, never the command.
 
 Quoted strings and here-documents are dropped first, so a commit message that mentions pytest is still a commit.

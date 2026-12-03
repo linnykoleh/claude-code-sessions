@@ -1,7 +1,7 @@
-"""Project rows for the overview's top projects and `ccstat projects`: cost and share, active sessions, the 90th
+"""Project rows for the overview's top projects and `ccs stat projects`: cost and share, active sessions, the 90th
 percentile of the sessions' peak context, lines and files changed, the cost of each of the 12 weeks that end with
 the period, the sort orders and --top, and labels hidden behind project-a, project-b… by cost; and the table of
-`ccstat projects` that draws them (golden files at 60 to 111 columns, --json, --csv, the empty state). No screen
+`ccs stat projects` that draws them (golden files at 60 to 111 columns, --json, --csv, the empty state). No screen
 imports another: the helpers the screens share live in render.table."""
 
 from __future__ import annotations
@@ -177,7 +177,7 @@ def test_no_projects_without_data(tmp_path):
         store.close()
 
 
-# The screen and `ccstat projects`
+# The screen and `ccs stat projects`
 
 
 def plain(renderable, width):
@@ -202,7 +202,7 @@ def line_of(text, label):
 
 @pytest.fixture
 def demo(tmp_path):
-    """The demo's 120 days as the Claude Code folder `ccstat` reads, and an archive of the same files to compare
+    """The demo's 120 days as the Claude Code folder `ccs stat` reads, and an archive of the same files to compare
     with."""
     make_demo(tmp_path / "claude", today=date(2026, 12, 2))
     archive = Store.open(tmp_path / "expected.db")

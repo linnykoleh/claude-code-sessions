@@ -1,4 +1,4 @@
-"""The plan's limits and `ccstat limits`: 5-hour blocks of the responses, anchored where they began also when that
+"""The plan's limits and `ccs stat limits`: 5-hour blocks of the responses, anchored where they began also when that
 is before the period, requests refused for each window, the windows' peaks from the status line's snapshots, the
 screen that says so when there are no snapshots, the L2 check with its rule from checks.toml and its minimum sample,
 the overview's limits line, --json and --csv with the screen's numbers, the empty state, and the screen from 60 to
@@ -74,7 +74,7 @@ def opus(**tokens: int) -> float:
 
 def snap(when: datetime, five: float | None = None, seven: float | None = None, *, five_resets: datetime | None = None,
          seven_resets: datetime | None = None, session: str = "s1") -> dict:
-    """What `ccstat record` keeps of one status-line update. Without percentages it is the update of a status line
+    """What `ccs stat record` keeps of one status-line update. Without percentages it is the update of a status line
     that gets no rate limits, as on a plan without them."""
     windows = {}
     for name, used, resets in (("five_hour", five, five_resets), ("seven_day", seven, seven_resets)):
@@ -89,7 +89,7 @@ def snap(when: datetime, five: float | None = None, seven: float | None = None, 
 
 
 def record(data: Path, snapshots) -> None:
-    """Appends the snapshots where `ccstat record` would, under the data folder `data`."""
+    """Appends the snapshots where `ccs stat record` would, under the data folder `data`."""
     for snapshot in snapshots:
         assert write_snapshot(snapshot, data, min_interval=0)
 
@@ -323,7 +323,7 @@ def test_limits_without_snapshots_say_no_percent_data(archive):
     assert (view.five_hour_full, view.seven_day_full) == (0, 0)
     assert {used for _, used in view.daily_five_hour_max + view.daily_seven_day_max} == {None}
     assert line_of(text, "Window use") == "Window use · no percentage data in this period"
-    assert "ccstat record" in text
+    assert "ccs stat record" in text
     assert line_of(text, "Limit hits") == "Limit hits · 1 refused · 5h 1 · weekly 0"  # the rest is still shown
     assert line_of(text, "5-hour blocks") == "5-hour blocks · 1 in this period"
     assert "Dec 1 09:00" in text and "%" not in text
@@ -412,7 +412,7 @@ def test_overview_shows_the_limits_line_when_there_is_data(archive):
 
 @pytest.fixture
 def run_limits(monkeypatch, capsys):
-    """run(*flags) → (exit code, stdout, stderr) of `ccstat limits` at 80 columns without colour, in UTC, at noon
+    """run(*flags) → (exit code, stdout, stderr) of `ccs stat limits` at 80 columns without colour, in UTC, at noon
     UTC on Wednesday, Dec 2, 2026."""
     monkeypatch.setenv("CCSTAT_NOW", NOW.isoformat())
 
@@ -498,7 +498,7 @@ def test_the_limits_model_and_command_load_no_rich():
 
 
 def demo_snapshots(data: Path, today: date, *, days: int = 30, seed: int = 7) -> None:
-    """Status-line snapshots of the last `days` days to `today`, as `ccstat record` writes them: every two hours from
+    """Status-line snapshots of the last `days` days to `today`, as `ccs stat record` writes them: every two hours from
     09:00 to 21:00 on three days in four, some days busier than others. The 5-hour window fills within its windows
     (from 09:00, 14:00 and 19:00), on a busy morning to 100%; the weekly one fills through the week from Monday."""
     rng = random.Random(seed)

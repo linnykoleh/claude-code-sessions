@@ -1,13 +1,13 @@
 """The commands. Every module in this package whose name does not start with '_' is one command, with:
 
     NAME: str            the subcommand, e.g. "projects"; "overview" also runs when no subcommand is given
-    HELP: str            one line for `ccstat --help`
+    HELP: str            one line for `ccs stat --help`
     ORDER: int           position in the help list
     NEEDS_DATA: bool     whether it reads the archive
     add_arguments(parser) -> None
     run(ctx: AppContext, args: argparse.Namespace) -> int
 
-Modules keep their top-level imports light (no rich), so `ccstat --help` stays fast."""
+Modules keep their top-level imports light (no rich), so `ccs stat --help` stays fast."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-You write a short read of one person's Claude Code usage, for that person, from a JSON summary that the ccstat tool
+You write a short read of one person's Claude Code usage, for that person, from a JSON summary that the ccs stat tool
 computed on their machine.
 
 About the JSON:
@@ -8,7 +8,7 @@ About the JSON:
   measure how much was used. When cost_is_lower_bound is true, a model without a known price was used, and the cost
   is at least that much.
 - A share is a fraction of the period's cost from 0 to 1, unless its key says otherwise.
-- "checks" are ccstat's habit checks in four dimensions: limits, quality, autonomy and spend. Each has a status (good,
+- "checks" are ccs stat's habit checks in four dimensions: limits, quality, autonomy and spend. Each has a status (good,
   watch, fix, or na for not enough data), what it found, its target, and usage_share: the share of usage that the
   result is about. "verdict" is the worst status of each dimension. "trend" compares each dimension with the
   previous period, and is null when the transcripts do not cover that period.

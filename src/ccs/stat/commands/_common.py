@@ -1,10 +1,10 @@
-"""What the command modules share, and `ccstat tui` with them: the synced archive, the period and the Dataset that
+"""What the command modules share, and `ccs stat tui` with them: the synced archive, the period and the Dataset that
 the flags select, the year of the calendar views, the period of the time view, the facts of one session, the theme,
 the rows a table shows, the titles of the projects and sessions tables, what the overview's title says the filters
 keep, what an empty table suggests trying, the period as --json gives it, and printing a screen, JSON or CSV.
 
 The leading '_' keeps this module out of the command list. Like the commands, it imports rich, the metrics and the
-archive only inside its functions, so `ccstat --help` stays fast."""
+archive only inside its functions, so `ccs stat --help` stays fast."""
 
 from __future__ import annotations
 

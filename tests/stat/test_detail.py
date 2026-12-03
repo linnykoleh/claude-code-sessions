@@ -1,4 +1,4 @@
-"""`ccstat project` and `ccstat session`: one project or one session in detail. The lookups (a project by its label,
+"""`ccs stat project` and `ccs stat session`: one project or one session in detail. The lookups (a project by its label,
 whole or in part, a session by the first characters of its id; several matches are an error that lists them, none is
 a message), the numbers against the tables of the other commands and --json, the screens from 60 to 120 columns and in
 24 rows, the empty states, and the commands with --json and --csv."""
@@ -333,7 +333,7 @@ def test_both_screens_with_compact_fit_a_24_row_terminal(views, golden):
 
 @pytest.fixture
 def run(monkeypatch, capsys):
-    """run(command, *flags) → (exit code, stdout, stderr) of `ccstat <command>` at 80 columns without colour, in UTC,
+    """run(command, *flags) → (exit code, stdout, stderr) of `ccs stat <command>` at 80 columns without colour, in UTC,
     at noon UTC on Wednesday, Dec 2, 2026."""
     monkeypatch.setenv("CCSTAT_NOW", NOW.isoformat())
 
@@ -460,7 +460,7 @@ def test_session_json_and_csv_carry_the_numbers_of_the_tables(fake_claude, run):
     assert line_of(screen_text, "Cost ") == "Cost        $3.54 · 14% by agents"
     assert line_of(screen_text, "Context ") == "Context     peak 15% of window · 3 turns · median 50.0K"
     assert line_of(screen_text, " " * 12 + "1 compaction") == " " * 12 + "1 compaction: auto at 612K"  # went on
-    assert line_of(screen_text, "Cost-state ") == ("Cost-state  Claude Code $3.50 · ccstat $3.54 · ratio 1.01 · "
+    assert line_of(screen_text, "Cost-state ") == ("Cost-state  Claude Code $3.50 · ccs stat $3.54 · ratio 1.01 · "
                                                    "lines the same")
     assert line_of(screen_text, "Subagents ") == "Subagents   Explore 1"
     assert line_of(screen_text, "Spend by ") == "Spend by    output 99% · cache read 1%"  # no share, no part
@@ -484,7 +484,7 @@ def test_a_session_is_found_in_the_whole_archive_unless_a_period_is_given(fake_c
     code, out, err = run("session", "s0", "--period", "30d")
     assert (code, err) == (0, "")
     assert out.splitlines() == ["Session · last 30 days (Nov 3 – Dec 2)", "No session id begins with 's0'.",
-                                "ccstat project <name> lists a project's sessions with their ids."]
+                                "ccs stat project <name> lists a project's sessions with their ids."]
 
 
 def test_a_session_without_a_response_or_prompt_says_so_and_suggests_only_what_could_help(fake_claude, run):
@@ -508,12 +508,12 @@ def test_a_session_without_a_response_or_prompt_says_so_and_suggests_only_what_c
 def test_ambiguous_names_are_errors_and_unknown_ones_get_a_message(fake_claude, run, golden):
     two_projects(fake_claude)
 
-    assert run("project", "a") == (1, "", "ccstat: 'a' matches 2 projects: alpha, beta. Give more of the name.\n")
-    assert run("session", "s") == (1, "", "ccstat: 's' matches 4 sessions: s0, s1, s2, s3. Give more of the id.\n")
+    assert run("project", "a") == (1, "", "ccs stat: 'a' matches 2 projects: alpha, beta. Give more of the name.\n")
+    assert run("session", "s") == (1, "", "ccs stat: 's' matches 4 sessions: s0, s1, s2, s3. Give more of the id.\n")
     code, out, err = run("project", "zeta")
     assert (code, err) == (0, "")
     golden("detail_project_unknown_80", out)
-    assert out.splitlines()[1:] == ["No project matches 'zeta'.", "ccstat projects --period all lists every project."]
+    assert out.splitlines()[1:] == ["No project matches 'zeta'.", "ccs stat projects --period all lists every project."]
     code, out, err = run("session", "zz")
     assert (code, err) == (0, "")
     golden("detail_session_unknown_80", out)
@@ -531,7 +531,8 @@ def test_ambiguous_names_are_errors_and_unknown_ones_get_a_message(fake_claude, 
 def test_without_a_claude_folder_both_commands_say_so_and_exit_zero(run):
     code, out, err = run("project", "alpha")
     assert (code, err) == (0, "")
-    assert out.splitlines()[1:] == ["No project matches 'alpha'.", "ccstat projects --period all lists every project."]
+    assert out.splitlines()[1:] == ["No project matches 'alpha'.",
+                                    "ccs stat projects --period all lists every project."]
     code, out, err = run("session", "abc")
     assert (code, err) == (0, "")
     assert out.splitlines()[1] == "No session id begins with 'abc'."

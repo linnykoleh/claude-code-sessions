@@ -1,13 +1,13 @@
 """The archive: one SQLite database per Claude Code folder. It holds the facts read from transcripts (never their
-text), an index of the files that were read, and the rows of ccstat's other sources. The rows of a transcript
+text), an index of the files that were read, and the rows of ccs stat's other sources. The rows of a transcript
 that disappears stay: once Claude Code cleans its transcripts up, the archive is the only copy.
 
 So opening it is careful:
-- an archive written by a newer ccstat is refused (ArchiveTooNew) and left as it is;
+- an archive written by a newer ccs stat is refused (ArchiveTooNew) and left as it is;
 - an older one is copied to <db>.bak-v<old> first, then brought up to date by the steps in MIGRATIONS;
 - a damaged one, or one whose tables lack columns this version writes (an archive from before a release), is moved
   aside to <db>.corrupt-<epoch>, never deleted, with a warning on stderr, and a new one takes its place, but only by
-  a ccstat that holds the sync lock: without it, another ccstat may be syncing into the archive;
+  a ccs stat that holds the sync lock: without it, another ccs stat may be syncing into the archive;
 - a busy one is only waited for: an error that does not show damage never sets an archive aside."""
 
 from __future__ import annotations
@@ -46,10 +46,10 @@ _DAMAGED = (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB)  # the SQLite errors 
 
 
 class ArchiveTooNew(Exception):
-    """The archive was written by a newer ccstat, whose tables this one may not know. It is left as it is."""
+    """The archive was written by a newer ccs stat, whose tables this one may not know. It is left as it is."""
 
     def __init__(self) -> None:
-        super().__init__("the archive was written by a newer ccstat; run: ccstat update")
+        super().__init__("the archive was written by a newer ccs stat; run: ccs stat update")
 
 
 class _UnknownLayout(Exception):
@@ -166,10 +166,10 @@ class Store:
     @classmethod
     def open(cls, path: Path, *, set_aside_unusable: bool = True) -> Store:
         """The archive at `path`, created with its tables when missing and migrated when older. One written by a
-        newer ccstat raises ArchiveTooNew and is left as it is. One that is damaged or of an unknown layout is set
-        aside (see set_aside) and a new one is opened in its place; with `set_aside_unusable` False, which a ccstat
+        newer ccs stat raises ArchiveTooNew and is left as it is. One that is damaged or of an unknown layout is set
+        aside (see set_aside) and a new one is opened in its place; with `set_aside_unusable` False, which a ccs stat
         that does not hold the sync lock passes, it stays where it is and the error that showed the problem is
-        raised: another ccstat may be syncing into it."""
+        raised: another ccs stat may be syncing into it."""
         paths.private_dir(path.parent)
         if not set_aside_unusable:
             return cls._open(path)
@@ -356,7 +356,7 @@ def set_aside(path: Path, problem: str) -> Path:
             os.replace(f"{path}{suffix}", f"{aside}{suffix}")
         except FileNotFoundError:
             pass
-    print(f"ccstat: the archive {problem}; moved it to {aside} and started a new one", file=sys.stderr)
+    print(f"ccs stat: the archive {problem}; moved it to {aside} and started a new one", file=sys.stderr)
     return aside
 
 
@@ -378,7 +378,7 @@ def _version(conn: sqlite3.Connection) -> int | None:
 
 def _migrate(conn: sqlite3.Connection, path: Path) -> None:
     """Brings the archive at `path` to SCHEMA_VERSION in one transaction, after a copy of it to <db>.bak-v<old>.
-    The version is read again once the write lock is held, as another ccstat may have migrated it meanwhile."""
+    The version is read again once the write lock is held, as another ccs stat may have migrated it meanwhile."""
     conn.execute("BEGIN IMMEDIATE")
     try:
         old = _version(conn)

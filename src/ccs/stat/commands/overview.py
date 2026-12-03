@@ -1,9 +1,9 @@
-"""`ccstat`, or `ccstat overview`: the main screen. The last 30 days, or the period the flags pick, in six tiles,
+"""`ccs stat`, or `ccs stat overview`: the main screen. The last 30 days, or the period the flags pick, in six tiles,
 the cost of each day, a calendar of the last 12 months, the top projects, the models and the spend by kind of token.
 
 --metric picks what the calendar counts; --json prints the same numbers; --compact fits a 24-row terminal;
 --anonymize hides the project names; --no-advice leaves out the verdict of the habit checks. An archive without data
-gets a message that says where ccstat looked."""
+gets a message that says where ccs stat looked."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ DEFAULT_METRIC = "prompts"
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     from ..metrics.aggregate import METRICS
 
-    # Without defaults, so that a value given before the subcommand (`ccstat --metric cost overview`) is kept.
+    # Without defaults, so that a value given before the subcommand (`ccs stat --metric cost overview`) is kept.
     parser.add_argument("--metric", choices=METRICS, default=argparse.SUPPRESS,
                         help=f"what the calendar counts per day (default: {DEFAULT_METRIC})")
     parser.add_argument("--no-advice", action="store_true", default=argparse.SUPPRESS,
@@ -35,7 +35,7 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
     from ._common import emit_json, load_dataset, load_store, overview_scope, show, theme_for, year_period
 
     if getattr(args, "csv", False):
-        raise ValueError("the overview has no table to print as CSV: use --json, or --csv with ccstat projects")
+        raise ValueError("the overview has no table to print as CSV: use --json, or --csv with ccs stat projects")
     store = load_store(ctx)
     try:  # the overview reads the tables it needs as it is built, so build it before the archive is closed
         ds = load_dataset(ctx, args, store)
@@ -56,7 +56,7 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
 
 
 def _scope(args: argparse.Namespace) -> str:
-    """The former name of _common.overview_scope, which `ccstat html` imports; overview_scope is the one to call."""
+    """The former name of _common.overview_scope, which `ccs stat html` imports; overview_scope is the one to call."""
     from ._common import overview_scope
 
     return overview_scope(args)

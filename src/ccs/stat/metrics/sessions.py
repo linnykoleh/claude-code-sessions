@@ -1,13 +1,13 @@
 """Session rows: for each session with at least one response or prompt in the period its start, project, title, main
 model, duration, prompts, cost, peak context, lines added and removed, and the share of its cost that subagents and
-workflows spent. `ccstat sessions` draws the top of these rows.
+workflows spent. `ccs stat sessions` draws the top of these rows.
 
 Everything counts the facts of the period only, as the project rows do: a session that began before the period
 starts, for these rows, at its first response or prompt in it, and its duration runs from there to its last one.
 The duration is wall-clock time, so a session left open overnight is long. A session's project is the project of
 its first fact in the period; every fact of a session carries the project the archive gives the session (the
 working directory of its earliest record), so it is the same whatever the period. --anonymize replaces titles with
-session-a, session-b… in order of cost, and project names with the labels `ccstat projects --anonymize` gives."""
+session-a, session-b… in order of cost, and project names with the labels `ccs stat projects --anonymize` gives."""
 
 from __future__ import annotations
 
@@ -123,7 +123,7 @@ def _main_model(msgs: list[Msg]) -> str | None:
 
 
 def _hidden_projects(ds: Dataset) -> dict[str | None, str]:
-    """Project path → 'project-a', 'project-b'…: the names `ccstat projects --anonymize` gives the projects of the
+    """Project path → 'project-a', 'project-b'…: the names `ccs stat projects --anonymize` gives the projects of the
     period (those with a response, prompt or edit in it), by the same rank (projects.cost_rank)."""
     spent: dict[str | None, list[Msg]] = defaultdict(list)
     for m in ds.msgs:

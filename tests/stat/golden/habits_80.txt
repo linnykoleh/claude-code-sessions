@@ -75,7 +75,7 @@ Checks · docs pages under https://code.claude.com/docs/en/
 Info · figures without a status
 F1  work rhythm        20 of 30 days · longest streak 6 · busiest 09:00
                        weekends 9.2%
-    see ccstat time
+    see ccs stat time
 F2  parallel sessions  1.2% of active time with 2+ sessions · up to 2 at once
     in one checkout? give each a worktree: claude -w
     best-practices#run-sessions-in-parallel

@@ -1,7 +1,7 @@
-"""`ccstat sync`: brings the archive up to date and prints nothing, for a Claude Code hook that keeps the archive
+"""`ccs stat sync`: brings the archive up to date and prints nothing, for a Claude Code hook that keeps the archive
 fresh between runs. `-v` prints what the sync did. --refresh reads every transcript again; the rows of transcripts
-that are gone stay either way. When another ccstat is syncing the archive, it waits LOCK_WAIT seconds at most and
-then does nothing: a hook must not hold Claude Code up, and the other ccstat reads the same files."""
+that are gone stay either way. When another ccs stat is syncing the archive, it waits LOCK_WAIT seconds at most and
+then does nothing: a hook must not hold Claude Code up, and the other ccs stat reads the same files."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ NAME = "sync"
 HELP = "update the archive without printing anything (for a hook)"
 ORDER = 95
 NEEDS_DATA = True
-LOCK_WAIT = 2.0  # seconds to wait for another ccstat's sync of the archive
+LOCK_WAIT = 2.0  # seconds to wait for another ccs stat's sync of the archive
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -31,7 +31,7 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
     else:
         synced = try_sync_archive(ctx, LOCK_WAIT)
         if synced is None:
-            done = "the archive was not synced: another ccstat is updating it"
+            done = "the archive was not synced: another ccs stat is updating it"
         else:
             store, report = synced
             store.close()

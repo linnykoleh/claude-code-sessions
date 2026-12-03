@@ -1,4 +1,4 @@
-"""Context and cache, `ccstat context`: the sessions' peak context in bins of their model's window, the turns of every
+"""Context and cache, `ccs stat context`: the sessions' peak context in bins of their model's window, the turns of every
 thread with the shares above 200K and 400K, the compactions, the base context of each project, the cache hit rate of
 the main thread and of its agents, the cache rebuilt after a break by the TTL its request asked for and what that
 cost (the rebuilds check A2 judges, by the same rule, and its share written as A2 writes it), --json and --csv with
@@ -305,7 +305,7 @@ def test_the_rebuilds_share_reads_as_check_a2_writes_it(dataset, monkeypatch, sh
 
 @pytest.fixture
 def run_context(monkeypatch, capsys):
-    """run(*flags) → (exit code, stdout, stderr) of `ccstat context` at 80 columns without colour, in UTC, at noon
+    """run(*flags) → (exit code, stdout, stderr) of `ccs stat context` at 80 columns without colour, in UTC, at noon
     UTC on Wednesday, Dec 2, 2026."""
     monkeypatch.setenv("CCSTAT_NOW", NOW.isoformat())
 

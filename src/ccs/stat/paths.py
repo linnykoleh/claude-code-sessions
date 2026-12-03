@@ -1,4 +1,4 @@
-"""Where ccstat reads Claude Code's data and keeps its own archive, cache, snapshots and imports. What ccstat keeps
+"""Where ccs stat reads Claude Code's data and keeps its own archive, cache, snapshots and imports. What ccs stat keeps
 of the person's sessions (the archive, its lock, the snapshots, the HTML page) holds their titles, project folders and
 the paths of changed files, so the folders made for it and its files are the person's alone (private_dir,
 private_opener), whatever the umask lets other users read."""
@@ -10,8 +10,8 @@ import os
 from collections.abc import Mapping
 from pathlib import Path
 
-PRIVATE_DIR = 0o700  # a folder ccstat makes for its data
-PRIVATE_FILE = 0o600  # a file that holds what ccstat keeps of the sessions
+PRIVATE_DIR = 0o700  # a folder ccs stat makes for its data
+PRIVATE_FILE = 0o600  # a file that holds what ccs stat keeps of the sessions
 
 
 def private_dir(folder: Path) -> Path:
@@ -39,7 +39,7 @@ def config_dir(env: Mapping[str, str] = os.environ) -> Path:
 
 
 def data_dir(env: Mapping[str, str] = os.environ) -> Path:
-    """ccstat's own durable data: $CCSTAT_DATA_DIR, else $XDG_DATA_HOME/ccstat, else ~/.local/share/ccstat."""
+    """ccs stat's own durable data: $CCSTAT_DATA_DIR, else $XDG_DATA_HOME/ccstat, else ~/.local/share/ccstat."""
     if env.get("CCSTAT_DATA_DIR"):
         return Path(env["CCSTAT_DATA_DIR"]).expanduser()
     base = env.get("XDG_DATA_HOME")
@@ -47,7 +47,7 @@ def data_dir(env: Mapping[str, str] = os.environ) -> Path:
 
 
 def cache_dir(env: Mapping[str, str] = os.environ) -> Path:
-    """Data ccstat can rebuild at any time: $XDG_CACHE_HOME/ccstat, else ~/.cache/ccstat."""
+    """Data ccs stat can rebuild at any time: $XDG_CACHE_HOME/ccstat, else ~/.cache/ccstat."""
     base = env.get("XDG_CACHE_HOME")
     return (Path(base).expanduser() if base else _home(env) / ".cache") / "ccstat"
 
@@ -59,7 +59,7 @@ def archive_path(config: Path, data: Path) -> Path:
 
 
 def statusline_dir(data: Path) -> Path:
-    """Snapshots of the status line that `ccstat record` appends, one file per month."""
+    """Snapshots of the status line that `ccs stat record` appends, one file per month."""
     return data / "statusline"
 
 

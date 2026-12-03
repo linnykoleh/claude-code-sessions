@@ -1,4 +1,4 @@
-"""`ccstat narrate`: the payload of aggregates that would go to the model, which --dry-run prints and which names no
+"""`ccs stat narrate`: the payload of aggregates that would go to the model, which --dry-run prints and which names no
 project, path, title, prompt, command or file (the projects are P1, P2… by cost); the call to `claude -p` with safe
 flags alone, the payload on its stdin (a fake `claude`, alone on PATH, records both, so no test spends a token); the
 answer kept by the hash of the call; and a missing `claude`, a failed call and a period without data, each without a
@@ -78,7 +78,7 @@ def claude(tmp_path, monkeypatch) -> FakeClaudeCli:
 
 @pytest.fixture
 def run(monkeypatch, capsys):
-    """run(*flags) → (exit code, stdout, stderr) of `ccstat narrate` over the 7 days to Dec 2, 2026, in UTC, at 80
+    """run(*flags) → (exit code, stdout, stderr) of `ccs stat narrate` over the 7 days to Dec 2, 2026, in UTC, at 80
     columns without colour."""
     monkeypatch.setenv("CCSTAT_NOW", NOW.isoformat())
 
@@ -191,7 +191,7 @@ def test_the_payload_splits_the_cost_as_ccstat_models_does_and_counts_the_code_a
     assert payload["cost_by_effort"] == {"max": round(by_effort["max"], 3), "high": 0.0,
                                          "other": round(by_effort["secret-effort"], 3),
                                          "unknown": round(by_effort["unknown"], 3)}
-    assert list(payload["cost_by_effort"]) == ["max", "high", "other", "unknown"]  # in the order of ccstat models
+    assert list(payload["cost_by_effort"]) == ["max", "high", "other", "unknown"]  # in the order of ccs stat models
     assert [(row["model"], row["family"], row["share"]) for row in models["models"]] == [
         ("claude-opus-5-5", "opus", 1.0), ("claude-secret-model-9", "other", None)]
     assert payload["cost_by_model"] == {"claude-opus-5-5": 1.0, "other": None}  # no price: no share to give
@@ -296,19 +296,19 @@ def test_narrate_without_claude_says_what_to_do(fake_claude, claude, run, monkey
     code, out, err = run()
 
     assert (code, out) == (1, "")
-    assert err == ("ccstat: narrate runs Claude Code's `claude`, which is not on PATH; "
-                   "ccstat narrate --dry-run shows what it would send\n")
+    assert err == ("ccs stat: narrate runs Claude Code's `claude`, which is not on PATH; "
+                   "ccs stat narrate --dry-run shows what it would send\n")
 
 
 def test_a_failed_call_is_one_line_and_is_not_kept(fake_claude, claude, run):
     secret_week(fake_claude)
     failures = [
         ({"stdout": "", "stderr": "error: unknown option '--effort'\n", "code": 1},
-         "ccstat: claude -p failed (exit 1): error: unknown option '--effort'\n"),
+         "ccs stat: claude -p failed (exit 1): error: unknown option '--effort'\n"),
         ({"text": "Exceeded the budget\x1b[0m", "is_error": True, "subtype": "error_max_budget_usd"},
-         "ccstat: claude -p failed: error_max_budget_usd: Exceeded the budget\ufffd[0m\n"),
-        ({"stdout": "Not logged in"}, "ccstat: claude -p gave no answer in JSON\n"),
-        ({"text": None}, "ccstat: claude -p gave no answer in JSON\n"),
+         "ccs stat: claude -p failed: error_max_budget_usd: Exceeded the budget\ufffd[0m\n"),
+        ({"stdout": "Not logged in"}, "ccs stat: claude -p gave no answer in JSON\n"),
+        ({"text": None}, "ccs stat: claude -p gave no answer in JSON\n"),
     ]
 
     for reply, message in failures:

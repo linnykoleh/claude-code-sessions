@@ -1,4 +1,4 @@
-"""Imports the status-line snapshots that `ccstat record` appends to `<data>/statusline/YYYY-MM.jsonl` into the
+"""Imports the status-line snapshots that `ccs stat record` appends to `<data>/statusline/YYYY-MM.jsonl` into the
 archive. Claude Code shows the official 5-hour and 7-day limit percentages only to the status line, so these
 snapshots are their only history.
 

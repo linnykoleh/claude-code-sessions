@@ -1,6 +1,6 @@
 Limits · last 30 days (Nov 3 – Dec 2) · cost = API-equivalent at list price
 Window use · no percentage data in this period
-pipe your status line's JSON to ccstat record to keep them
+pipe your status line's JSON to ccs stat record to keep them
 Limit hits · 4 refused · 5h 3 · weekly 1
 1 ┤█     █               █      █
   │█     █               █      █

@@ -22,7 +22,7 @@ def test_version_flag_prints_version(capsys):
     with pytest.raises(SystemExit) as exit_info:
         cli.main(["--version"])
     assert exit_info.value.code == 0
-    assert capsys.readouterr().out.strip() == f"ccstat {__version__}"
+    assert capsys.readouterr().out.strip() == f"ccs stat {__version__}"
 
 
 def test_no_subcommand_runs_overview_command(monkeypatch):
@@ -48,7 +48,7 @@ def test_errors_print_one_line_without_traceback(monkeypatch, capsys):
     monkeypatch.setattr(commands, "discover", lambda: [fake_command("overview", boom)])
     assert cli.main([]) == 1
     err = capsys.readouterr().err
-    assert err == "ccstat: the archive is locked\n"
+    assert err == "ccs stat: the archive is locked\n"
 
 
 def test_debug_env_shows_the_traceback(monkeypatch):

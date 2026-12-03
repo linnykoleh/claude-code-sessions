@@ -1,4 +1,4 @@
-"""The time view and `ccstat time`: the calendar of a year in each metric, prompts by local weekday and hour, active
+"""The time view and `ccs stat time`: the calendar of a year in each metric, prompts by local weekday and hour, active
 days, streaks and the most active day, Claude's time beside your active time, the edges of a year and the nights the
 clocks change, the year a period is, the empty state, the --json and --csv output and its flags, and the screen at
 60 to 120 columns, in the units of each metric and over a leap year."""
@@ -312,7 +312,7 @@ def test_claude_time_of_a_period_keeps_the_part_of_a_turn_that_ends_after_it(fak
 
 @pytest.fixture
 def run_time(monkeypatch, capsys):
-    """run(*flags) → (exit code, stdout, stderr) of `ccstat time` at 80 columns without colour, in UTC, at noon
+    """run(*flags) → (exit code, stdout, stderr) of `ccs stat time` at 80 columns without colour, in UTC, at noon
     UTC on Sunday, Nov 22, 2026."""
     monkeypatch.setenv("CCSTAT_NOW", NOW.isoformat())
 
@@ -402,8 +402,8 @@ def test_time_takes_a_year_a_period_and_a_metric(fake_claude, run_time):
     assert "cost = API-equivalent at list price" in screen and "Cost per day · $0.00+ in all" in screen
 
     assert run_time("--year", "2025", "--since", "2025-03-01") == (
-        1, "", "ccstat: --year cannot be combined with --since\n")
-    assert run_time("--year", "2027") == (1, "", "ccstat: --year needs a year from 1 to 2026, got 2027\n")
+        1, "", "ccs stat: --year cannot be combined with --since\n")
+    assert run_time("--year", "2027") == (1, "", "ccs stat: --year needs a year from 1 to 2026, got 2027\n")
 
 
 def test_claude_time_stands_beside_your_active_time(fake_claude, store, run_time):
@@ -473,7 +473,7 @@ def test_the_time_model_and_command_load_no_rich():
 
 @pytest.fixture(scope="module")
 def demo(tmp_path_factory) -> dict[str, TimeView]:
-    """The demo's 120 days through Dec 2, 2026, synced and loaded as `ccstat time` does it, in UTC: the time view
+    """The demo's 120 days through Dec 2, 2026, synced and loaded as `ccs stat time` does it, in UTC: the time view
     of the last 12 months by prompts and by cost."""
     root = tmp_path_factory.mktemp("demo")
     make_demo(root / "claude", today=date(2026, 12, 2))

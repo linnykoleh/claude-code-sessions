@@ -1,8 +1,8 @@
-"""`ccstat code`: the lines added and removed on each day, in each project and by each kind of agent, the files created
-and edited, the web pages fetched and the searches run, the commits, pushes and pull requests, the dollars per 100
-lines changed, --json and --csv with the numbers of the screen, --anonymize, the empty state, the two-sided bars of
+"""`ccs stat code`: the lines added and removed on each day, in each project and by each kind of agent, the files
+created and edited, the web pages fetched and the searches run, the commits, pushes and pull requests, the dollars per
+100 lines changed, --json and --csv with the numbers of the screen, --anonymize, the empty state, the two-sided bars of
 the days in colour and without, and the screen from 60 to 120 columns and in 24 rows. The no-data test covers
-`ccstat tools` too."""
+`ccs stat tools` too."""
 
 from __future__ import annotations
 
@@ -104,7 +104,7 @@ def archive(tmp_path):
 
 @pytest.fixture
 def run(monkeypatch, capsys):
-    """run(command, *flags) → (exit code, stdout, stderr) of `ccstat <command>` at 80 columns without colour, in UTC,
+    """run(command, *flags) → (exit code, stdout, stderr) of `ccs stat <command>` at 80 columns without colour, in UTC,
     at noon UTC on Wednesday, Dec 2, 2026."""
     monkeypatch.setenv("CCSTAT_NOW", NOW.isoformat())
 
@@ -162,7 +162,7 @@ def test_code_lines_match_edit_rows(archive):
                                     sum(e.removed for e in edits if e.day == day))
     assert view.by_project == [("alpha", 9, 3, 3), ("beta", 6, 1, 2)]  # most lines changed first
     assert [(row.label, row.lines_added, row.lines_removed, row.files) for row in build_projects(ds, sort="lines")
-            if row.lines_added or row.lines_removed] == view.by_project  # as `ccstat projects` counts them
+            if row.lines_added or row.lines_removed] == view.by_project  # as `ccs stat projects` counts them
     assert view.by_agent_kind == {"main": (7, 2), "subagent": (2, 1), "workflow": (6, 1)}
     # new.py was created; w.py too as far as anyone can tell, since a Write without its result looks like one.
     assert (view.files_created, view.files_edited) == (2, 3)

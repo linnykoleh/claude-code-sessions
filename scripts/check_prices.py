@@ -1,16 +1,16 @@
-"""Checks the price table shipped with ccstat (src/ccs/stat/pricing/prices.json) against the official pricing page.
+"""Checks the price table shipped with ccs stat (src/ccs/stat/pricing/prices.json) against the official pricing page.
 
     uv run python scripts/check_prices.py              # downloads the Markdown of the page
     uv run python scripts/check_prices.py --page FILE  # reads a saved copy of it
 
-It is a maintainer's and CI's check, not part of ccstat: the page is read here and never at run time, because its
+It is a maintainer's and CI's check, not part of ccs stat: the page is read here and never at run time, because its
 tables are keyed by display names. For each row of the page's "Model pricing" table it compares the five rates
 (input, output, 5-minute and 1-hour cache write, cache read) with the table's model of that display name, the Haiku
 rows "for prompts over N tokens" with the model's long-prompt tier, and each row of the "Fast mode pricing" table
 with the model's fast rates. It reports a rate that differs, and a model the page has and the table lacks (a new
 model: add it to prices.json). A model only the table has is not reported: retired models leave the page and stay in
 transcripts. Fast rates the table keeps for a model the page no longer lists are historical, so they are not
-reported either. It compares the shipped table alone, never the cache that `ccstat prices update` writes.
+reported either. It compares the shipped table alone, never the cache that `ccs stat prices update` writes.
 
 Exit code 0: every row that could be compared matches. 1: a difference, listed on stdout. 2: the page could not be
 read or has changed shape (no "Model pricing" table, no price column), which says so on stderr.
@@ -177,7 +177,7 @@ def compare(table: PriceTable, page: str) -> tuple[int, list[str]]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Compare ccstat's bundled prices with the official pricing page.")
+    parser = argparse.ArgumentParser(description="Compare ccs stat's bundled prices with the official pricing page.")
     parser.add_argument("--page", metavar="FILE", help="a saved copy of the page's Markdown (default: download it)")
     args = parser.parse_args(argv)
     try:

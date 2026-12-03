@@ -1,11 +1,11 @@
-"""`ccstat project <name>`: one project over the last 30 days, or the period the flags pick. Its cost with its share of
-all projects and the change against the previous period, sessions, tokens, code and context; its cost of each day;
-its costliest sessions with their ids, for `ccstat session`; the models' shares of its cost; its tool calls; and the
+"""`ccs stat project <name>`: one project over the last 30 days, or the period the flags pick. Its cost with its share
+of all projects and the change against the previous period, sessions, tokens, code and context; its cost of each day;
+its costliest sessions with their ids, for `ccs stat session`; the models' shares of its cost; its tool calls; and the
 verdict of the habit checks on the project alone, with the results to act on first.
 
-The name is the project's label as `ccstat projects` shows it, whole or in part, whatever the case; a name that
+The name is the project's label as `ccs stat projects` shows it, whole or in part, whatever the case; a name that
 several labels hold is an error that names them, and one that none holds gets a message. --json prints the whole
-view, the numbers of the other commands' tables for this project; --csv prints its sessions as `ccstat sessions`
+view, the numbers of the other commands' tables for this project; --csv prints its sessions as `ccs stat sessions`
 does; --compact fits the screen in 24 rows; --anonymize hides the project's name and folder and the sessions'
 titles; --no-advice leaves out the verdict."""
 
@@ -24,8 +24,8 @@ NEEDS_DATA = True
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("name", help="the project's name as ccstat projects shows it, or part of it")
-    # Without a default, so that `ccstat --no-advice project …` keeps the flag the main parser took.
+    parser.add_argument("name", help="the project's name as ccs stat projects shows it, or part of it")
+    # Without a default, so that `ccs stat --no-advice project …` keeps the flag the main parser took.
     parser.add_argument("--no-advice", action="store_true", default=argparse.SUPPRESS,
                         help="leave out the verdict of the habit checks and its advice")
 

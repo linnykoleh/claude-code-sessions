@@ -1,4 +1,4 @@
-"""Model rows for `ccstat models`: each model of the period's responses with its family in the price table, its cost
+"""Model rows for `ccs stat models`: each model of the period's responses with its family in the price table, its cost
 and share of the cost, its tokens, and how its cost splits by effort and by kind of agent (the main thread, subagents
 and workflows); and the same for all models together.
 

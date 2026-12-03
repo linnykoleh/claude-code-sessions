@@ -1,12 +1,12 @@
 Verify · last 30 days (Nov 3 – Dec 2)
 
-Cost      ccstat $71.02 of Claude Code's $75.47 (94.1%)
+Cost      ccs stat $71.02 of Claude Code's $75.47 (94.1%)
 Ratio     median 0.960 · p10 0.880 · p90 0.990
 Compared  42 sessions · 4 flagged below 0.850
 Lines     23 match exactly · 6 within 2% · 13 differ
 Left out  1 reach outside the period
 
-Cost ratio per session, ccstat ÷ Claude Code
+Cost ratio per session, ccs stat ÷ Claude Code
   under 0.70  ██▉                          2   5%
   0.70–0.80                                0   0%
   0.80–0.90   █████▊                       4  10%
@@ -15,17 +15,17 @@ Cost ratio per session, ccstat ÷ Claude Code
   over 1.03                                0   0%
 
 Flagged: ratio below 0.850, lowest first
-Start         Project   ID        ccstat  Claude Code  Ratio
+Start         Project    ID          ccs  Claude Code  Ratio
 ────────────────────────────────────────────────────────────
-Nov 26 19:28  payment…  00000000   $1.56        $2.52  0.620
-Nov 11 13:39  payment…  00000000   $0.43        $0.69  0.620
-Nov 9 16:49   payment…  00000000   $2.26        $2.75  0.820
-Nov 24 21:54  payment…  00000000   $1.56        $1.91  0.820
-API-equivalent at list price · ratio: ccstat ÷ Claude Code
+Nov 26 19:28  payments…  00000000  $1.56        $2.52  0.620
+Nov 11 13:39  payments…  00000000  $0.43        $0.69  0.620
+Nov 9 16:49   payments…  00000000  $2.26        $2.75  0.820
+Nov 24 21:54  payments…  00000000  $1.56        $1.91  0.820
+API-equivalent at list price · ratio: ccs stat ÷ Claude Code
 
 Claude Code bills some calls that never reach the
 transcripts, such as background calls on a small model, so
-ccstat reads lower than Claude Code and a ratio under 1 is
+ccs stat reads lower than Claude Code and a ratio under 1 is
 normal. A session is flagged when it falls below the lowest
 tenth of the spread, or below 0.85 when that is lower.
 ccusage is not installed

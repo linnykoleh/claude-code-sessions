@@ -1,4 +1,4 @@
-"""When you work, for `ccstat time`: every day of a period in one metric for the calendar, prompts by local weekday
+"""When you work, for `ccs stat time`: every day of a period in one metric for the calendar, prompts by local weekday
 and hour, active days and streaks, the most active day, the time Claude worked beside your active time, the busiest
 hour and the shares of late and weekend prompts.
 
@@ -40,7 +40,7 @@ DAY_SECONDS = 24 * 3600.0  # the most Claude can work in a day, also on the day 
 
 @dataclass(frozen=True)
 class TimeView:
-    """What `ccstat time` shows, and what its --json carries, field by field (time_to_json writes the punch card
+    """What `ccs stat time` shows, and what its --json carries, field by field (time_to_json writes the punch card
     as rows)."""
 
     label: str  # the period: '2026', or 'last 12 months (Dec 3, 2025 – Dec 2, 2026)'

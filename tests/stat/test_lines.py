@@ -24,7 +24,7 @@ def test_patch_with_odd_hunks_counts_what_it_can():
 
 def test_text_lines_count_a_final_newline_as_one_more_line_as_claude_code_does():
     # Claude Code's own ledger (cost-state) counts the newlines of a written text plus one. Counting the same way
-    # makes ccstat's totals agree with it: on real data, exact in 242 of 252 sessions against 150 with splitlines().
+    # makes ccs stat's totals agree with it: on real data, exact in 242 of 252 sessions against 150 with splitlines().
     assert count_text_lines("") == 0
     assert count_text_lines("one") == 1
     assert count_text_lines("one\n") == 2

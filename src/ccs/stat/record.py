@@ -1,4 +1,4 @@
-"""`ccstat record`: keeps one numbers-only snapshot of Claude Code's status-line JSON.
+"""`ccs stat record`: keeps one numbers-only snapshot of Claude Code's status-line JSON.
 
 Claude Code hands the official 5-hour and 7-day limit percentages (and its own cost figure) only to the status
 line and stores them nowhere, so a snapshot is the only history of them. The status line runs this on every
@@ -7,7 +7,7 @@ metrics), appends a single line to `<data>/statusline/YYYY-MM.jsonl` and always 
 garbage on stdin to a full disk, is swallowed so the status line never notices it.
 
 `CCSTAT_DEBUG` works differently here than in the other commands: `ccs.stat.cli.main` re-raises the exception for
-a debugger, but this command only prints one line `ccstat record: <error>` to stderr and still exits 0, because
+a debugger, but this command only prints one line `ccs stat record: <error>` to stderr and still exits 0, because
 a status line that breaks or prints a traceback is worse than a snapshot that is lost.
 
 A snapshot holds ids, times and numbers. The status line also sends paths and a transcript location; they are
@@ -172,5 +172,5 @@ def main(argv: list[str]) -> int:
             write_snapshot(snapshot, paths.data_dir())
     except Exception as error:  # the status line must never notice a failure here
         if os.environ.get("CCSTAT_DEBUG"):
-            print(f"ccstat record: {error}", file=sys.stderr)
+            print(f"ccs stat record: {error}", file=sys.stderr)
     return 0

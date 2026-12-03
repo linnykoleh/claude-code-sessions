@@ -1,5 +1,5 @@
 """The sessions table: the rows build_sessions makes (period facts, sorts, --top, hidden names), the screen that
-draws them at 60 to 120 columns, its empty state, and `ccstat sessions` with --json and --csv."""
+draws them at 60 to 120 columns, its empty state, and `ccs stat sessions` with --json and --csv."""
 
 from __future__ import annotations
 
@@ -272,7 +272,7 @@ def demo_store(tmp_path):
 
 @pytest.fixture
 def demo_cli(tmp_path):
-    """The demo as the Claude Code folder `ccstat` reads."""
+    """The demo as the Claude Code folder `ccs stat` reads."""
     return make_demo(tmp_path / "claude", today=date(2026, 12, 2))
 
 
@@ -476,7 +476,7 @@ def test_sessions_command_prints_the_screen(fake_claude, store, capsys, monkeypa
     assert max(len(line) for line in out.splitlines()) <= 80  # a pipe is 80 columns
 
     code, out, err = run_cli(capsys, monkeypatch, "sessions", "--top", "0")
-    assert (code, out, err) == (1, "", "ccstat: --top needs a number from 1, got 0\n")
+    assert (code, out, err) == (1, "", "ccs stat: --top needs a number from 1, got 0\n")
 
 
 def test_hidden_names_reach_the_screen_json_and_csv(fake_claude, store, capsys, monkeypatch):

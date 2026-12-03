@@ -1,4 +1,4 @@
-"""The screen of `ccstat verify`: ccstat's cost and lines against Claude Code's own totals for the sessions of the
+"""The screen of `ccs stat verify`: ccs stat's cost and lines against Claude Code's own totals for the sessions of the
 period, the spread of the cost ratios (a bar for each of six bins, with its count and share), the sessions that fall
 below the flag threshold, and, when ccusage is installed, its day-by-day check.
 
@@ -29,9 +29,9 @@ if TYPE_CHECKING:
 
 ID_LENGTH = 8
 BAR_WIDTH = 30
-NOTES = [("Ratio", "ratio: ccstat ÷ Claude Code"), ("+ccstat", "lines: ccstat's count, then Claude Code's")]
+NOTES = [("Ratio", "ratio: ccs stat ÷ Claude Code"), ("+ccs", "lines: ccs stat's count, then Claude Code's")]
 EXPLANATION = ("Claude Code bills some calls that never reach the transcripts, such as background calls on a small "
-               "model, so ccstat reads lower than Claude Code and a ratio under 1 is normal. A session is flagged "
+               "model, so ccs stat reads lower than Claude Code and a ratio under 1 is normal. A session is flagged "
                "when it falls below the lowest tenth of the spread, or below 0.85 when that is lower.")
 _LABEL = 10  # the width of the summary's labels
 
@@ -80,7 +80,7 @@ def _summary(view: VerifyView, theme: Theme, width: int) -> list[Text]:
     lines = _lines("Compared", ["none of the sessions has a ratio to compare"], theme, width)
     if view.compared:
         lines = [
-            *_lines("Cost", [f"ccstat {fmt_usd(view.total_ours)} of Claude Code's {fmt_usd(view.total_ledger)} "
+            *_lines("Cost", [f"ccs stat {fmt_usd(view.total_ours)} of Claude Code's {fmt_usd(view.total_ledger)} "
                              f"({fmt_pct(view.total_ratio, 1)})"], theme, width),
             *_lines("Ratio", [f"median {fmt_ratio(view.median)}", f"p10 {fmt_ratio(view.p10)}",
                               f"p90 {fmt_ratio(view.p90)}"], theme, width),
@@ -121,7 +121,7 @@ def _spread(view: VerifyView, theme: Theme, width: int) -> list[RenderableType]:
     for b, label, count, share in zip(view.histogram, labels, counts, shares, strict=True):
         grid.add_row(label, Bar(b.count, most, bar, style=theme.accent), count, share,
                      Text("within 3%" if (b.low, b.high) == (0.97, 1.03) else "", style=theme.muted))
-    return [Text("Cost ratio per session, ccstat ÷ Claude Code", style="bold", no_wrap=True, overflow="ellipsis"),
+    return [Text("Cost ratio per session, ccs stat ÷ Claude Code", style="bold", no_wrap=True, overflow="ellipsis"),
             grid]
 
 
@@ -134,7 +134,7 @@ def _flagged(view: VerifyView, theme: Theme, width: int, top: int) -> list[Rende
         Column.of("Start", [_start(row) for row in rows], drop=2),
         Column.of("Project", [row.project for row in rows], narrowest=8, cap=20, drop=3),
         Column.of("ID", [row.session_id[:ID_LENGTH] for row in rows]),
-        Column.of("ccstat", [fmt_usd(row.ours.usd, partial=row.ours.partial) for row in rows], right=True),
+        Column.of("ccs", [fmt_usd(row.ours.usd, partial=row.ours.partial) for row in rows], right=True),
         Column.of("Claude Code", [fmt_usd(row.ledger) for row in rows], right=True),
         Column.of("Ratio", [fmt_ratio(row.ratio) for row in rows], right=True),
         *_lines_columns(rows, theme, drop=1),
@@ -151,7 +151,7 @@ def _flagged(view: VerifyView, theme: Theme, width: int, top: int) -> list[Rende
 
 
 def _lines_columns(rows: Sequence[VerifyRow], theme: Theme, *, drop: int) -> list[Column]:
-    """Lines added and removed as ccstat counts them, then as Claude Code does: four right-aligned columns whose
+    """Lines added and removed as ccs stat counts them, then as Claude Code does: four right-aligned columns whose
     digits line up. Totals that Claude Code did not give show '—' on its side."""
     ours = [row.lines_ours for row in rows]
     ledger = [row.lines_ledger for row in rows]
@@ -160,8 +160,8 @@ def _lines_columns(rows: Sequence[VerifyRow], theme: Theme, *, drop: int) -> lis
         return Column.of(header, [_count(sign, n, style, theme) for n in values], right=True, drop=drop)
 
     return [
-        column("+ccstat", "+", theme.added, [added for added, _ in ours]),
-        column(f"{MINUS}ccstat", MINUS, theme.removed, [removed for _, removed in ours]),
+        column("+ccs", "+", theme.added, [added for added, _ in ours]),
+        column(f"{MINUS}ccs", MINUS, theme.removed, [removed for _, removed in ours]),
         column("+Claude", "+", theme.added, [None if given is None else given[0] for given in ledger]),
         column(f"{MINUS}Claude", MINUS, theme.removed, [None if given is None else given[1] for given in ledger]),
     ]
@@ -184,8 +184,8 @@ def _ccusage(view: VerifyView, theme: Theme, width: int, compact: bool) -> list[
                                                           overflow="ellipsis")]
     found = view.ccusage
     if not found["compared_days"]:
-        return _lines("ccusage", ["no day to compare: it has no cost on the days ccstat has"], theme, width)
-    lines = _lines("ccusage", [fmt_count(found["compared_days"], "day"), f"ccstat {fmt_usd(found['total_ours'])}",
+        return _lines("ccusage", ["no day to compare: it has no cost on the days ccs stat has"], theme, width)
+    lines = _lines("ccusage", [fmt_count(found["compared_days"], "day"), f"ccs stat {fmt_usd(found['total_ours'])}",
                                f"ccusage {fmt_usd(found['total_ccusage'])}", fmt_pct(found["total_ratio"], 1)],
                    theme, width)
     if not compact:

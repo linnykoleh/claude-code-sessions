@@ -1,10 +1,10 @@
-"""The verification view: each session's cost and lines as ccstat counts them against the totals Claude Code keeps
+"""The verification view: each session's cost and lines as ccs stat counts them against the totals Claude Code keeps
 itself (the last cost-state record of the session), the spread of those ratios, the sessions that stand out from it,
 and, when ccusage is installed, a day-by-day check of the cost against it.
 
 Only sessions that lie wholly inside the period are compared: a session that began before it, or goes on after it,
 has part of its cost outside the Dataset, so its ratio would only measure the cut. Claude Code's total covers every
-model, so the view cannot be narrowed to one (`ccstat verify` refuses --model); --project is fine. A session whose
+model, so the view cannot be narrowed to one (`ccs stat verify` refuses --model); --project is fine. A session whose
 cost is a lower bound (a model without a price, on either side) has no ratio and is left out of the spread.
 
 Transcripts do not hold every call Claude Code bills, so ratios below 1 are normal. The spread says how normal: a
@@ -13,7 +13,7 @@ instead of a fixed share, which would flag most sessions.
 
 ccusage runs only when it is already on PATH, as `ccusage daily --json --offline` with its telemetry switched off;
 any failure skips it with a note. It also covers every project, so a view narrowed with --project does not use it: its
-cost would be set against the cost of one project. ccstat never installs it. The cost-state rows are read from the
+cost would be set against the cost of one project. ccs stat never installs it. The cost-state rows are read from the
 archive, so build the view before the store is closed."""
 
 from __future__ import annotations
@@ -235,12 +235,12 @@ def _ccusage(ds: Dataset, env: Mapping[str, str] | None) -> tuple[dict[str, Any]
 
 
 def compare_days(ds: Dataset, daily: list[Any]) -> dict[str, Any]:
-    """ccstat's cost per day against the rows of ccusage's daily table ({"date" or "period": "YYYY-MM-DD",
+    """ccs stat's cost per day against the rows of ccusage's daily table ({"date" or "period": "YYYY-MM-DD",
     "totalCost": …}; rows of other agents are left out), for the days of the period that the transcripts cover and
     either side has a cost on. Days count as ccusage counts them, in the system's time zone. The result:
 
         days            [{day, ours, ccusage, ratio, partial}…]: ratio is None without a cost of ccusage's, and
-                        partial says that ccstat had a model without a price that day
+                        partial says that ccs stat had a model without a price that day
         compared_days   the days with a ratio and no unpriced model; the totals and close_days count these
         total_ours, total_ccusage, total_ratio
         close_days      the compared days within half a percent of ccusage's cost"""
@@ -280,7 +280,7 @@ def _day_of(row: dict[str, Any]) -> date | None:
 
 def _is_claude_only(row: dict[str, Any]) -> bool:
     """False for a row that counts another agent's usage: ccusage 20 reads many agents, and its 'all' row for a day
-    lists the ones it adds up in metadata.agents. Those days hold more than ccstat counts, so they are left out."""
+    lists the ones it adds up in metadata.agents. Those days hold more than ccs stat counts, so they are left out."""
     metadata = row.get("metadata")
     agents = metadata.get("agents") if isinstance(metadata, dict) else None
     return row.get("agent", "claude") in ("all", "claude") and (

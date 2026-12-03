@@ -1,4 +1,4 @@
-"""Checks ccstat's archive against an independent count over the real transcripts. Prints aggregates only:
+"""Checks ccs stat's archive against an independent count over the real transcripts. Prints aggregates only:
 never a prompt, a response, a command or a path inside a project.
 
     uv run python scripts/check_tokens.py            # reads $CLAUDE_CONFIG_DIR or ~/.claude

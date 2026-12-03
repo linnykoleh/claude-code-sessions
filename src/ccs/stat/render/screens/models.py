@@ -1,4 +1,4 @@
-"""The screen of `ccstat models`: two tables of the period's models, costliest first, each closed by the row of all
+"""The screen of `ccs stat models`: two tables of the period's models, costliest first, each closed by the row of all
 models in bold. The first has each model's cost, its share of the cost of all models as a number and a bar in the
 colour of its family (the overview's), its tokens, and the shares of its cost that the main thread, subagents and
 workflows spent; the second, under 'Effort', the shares of its cost at each effort level that was used, the highest

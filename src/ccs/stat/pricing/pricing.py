@@ -8,9 +8,9 @@ rules `cost` follows, so a screen that splits a cost or counts fast mode agrees 
 
 Every table, the shipped one or a file, passes the same checks: five positive rates per tier, a cache read below the
 input rate, no model twice, and a ValueError in words for anything else. `PriceTable.load()` is the shipped table with
-the models of the cache that `ccstat prices update` writes on top (`PriceTable.merged`, `from_litellm`): the cache adds
-the models the table lacks, and gives the rates of the ones it has only when it is newer than the table. A cache that
-fails the checks is ignored with one warning. This module only reads and writes that file; the download is the
+the models of the cache that `ccs stat prices update` writes on top (`PriceTable.merged`, `from_litellm`): the cache
+adds the models the table lacks, and gives the rates of the ones it has only when it is newer than the table. A cache
+that fails the checks is ignored with one warning. This module only reads and writes that file; the download is the
 command's, so the module does not touch the network.
 
 This module does not import rich: the status-line hook and the ingest code load it."""
@@ -234,7 +234,7 @@ def _describe(model_id: str) -> tuple[str, str]:
 
 
 def cache_path(env: Mapping[str, str] = os.environ) -> Path:
-    """Where `ccstat prices update` keeps what it downloaded: prices-litellm.json in the cache folder."""
+    """Where `ccs stat prices update` keeps what it downloaded: prices-litellm.json in the cache folder."""
     return paths.cache_dir(env) / CACHE_NAME
 
 
@@ -358,7 +358,7 @@ class PriceTable:
             return table
         except (OSError, ValueError) as error:  # JSONDecodeError and UnicodeDecodeError are ValueErrors
             reason = " ".join(str(error).split()) or error.__class__.__name__
-            print(f"ccstat: ignoring the price cache {source}: {reason}; using the bundled prices", file=sys.stderr)
+            print(f"ccs stat: ignoring the price cache {source}: {reason}; using the bundled prices", file=sys.stderr)
             return table
         return table.merged(update)
 

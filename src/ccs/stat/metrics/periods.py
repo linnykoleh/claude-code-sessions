@@ -1,5 +1,5 @@
-"""Period rows for `ccstat daily`, `weekly` and `monthly`: the tokens of each kind and the cost of each local day, week
-(Monday to Sunday) or calendar month of the period that has a response, oldest first; with the breakdown, each
+"""Period rows for `ccs stat daily`, `weekly` and `monthly`: the tokens of each kind and the cost of each local day,
+week (Monday to Sunday) or calendar month of the period that has a response, oldest first; with the breakdown, each
 model's cost in it; and the total of the rows, which is the period's, since every response falls in one row.
 
 A row counts the days of the period inside its unit, so the first and last week or month may count only part of

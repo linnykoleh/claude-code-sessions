@@ -1,6 +1,6 @@
-"""`ccstat daily`: the tokens of each kind and the cost of each day of the last 30 days, or of the period the flags
-pick, as a table that ends with the period's total, --json or --csv; --breakdown adds each model's cost. `ccstat
-weekly` and `ccstat monthly` draw the same table by week (Monday to Sunday) and by calendar month, over the last 12
+"""`ccs stat daily`: the tokens of each kind and the cost of each day of the last 30 days, or of the period the flags
+pick, as a table that ends with the period's total, --json or --csv; --breakdown adds each model's cost. `ccs stat
+weekly` and `ccs stat monthly` draw the same table by week (Monday to Sunday) and by calendar month, over the last 12
 weeks and the last 12 months unless --period or --since says otherwise; this module holds what the three share.
 
 --json prints the rows and their total, --csv the rows; --compact fits the screen in 24 rows with the newest rows."""
@@ -33,7 +33,7 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
 
 
 def run_periods(ctx: AppContext, args: argparse.Namespace, unit: str) -> int:
-    """`ccstat daily`, `weekly` or `monthly`: the table of `unit` (day, week or month)."""
+    """`ccs stat daily`, `weekly` or `monthly`: the table of `unit` (day, week or month)."""
     from ..metrics.periods import build_periods, periods_total
     from ._common import emit_csv, emit_json, empty_hint, load_dataset, load_store, period_summary, show, theme_for
 

@@ -10,8 +10,8 @@ same as when one process does it all. Where a pool cannot start or breaks down, 
 A file whose facts hold a value SQLite refuses, which the parser did not foresee, is left out of the archive with a
 line on stderr that names it, and the next sync tries it again; the other files of its batch are stored all the same.
 
-One ccstat syncs an archive at a time, holding `<db>.lock`; another one waits up to 30 s for it, then reads the
-archive as it is and never sets it aside, as the first one may be syncing into it (`ccstat sync`, a hook, waits 2 s
+One ccs stat syncs an archive at a time, holding `<db>.lock`; another one waits up to 30 s for it, then reads the
+archive as it is and never sets it aside, as the first one may be syncing into it (`ccs stat sync`, a hook, waits 2 s
 and does nothing). On a file system that cannot lock, the sync goes on without the lock.
 
 Known limits of a rewrite:
@@ -54,7 +54,7 @@ POOL_MIN_FILES = 8  # from this many files to read, a pool of processes parses t
 POOL_MAX_WORKERS = 8
 POOL_MAX_CHUNK = 32  # files sent to a parser process at once, at most
 WRITE_BATCH = 64  # files written in one transaction
-LOCK_WAIT = 30.0  # seconds a sync waits for another ccstat's sync of the same archive
+LOCK_WAIT = 30.0  # seconds a sync waits for another ccs stat's sync of the same archive
 PROGRESS_MIN_FILES = 50  # a terminal shows a progress line when more files than this need reading
 # A value SQLite refuses to store: a text UTF-8 cannot encode, an int beyond 64 bits, a type it has no column type
 # for. Never a DatabaseError, which can show a damaged archive, and that must still set the archive aside.
@@ -122,14 +122,14 @@ def open_synced_store(ctx: AppContext) -> Store:
 def sync_archive(ctx: AppContext) -> tuple[Store, SyncReport | None]:
     """Opens the archive of ctx's Claude Code folder and brings it up to date (see try_sync_archive). Returns the
     archive and the report of its transcripts' sync, which is None when nothing was synced: with --no-sync, or when
-    another ccstat held the archive for LOCK_WAIT seconds, after which the archive is read as it is. Opened so,
-    without the lock, an archive that is damaged or of an unknown layout is not set aside, as another ccstat may be
+    another ccs stat held the archive for LOCK_WAIT seconds, after which the archive is read as it is. Opened so,
+    without the lock, an archive that is damaged or of an unknown layout is not set aside, as another ccs stat may be
     syncing into it: the error that showed the problem is raised."""
     if not getattr(ctx.args, "no_sync", False):
         synced = try_sync_archive(ctx, LOCK_WAIT)
         if synced is not None:
             return synced
-        print("ccstat: another ccstat is updating the archive; reading it as it is", file=sys.stderr)
+        print("ccs stat: another ccs stat is updating the archive; reading it as it is", file=sys.stderr)
     return Store.open(paths.archive_path(ctx.config_dir, ctx.data_dir), set_aside_unusable=False), None
 
 
@@ -137,7 +137,7 @@ def try_sync_archive(ctx: AppContext, wait: float) -> tuple[Store, SyncReport] |
     """Opens the archive of ctx's Claude Code folder and brings it up to date while holding its sync lock: the
     transcripts (every one again with --refresh), then what is new in the prompt history, the stats cache (and the
     copies of it in the imports folder) and the status-line snapshots. Returns the archive and the report of its
-    transcripts' sync; None, having opened nothing, when another ccstat held the lock for `wait` seconds. Damage that
+    transcripts' sync; None, having opened nothing, when another ccs stat held the lock for `wait` seconds. Damage that
     shows only while syncing sets the archive aside, as opening does, and the sync starts over in a new one."""
     path = paths.archive_path(ctx.config_dir, ctx.data_dir)
     with _sync_lock(path, wait) as free:
@@ -187,7 +187,7 @@ def _acquire(fd: int, wait: float) -> bool:
                 return False
             time.sleep(0.05)
         except OSError as exc:
-            print(f"ccstat: cannot lock the archive ({exc.strerror or exc}); syncing it without the lock",
+            print(f"ccs stat: cannot lock the archive ({exc.strerror or exc}); syncing it without the lock",
                   file=sys.stderr)
             return True
 
@@ -285,7 +285,7 @@ def _write_file(store: Store, tf: TranscriptFile, facts: FileFacts, head_hash: s
         with store.savepoint():
             store.write_file(tf, facts, head_hash, rewrite=rewrite)
     except _UNSTORABLE as exc:
-        print(f"ccstat: skipped {tf.path}: it holds a value the archive cannot store ({exc})", file=sys.stderr)
+        print(f"ccs stat: skipped {tf.path}: it holds a value the archive cannot store ({exc})", file=sys.stderr)
         return False
     return True
 

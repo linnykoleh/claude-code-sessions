@@ -1,7 +1,7 @@
-"""Once Claude Code cleans its transcripts up the archive is the only copy, so ccstat is careful with it: an archive
-from a newer ccstat is refused and left as it is, a migration copies the archive first, the columns of each schema
+"""Once Claude Code cleans its transcripts up the archive is the only copy, so ccs stat is careful with it: an archive
+from a newer ccs stat is refused and left as it is, a migration copies the archive first, the columns of each schema
 version are pinned so that changing them takes a new version and a migration, a damaged archive or one from before a
-release is moved aside (never deleted) and built anew, but only by a ccstat that holds the sync lock, a busy archive
+release is moved aside (never deleted) and built anew, but only by a ccs stat that holds the sync lock, a busy archive
 is never taken for a damaged one, and --refresh never drops the rows of vanished transcripts."""
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from ccs.stat.ingest.sync import open_synced_store, sync
 from ccs.stat.paths import archive_path
 
 T = datetime(2026, 11, 20, 10, 0, tzinfo=UTC)
-NEWER = "the archive was written by a newer ccstat; run: ccstat update"
+NEWER = "the archive was written by a newer ccs stat; run: ccs stat update"
 
 
 def context(**flags) -> AppContext:
@@ -73,7 +73,7 @@ def test_newer_archive_is_refused_with_clear_message(fake_claude, capsys):
         Store.open(path)
     assert str(refused.value) == NEWER
     assert cli.main(["sync"]) == 1
-    assert capsys.readouterr().err == f"ccstat: {NEWER}\n"
+    assert capsys.readouterr().err == f"ccs stat: {NEWER}\n"
 
     conn = sqlite3.connect(path)
     try:  # left as it was: not synced into, not migrated, not set aside
@@ -198,8 +198,8 @@ def test_corrupt_archive_is_set_aside_and_rebuilt(fake_claude, capsys):
 
     [aside] = copies_set_aside(path)
     assert aside.read_bytes() == junk
-    assert capsys.readouterr().err == (f"ccstat: the archive is damaged (file is not a database); moved it to {aside} "
-                                       "and started a new one\n")
+    assert capsys.readouterr().err == (f"ccs stat: the archive is damaged (file is not a database); moved it to "
+                                       f"{aside} and started a new one\n")
 
 
 def test_an_archive_is_set_aside_with_its_log_and_never_over_another(tmp_path, monkeypatch, capsys):
@@ -214,7 +214,7 @@ def test_an_archive_is_set_aside_with_its_log_and_never_over_another(tmp_path, m
         f"archive.db.corrupt-1800000000{n}{suffix}" for n in ("", "-2") for suffix in ("", "-wal", "-shm", "-journal"))
     assert Path(f"{path}.corrupt-1800000000-wal").read_bytes() == b"log"  # the first one is still there
     assert Path(f"{path}.corrupt-1800000000-2-wal").read_bytes() == b"loglog"
-    assert capsys.readouterr().err.count("ccstat: the archive is damaged (test); moved it to ") == 2
+    assert capsys.readouterr().err.count("ccs stat: the archive is damaged (test); moved it to ") == 2
 
 
 def damage_every_table_but_meta(path: Path) -> None:
@@ -277,7 +277,7 @@ def test_an_archive_of_an_unknown_layout_is_set_aside_and_rebuilt(fake_claude, c
         store.close()
 
     assert len(copies_set_aside(path)) == 1
-    assert f"ccstat: the archive has an unknown layout ({reason}); moved it to " in capsys.readouterr().err
+    assert f"ccs stat: the archive has an unknown layout ({reason}); moved it to " in capsys.readouterr().err
 
 
 def count_tables(path: Path) -> int:
@@ -298,7 +298,7 @@ def test_an_unusable_archive_is_set_aside_once_and_the_work_tried_again_on_a_new
 
     [aside] = copies_set_aside(path)
     assert aside.read_bytes() == junk
-    assert capsys.readouterr().err.startswith("ccstat: the archive is damaged (file is not a database); moved it to ")
+    assert capsys.readouterr().err.startswith("ccs stat: the archive is damaged (file is not a database); moved it to ")
 
     attempts = []
 
@@ -320,7 +320,7 @@ def test_an_unusable_archive_is_set_aside_once_and_the_work_tried_again_on_a_new
     assert len(attempts) == 3 and len(copies_set_aside(path)) == 2
 
 
-@pytest.mark.parametrize("unlocked", ["--no-sync", "another ccstat holds the lock"])
+@pytest.mark.parametrize("unlocked", ["--no-sync", "another ccs stat holds the lock"])
 def test_an_archive_is_never_set_aside_without_the_sync_lock(fake_claude, monkeypatch, unlocked):
     fake_claude.session().assistant(T, output=5)
     path = the_archive()

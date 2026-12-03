@@ -1,4 +1,4 @@
-"""Tests for `ccstat record`: the status-line recorder that keeps numbers only and never fails the status line."""
+"""Tests for `ccs stat record`: the status-line recorder that keeps numbers only and never fails the status line."""
 
 from __future__ import annotations
 
@@ -242,7 +242,7 @@ def test_throttle_state_forgets_sessions_that_have_been_quiet_for_a_day(tmp_path
 
 
 def test_the_snapshots_and_the_folders_made_for_them_are_the_persons_alone(tmp_path):
-    """Under the usual umask, which lets every user read, a data folder and a statusline folder that ccstat makes are
+    """Under the usual umask, which lets every user read, a data folder and a statusline folder that ccs stat makes are
     0700 and the snapshots and the throttle state 0600; a data folder that is there keeps its mode."""
     def mode(path: Path) -> int:
         return stat.S_IMODE(path.stat().st_mode)
@@ -318,7 +318,7 @@ def test_debug_mode_says_why_nothing_was_recorded_but_still_exits_zero(tmp_path,
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(statusline_payload())))
     assert main([]) == 0
     out, err = capsys.readouterr()
-    assert out == "" and err.startswith("ccstat record: ")
+    assert out == "" and err.startswith("ccs stat record: ")
 
 
 def test_record_does_not_import_rich_nor_the_session_list(tmp_path):

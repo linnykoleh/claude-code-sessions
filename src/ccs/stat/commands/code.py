@@ -1,4 +1,4 @@
-"""`ccstat code`: what Claude changed and shipped over the last 30 days, or the period the flags pick. The lines added
+"""`ccs stat code`: what Claude changed and shipped over the last 30 days, or the period the flags pick. The lines added
 and removed with the files and the dollars per 100 lines, the lines of each day as two-sided bars, the share of the
 lines by the main thread, subagents and workflows, the commits, pushes and pull requests, the web pages fetched and
 the projects with the most lines changed.

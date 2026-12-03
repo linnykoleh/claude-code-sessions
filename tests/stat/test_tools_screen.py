@@ -1,6 +1,6 @@
-"""`ccstat tools`: the calls of each tool with their errors and the calls refused permission, the MCP servers, the
+"""`ccs stat tools`: the calls of each tool with their errors and the calls refused permission, the MCP servers, the
 skills, the subagents by type, the workflow runs with their agents, tokens and cost, --json and --csv with the numbers
-of the screen, and the screen from 60 to 120 columns and in 24 rows. The empty state is tested with `ccstat code`'s in
+of the screen, and the screen from 60 to 120 columns and in 24 rows. The empty state is tested with `ccs stat code`'s in
 test_code.py."""
 
 from __future__ import annotations
@@ -105,7 +105,7 @@ def archive(tmp_path):
 
 @pytest.fixture
 def run(monkeypatch, capsys):
-    """run(*flags) → (exit code, stdout, stderr) of `ccstat tools` at 80 columns without colour, in UTC, at noon UTC
+    """run(*flags) → (exit code, stdout, stderr) of `ccs stat tools` at 80 columns without colour, in UTC, at noon UTC
     on Wednesday, Dec 2, 2026."""
     monkeypatch.setenv("CCSTAT_NOW", NOW.isoformat())
 

@@ -1,4 +1,4 @@
-"""`ccstat tools`: how Claude used its tools over the last 30 days, or the period the flags pick. The calls with their
+"""`ccs stat tools`: how Claude used its tools over the last 30 days, or the period the flags pick. The calls with their
 errors and the calls refused permission, the most called tools, the MCP servers, the skills, the subagents by type,
 and the workflow runs with their agents, tokens and cost.
 

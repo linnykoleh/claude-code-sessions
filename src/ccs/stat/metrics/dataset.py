@@ -17,7 +17,7 @@ Text that a transcript can carry from a repository or a web page is cleaned as i
 no screen, --json or --csv prints a control character from it: session titles, project paths and so their labels,
 branches, model ids, agent types, the names of tools, MCP servers, skills and commands, event details and the paths
 of edited files. Each distinct text is cleaned once. Ids, which join the tables, and the fixed values that Claude
-Code and ccstat write (kinds, sources, categories) are kept as they are.
+Code and ccs stat write (kinds, sources, categories) are kept as they are.
 
 The records are named tuples: immutable like frozen dataclasses, which take several times as long to build, and
 that time counts at 100K responses."""

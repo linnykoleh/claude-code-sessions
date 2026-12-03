@@ -1,4 +1,4 @@
-"""One project or one session in detail, for `ccstat project` and `ccstat session`: the numbers of the other screens
+"""One project or one session in detail, for `ccs stat project` and `ccs stat session`: the numbers of the other screens
 for that project or session alone.
 
 - A project is found by its label, whole or in part, whatever the case (find_project): a whole label, or a whole
@@ -8,10 +8,10 @@ for that project or session alone.
   raises ValueError, which names them; one that none matches is no error: the detail says so (project or
   session_id None), and so does the screen.
 - The numbers come from the builders of the other screens, run on the Dataset narrowed to the project or the
-  session (_Narrowed), so they are the numbers of the tables: the project's row of `ccstat projects` (made from the
-  whole period, which its share of all projects needs), the rows of `ccstat sessions`, the views of `ccstat code`,
-  `ccstat tools`, `ccstat models` and `ccstat context`, the verdict of the habit checks on the project alone, and a
-  session's comparison with Claude Code's cost-state from `ccstat verify`. Made here are only a session's cost per
+  session (_Narrowed), so they are the numbers of the tables: the project's row of `ccs stat projects` (made from the
+  whole period, which its share of all projects needs), the rows of `ccs stat sessions`, the views of `ccs stat code`,
+  `ccs stat tools`, `ccs stat models` and `ccs stat context`, the verdict of the habit checks on the project alone, and
+  a session's comparison with Claude Code's cost-state from `ccs stat verify`. Made here are only a session's cost per
   hour and its split between the main thread, subagents and workflows.
 - With anonymize, the project is named project-a and a session's title session-a, as `--project … --anonymize`
   names them in every other command; the path, the name asked for and the branches are left out.
@@ -53,14 +53,14 @@ NO_LEDGER = "Claude Code kept no cost-state for it"
 
 @dataclass(frozen=True)
 class ProjectDetail:
-    """What `ccstat project` shows, and what its --json carries, field by field."""
+    """What `ccs stat project` shows, and what its --json carries, field by field."""
 
     label: str  # the period, e.g. 'last 30 days (Nov 3 – Dec 2)'
     query: str | None  # the name asked for; None with anonymize
     project: str | None  # the project's label (project-a with anonymize); None when no project matches the name
     path: str | None  # its folder; None when no project matches, and with anonymize
     empty: bool  # no response, prompt or edit of the project in the period: the screen says so
-    row: ProjectRow | None  # its row of `ccstat projects`, its share of all projects among it; None when empty
+    row: ProjectRow | None  # its row of `ccs stat projects`, its share of all projects among it; None when empty
     cost_delta: float | None  # its cost against the previous period, in percent points; None: not comparable
     prompts: int
     active_days: int  # days with a prompt of the project
@@ -91,13 +91,13 @@ class ThreadRow:
 
 @dataclass(frozen=True)
 class SessionDetail:
-    """What `ccstat session` shows, and what its --json carries, field by field."""
+    """What `ccs stat session` shows, and what its --json carries, field by field."""
 
     label: str  # the period, e.g. 'Dec 2'
     query: str  # the id or the first characters of it asked for
     session_id: str | None  # the whole id; None when no session matches
     empty: bool  # no response and no prompt of the session in the period: the screen says so
-    row: SessionRow | None  # its row of `ccstat sessions`: start, project, title, model, time, prompts, cost…
+    row: SessionRow | None  # its row of `ccs stat sessions`: start, project, title, model, time, prompts, cost…
     version: str | None  # of Claude Code
     branches: list[str]  # the git branches it worked on; none with anonymize
     hourly_cost: list[tuple[datetime, float]]  # USD in each hour from its first response's to its last's, aware

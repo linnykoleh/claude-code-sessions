@@ -1,6 +1,6 @@
-"""Model rows for `ccstat models`: each model's family, cost and share of the cost, tokens, and how its cost splits by
+"""Model rows for `ccs stat models`: each model's family, cost and share of the cost, tokens, and how its cost splits by
 effort and by kind of agent; a model without a price, whose cost is a lower bound and whose shares are unknown; the
-row of all models; `ccstat models` with --json and --csv; and the screen at 60 to 120 columns, its compact form and
+row of all models; `ccs stat models` with --json and --csv; and the screen at 60 to 120 columns, its compact form and
 its empty state."""
 
 from __future__ import annotations

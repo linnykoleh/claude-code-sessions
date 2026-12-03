@@ -1,4 +1,4 @@
-"""`ccstat models`: the models of the last 30 days, or of the period the flags pick, as two tables, --json or --csv.
+"""`ccs stat models`: the models of the last 30 days, or of the period the flags pick, as two tables, --json or --csv.
 Each model has its cost and share of the cost, its tokens, and the shares of its cost that the main thread,
 subagents and workflows spent and that each effort level took; the row of all models closes both tables.
 

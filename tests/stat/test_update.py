@@ -138,7 +138,7 @@ def test_update_without_uv_explains_what_to_do(tmp_path, monkeypatch, capfd):
 
     out, err = capfd.readouterr()
     assert out == ""
-    assert err == ("ccstat: uv is not on PATH, and ccs updates itself with uv. Install both with: curl -fsSL "
+    assert err == ("ccs stat: uv is not on PATH, and ccs updates itself with uv. Install both with: curl -fsSL "
                    "https://raw.githubusercontent.com/linnykoleh/claude-code-sessions/main/install.sh | bash\n")
 
 
@@ -183,7 +183,7 @@ def test_update_when_no_uv_runs_names_each_one_it_tried(home, tmp_path, monkeypa
 
     out, err = capfd.readouterr()
     assert out == ""
-    assert err == (f"ccstat: uv does not run: {local.folder / 'uv'}, {shim.folder / 'uv'}. "
+    assert err == (f"ccs stat: uv does not run: {local.folder / 'uv'}, {shim.folder / 'uv'}. "
                    f"Install uv and ccs again with: {INSTALLER}\n")
     assert local.calls() == shim.calls() == ["--version"]
 
@@ -207,7 +207,7 @@ def test_update_that_uv_fails_leaves_uv_error_and_one_line_of_its_own(fake_uv, c
     assert out.splitlines() == [f"Installing ccs from {ARCHIVE}"]
     assert err.splitlines() == [
         "error: Failed to fetch: main.tar.gz (no network)",  # uv's own message, as uv printed it
-        f"ccstat: could not install ccs from {ARCHIVE}: uv exited with code 2; ccs 0.1.0 is still installed",
+        f"ccs stat: could not install ccs from {ARCHIVE}: uv exited with code 2; ccs 0.1.0 is still installed",
     ]
     assert fake_uv.installed() == "0.1.0"
 

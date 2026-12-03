@@ -1,4 +1,4 @@
-"""The overview, `ccstat`: the six tiles and their trends, the cost of each day, the year's heatmap with history.jsonl
+"""The overview, `ccs stat`: the six tiles and their trends, the cost of each day, the year's heatmap with history.jsonl
 before the transcripts, the top projects, the models and the spend by kind of token, fast mode, --json with the
 screen's numbers, the layouts from 60 to 120 columns and in 24 rows, the empty state, --anonymize, --metric, and the
 limits and verdict lines that Tasks 12 and 11 fill in through the stubs."""
@@ -43,7 +43,7 @@ from ccs.stat.render.theme import get_theme
 NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
 PRICES = PriceTable.load()
 DARK = get_theme("dark")
-YEAR = parse_period(period=None, since="2025-12-03", until=None, now=NOW, tz=UTC, data_start=None)  # as ccstat does
+YEAR = parse_period(period=None, since="2025-12-03", until=None, now=NOW, tz=UTC, data_start=None)  # as ccs stat does
 DEMO_PROJECTS = ("payments-api", "web-shop", "ml-pipeline", "infra", "mobile-app", "docs-site")
 FACT_TABLES = ("messages", "prompts", "tool_calls", "edits", "events", "limit_snapshots", "history_entries",
                "stats_cache_days")
@@ -183,7 +183,7 @@ def demo(demo_path):
 
 @pytest.fixture
 def ccstat(capsys):
-    """ccstat(**flags) → what `ccstat` prints on the fake Claude Code folder at noon UTC on Dec 2, 2026. Flags not
+    """ccs stat(**flags) → what `ccs stat` prints on the fake Claude Code folder at noon UTC on Dec 2, 2026. Flags not
     given take the defaults of the command line, but --tz UTC, --color never and --width 120."""
     contexts: list[AppContext] = []
 
@@ -366,7 +366,7 @@ def test_overview_json_matches_screen_numbers(fake_claude, ccstat):
     document = json.loads(ccstat(period="7d", json=True))
 
     assert (document["schema_version"], document["empty"]) == (1, False)
-    assert document["title"] == screen.splitlines()[0] == ("ccstat · last 7 days (Nov 26 – Dec 2) · all projects · "
+    assert document["title"] == screen.splitlines()[0] == ("ccs stat · last 7 days (Nov 26 – Dec 2) · all projects · "
                                                            "cost = API-equivalent at list price")
     kpis = {k["key"]: k["numbers"] for k in document["kpis"]}
     tiles = line_of(screen, "│ $2.61")  # the first line of the first row of tiles
@@ -434,7 +434,7 @@ def test_ccstat_without_a_command_runs_the_overview(fake_claude, monkeypatch, ca
 
 def test_csv_is_refused_with_a_pointer_to_the_tables(ccstat):
     with pytest.raises(ValueError, match="^the overview has no table to print as CSV: use --json, or --csv with "
-                                         "ccstat projects$"):
+                                         "ccs stat projects$"):
         ccstat(csv=True)
 
 
@@ -463,7 +463,7 @@ def test_overview_renders_at_60_80_100_120_columns(demo, golden, width):
 
 def test_the_calendar_legend_prints_each_metric_as_ccstat_time_does(demo):
     ds = Dataset.load(demo, last("30d"), PRICES)
-    year = Dataset.load(demo, YEAR, PRICES, with_previous=False)  # the days of `ccstat time`'s last 12 months
+    year = Dataset.load(demo, YEAR, PRICES, with_previous=False)  # the days of `ccs stat time`'s last 12 months
 
     def legend(text: str) -> str:
         return next(line for line in text.splitlines() if "≤" in line)
@@ -584,7 +584,7 @@ def test_overview_compact_fits_24_rows(demo, golden):
             lines = draw(shown, width, compact=True).splitlines()
             assert len(lines) <= 24, (width, len(lines))
             assert max(len(line) for line in lines) <= width
-            assert lines[0].startswith("ccstat · last 30 days (Nov 3 – Dec 2)")
+            assert lines[0].startswith("ccs stat · last 30 days (Nov 3 – Dec 2)")
             titles = [line[:12].strip() for line in lines]  # the tiles shrink to one line each
             first = titles.index("Cost")
             assert titles[first:first + 6] == ["Cost", "Sessions", "Tokens", "Code", "Context", "Active days"]
@@ -602,7 +602,7 @@ def test_limits_and_verdict_show_once_their_tasks_provide_them(archive):
     text = draw(replace(ov, limits=LIMITS, verdict=VERDICT), 100)
     limits = line_of(text, "Limits")
     assert limits.startswith("Limits      5h peak 92% (Nov 28) · weekly peak 71% · 9 limit hits in 7 days")
-    assert limits.endswith("see ccstat limits")
+    assert limits.endswith("see ccs stat limits")
     # The badges alone: an amount beside spend's would read as the reason for its mark. It heads the cost chart.
     assert line_of(text, "Verdict") == "Verdict     limits ✗ · quality ▲ · autonomy ✓ · spend ▲"
     per_day = fmt_usd(ov.cost_per_active_day.usd)

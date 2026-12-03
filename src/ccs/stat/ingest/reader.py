@@ -1,4 +1,4 @@
-"""Reads a JSONL transcript as records, fast. Lines are read as bytes, and the kinds of lines ccstat never uses are
+"""Reads a JSONL transcript as records, fast. Lines are read as bytes, and the kinds of lines ccs stat never uses are
 skipped by their first bytes before any JSON is decoded: request bodies, file snapshots, and the lines that hold
 prompt text or account ids (last-prompt, session-owner), which are therefore never parsed at all."""
 

@@ -1,4 +1,4 @@
-"""The overview screen, `ccstat`: a period on one screen.
+"""The overview screen, `ccs stat`: a period on one screen.
 
 From the top: the title (the period, the filters and what the dollars are); six tiles, three in a row from 92
 columns and two below; the cost of each day, under the cost per active day; a calendar of the year's activity; the
@@ -56,7 +56,7 @@ COMPACT_TEXT = 30  # a tile's texts in --compact, before its chart
 COMPACT_PROJECTS = 3
 VERDICT_LINES = 4  # the verdict and its results: three, or two when the verdict takes two lines (--compact: one);
 # below THREE_TILES columns the lines of fast mode and the limits count among them
-BAR_WIDTH = 8  # the projects' share bars, as `ccstat projects` draws them
+BAR_WIDTH = 8  # the projects' share bars, as `ccs stat projects` draws them
 TREND_WEEKS = 12
 HOT_CONTEXT = 0.8  # a project whose p90 peak context reaches this share of the window gets a '!'
 MIN_BARS = 12  # the cells a row of shares needs for its bars; with fewer, the shares stand alone
@@ -246,7 +246,7 @@ def _cost_chart(daily: Sequence[tuple[date, float | None]], per_day: Money | Non
 
 
 def _calendar(ov: Overview, theme: Theme, width: int) -> CalendarHeatmap:
-    """The year's calendar, its legend in the format of `ccstat time`'s for the same metric, and its label naming
+    """The year's calendar, its legend in the format of `ccs stat time`'s for the same metric, and its label naming
     the days it draws in `width` columns."""
     calendar = CalendarHeatmap(ov.heatmap, start=ov.heatmap_start, end=ov.heatmap_end, theme=theme,
                                legend_fmt=lambda value: fmt_metric(ov.heatmap_metric, value), label="")
@@ -258,7 +258,7 @@ def _calendar(ov: Overview, theme: Theme, width: int) -> CalendarHeatmap:
 
 
 def _projects(rows: Sequence[ProjectRow], theme: Theme, width: int) -> list[RenderableType]:
-    """The top projects as `ccstat projects` draws them, without the cost per session. When the width is short,
+    """The top projects as `ccs stat projects` draws them, without the cost per session. When the width is short,
     columns go in this order: files, the context, the lines, the share bar and the sessions."""
     if not rows:
         return [Text.assemble("Top projects", (" · no activity in this period", theme.muted))]
@@ -359,7 +359,7 @@ def _limits(limits: LimitsSummary | None, days: int, theme: Theme, width: int) -
         parts.append(f"weekly peak {limits.seven_day_peak:.0f}%")
     parts.append(f"{fmt_count(limits.hits, 'limit hit')} in {fmt_count(days, 'day')}")
     lines = _wrapped("Limits", [Text(part) for part in parts], width)
-    return [*lines[:-1], _pointer(lines[-1], "see ccstat limits", theme, width)]
+    return [*lines[:-1], _pointer(lines[-1], "see ccs stat limits", theme, width)]
 
 
 def _verdict(verdict: Verdict | None, theme: Theme, width: int) -> list[Text]:
@@ -374,14 +374,14 @@ def _verdict(verdict: Verdict | None, theme: Theme, width: int) -> list[Text]:
 
 
 def _empty(config_dir: Path | str | None, theme: Theme) -> RenderableType:
-    """Where ccstat looked for data and what to do about finding none."""
+    """Where ccs stat looked for data and what to do about finding none."""
     where = "" if config_dir is None else f" in {config_dir}"
     return Group(
         Text(f"No Claude Code data found{where}.", style="bold"),
-        Text("ccstat reads the transcripts that Claude Code keeps there under projects/: work with Claude Code for "
-             "a while, then run ccstat again."),
+        Text("ccs stat reads the transcripts that Claude Code keeps there under projects/: work with Claude Code for "
+             "a while, then run ccs stat again."),
         Text("If Claude Code keeps its data in another folder, point CLAUDE_CONFIG_DIR at it, as in "
-             "CLAUDE_CONFIG_DIR=~/work/.claude ccstat", style=theme.muted),
+             "CLAUDE_CONFIG_DIR=~/work/.claude ccs stat", style=theme.muted),
     )
 
 

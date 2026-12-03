@@ -1,4 +1,4 @@
-"""`ccstat claude-command install|uninstall|status`: /ccstat inside Claude Code. Install writes a small plugin of
+"""`ccs stat claude-command install|uninstall|status`: /ccstat inside Claude Code. Install writes a small plugin of
 function hooks (a mod) into Claude Code's skills folder, $CLAUDE_CONFIG_DIR/skills/ccstat, which Claude Code loads by
 itself; uninstall removes what install wrote and nothing else; status says whether it is there. Every test has a
 Claude Code folder of its own in tmp_path (conftest), so no test reads or writes the real ~/.claude."""
@@ -78,11 +78,11 @@ def test_the_module_runs_the_ccstat_that_installed_it_whatever_the_sessions_fold
     assert claude_command.ARGV_LINE not in module
     argv = claude_command.installed_argv(plugin(claude_dir))
     assert argv == THIS_CCSTAT
-    # Claude Code runs it in the session's folder: a module there must not stand in for one that ccstat imports.
+    # Claude Code runs it in the session's folder: a module there must not stand in for one that ccs stat imports.
     project = tmp_path / "project"
     put(project, {"argparse.py": "raise SystemExit('the project folder was on sys.path')\n"})
     done = subprocess.run([*argv, "--version"], capture_output=True, text=True, check=False, cwd=project)
-    assert (done.returncode, done.stdout.strip(), done.stderr) == (0, f"ccstat {__version__}", "")
+    assert (done.returncode, done.stdout.strip(), done.stderr) == (0, f"ccs stat {__version__}", "")
 
 
 def test_the_module_shows_the_output_to_the_person_alone_and_never_to_the_model():
@@ -96,9 +96,9 @@ def test_the_module_shows_the_output_to_the_person_alone_and_never_to_the_model(
 @pytest.mark.skipif(CLAUDE is None, reason="claude is not on PATH")
 def test_the_installed_module_passes_its_tests_under_claude_plugin_test(claude_dir, tmp_path):
     """claude_command.test.ts tests the module against Claude Code's own engine: how it splits the arguments, the width
-    and colour it asks ccstat for, the order of ccstat's argv, the fence, and what it says when ccstat prints nothing or
-    cannot start. Its hooks stand for the engine and for ccstat, so nothing runs ccstat or goes to the network. claude
-    gets a HOME of the test's own beside its CLAUDE_CONFIG_DIR, so it reads nothing of the person's."""
+    and colour it asks ccs stat for, the order of ccs stat's argv, the fence, and what it says when ccs stat prints
+    nothing or cannot start. Its hooks stand for the engine and for ccs stat, so nothing runs ccs stat or goes to the
+    network. claude gets a HOME of the test's own beside its CLAUDE_CONFIG_DIR, so it reads nothing of the person's."""
     claude_command.install(claude_dir, MODULE_TESTS_CCSTAT)
     folder = plugin(claude_dir)
     put(folder, {"tests/claude_command.test.ts": MODULE_TESTS.read_text(encoding="utf-8")})
@@ -117,7 +117,7 @@ def test_the_installed_module_passes_its_tests_under_claude_plugin_test(claude_d
 
 def test_install_and_uninstall_touch_nothing_else_in_the_claude_code_folder(claude_dir, capsys):
     put(claude_dir, {
-        "settings.json": '{"statusLine": {"type": "command", "command": "ccstat record"}}\n',
+        "settings.json": '{"statusLine": {"type": "command", "command": "ccs stat record"}}\n',
         "commands/mine.md": "my own command\n",
         "skills/other/SKILL.md": "---\nname: other\n---\nanother skill\n",
         "projects/-work-app/0000.jsonl": "{}\n",
@@ -159,7 +159,7 @@ def test_install_updates_a_plugin_that_another_ccstat_wrote(claude_dir, capsys):
 
 
 @pytest.mark.parametrize("files", [
-    {"SKILL.md": "---\nname: ccstat\n---\nmy own skill about ccstat\n"},
+    {"SKILL.md": "---\nname: ccs stat\n---\nmy own skill about ccs stat\n"},
     {"hooks/register.ts": "// my own mod\n", "hooks/hooks.json": '{"modules": ["./register.ts"]}\n'},
     {"notes.md": "a folder of my own\n"},
 ], ids=["a skill", "a mod", "a file"])
@@ -170,7 +170,7 @@ def test_install_leaves_a_folder_that_ccstat_did_not_write(claude_dir, capsys, f
     code, out, err = run(capsys, "install")
 
     assert (code, out) == (1, "")
-    assert err == f"ccstat: {plugin(claude_dir)} holds files that ccstat did not write; leaving it as it is\n"
+    assert err == f"ccs stat: {plugin(claude_dir)} holds files that ccs stat did not write; leaving it as it is\n"
     assert files_under(claude_dir) == before
 
 
@@ -180,7 +180,7 @@ def test_install_without_a_claude_code_folder_fails_and_makes_none(capsys):
     code, out, err = run(capsys, "install")
 
     assert (code, out) == (1, "")
-    assert err.startswith(f"ccstat: there is no Claude Code folder at {claude}")
+    assert err.startswith(f"ccs stat: there is no Claude Code folder at {claude}")
     assert not claude.exists()
 
 
@@ -204,7 +204,7 @@ def test_uninstall_keeps_the_files_that_ccstat_did_not_write(claude_dir, capsys)
 
     assert code == 0
     assert sorted(files_under(folder)) == ["hooks/extra.ts", "notes.md"]
-    assert f"Left {folder}: it holds files that ccstat did not write." in out
+    assert f"Left {folder}: it holds files that ccs stat did not write." in out
 
 
 def test_uninstall_refuses_a_plugin_that_ccstat_did_not_write(claude_dir, capsys):
@@ -218,7 +218,7 @@ def test_uninstall_refuses_a_plugin_that_ccstat_did_not_write(claude_dir, capsys
     code, out, err = run(capsys, "uninstall")
 
     assert (code, out) == (1, "")
-    assert err == f"ccstat: {plugin(claude_dir)} holds files that ccstat did not write; leaving it as it is\n"
+    assert err == f"ccs stat: {plugin(claude_dir)} holds files that ccs stat did not write; leaving it as it is\n"
     assert files_under(claude_dir) == before
 
 
@@ -231,7 +231,7 @@ def test_uninstall_without_the_plugin_has_nothing_to_remove(claude_dir, capsys):
 
 
 def test_status_says_whether_the_command_is_installed_and_what_it_runs(claude_dir, capsys):
-    not_there = "/ccstat is not in Claude Code; to add it, run: ccstat claude-command install\n"
+    not_there = "/ccstat is not in Claude Code; to add it, run: ccs stat claude-command install\n"
     assert run(capsys, "status") == (0, not_there, "")
 
     run(capsys, "install")
@@ -257,8 +257,8 @@ def test_status_says_when_the_plugin_differs_from_what_this_ccstat_writes(claude
     _, out, _ = run(capsys, "status")
 
     assert out.startswith(f"/ccstat is in Claude Code: {plugin(claude_dir)}\nIt runs {other} -m ccstat\n")
-    assert "differs from what this ccstat writes" in out
-    assert out.endswith("run: ccstat claude-command install\n")
+    assert "differs from what this ccs stat writes" in out
+    assert out.endswith("run: ccs stat claude-command install\n")
 
 
 def test_status_says_when_the_ccstat_the_plugin_runs_is_gone(claude_dir, tmp_path, capsys):
@@ -268,14 +268,14 @@ def test_status_says_when_the_ccstat_the_plugin_runs_is_gone(claude_dir, tmp_pat
     _, out, _ = run(capsys, "status")
 
     assert out == (f"/ccstat is in Claude Code: {plugin(claude_dir)}\n"
-                   f"The ccstat it runs is gone ({gone}); run: ccstat claude-command install\n")
+                   f"The ccs stat it runs is gone ({gone}); run: ccs stat claude-command install\n")
 
 
 def test_status_names_a_folder_that_ccstat_did_not_write(claude_dir, capsys):
     put(plugin(claude_dir), {"SKILL.md": "my own skill\n"})
 
     assert run(capsys, "status") == (
-        0, f"/ccstat is not in Claude Code: {plugin(claude_dir)} holds files that ccstat did not write\n", "")
+        0, f"/ccstat is not in Claude Code: {plugin(claude_dir)} holds files that ccs stat did not write\n", "")
 
 
 def test_the_template_is_packaged_with_the_marker_first_and_one_line_naming_the_ccstat_to_run():

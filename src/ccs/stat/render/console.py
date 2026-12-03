@@ -7,7 +7,7 @@
 - Colour depth: 24-bit when COLORTERM is truecolor or 24bit, 256 colours when TERM ends in 256color or kitty,
   else the 16 standard ones. A dumb terminal (TERM dumb or unknown) gets none, unless `--color always`.
 - Output that is not a terminal is 80 columns wide, or $COLUMNS, unless `--width` is given. rich alone would
-  take the width of whichever of stdin, stdout or stderr is still a terminal, so `ccstat | cat` would not be 80.
+  take the width of whichever of stdin, stdout or stderr is still a terminal, so `ccs stat | cat` would not be 80.
 - No highlighting and no emoji codes: numbers keep the text colour and ':name:' stays as written.
 
 All of this is read from `env` and handed to rich as its public arguments, so a test can pass its own
@@ -76,18 +76,18 @@ def _isatty(file: object) -> bool:
 def ask_background(env: Mapping[str, str] = os.environ, *, file: IO[str] | None = None, tty: str = "/dev/tty",
                    timeout: float = ASK_TIMEOUT) -> str | None:
     """What the terminal answers when asked for its background colour (OSC 11) and then for what it is (DA1), for
-    theme.parse_osc11 to read; None when nothing came back in `timeout` seconds, or when ccstat does not ask:
+    theme.parse_osc11 to read; None when nothing came back in `timeout` seconds, or when ccs stat does not ask:
 
     - the output (`file`, stdout when None) is not a terminal, as in a pipe, so no one sees the colours;
     - TERM is dumb: such a terminal answers no question;
     - the session is over SSH (SSH_CONNECTION or SSH_TTY set): the reply may come after the wait, when the terminal
       echoes input again, and show on the screen or on the shell's next prompt;
-    - ccstat runs in the background, where touching its terminal would stop it;
+    - ccs stat runs in the background, where touching its terminal would stop it;
     - the terminal (`tty`: the controlling one) cannot be opened or set, as on a system without termios.
 
     Whether there is colour at all is the console's to say (--color, NO_COLOR, a pipe): the commands ask through
     commands._common.theme_for, which asks only when their console draws colour. The terminal neither echoes the
-    answer nor waits for Enter while ccstat reads it, and its modes are put back after. The wait ends at the DA1
+    answer nor waits for Enter while ccs stat reads it, and its modes are put back after. The wait ends at the DA1
     reply, so a terminal that does not know OSC 11 costs no more than a round trip.
     """
     if env.get("TERM", "").strip().lower() in DUMB_TERMS:

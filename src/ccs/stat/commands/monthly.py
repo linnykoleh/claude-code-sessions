@@ -1,5 +1,5 @@
-"""`ccstat monthly`: the table of `ccstat daily` by calendar month, over the last 12 months unless --period or --since
-says otherwise; daily.run_periods draws it."""
+"""`ccs stat monthly`: the table of `ccs stat daily` by calendar month, over the last 12 months unless --period or
+--since says otherwise; daily.run_periods draws it."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""The projects table of `ccstat projects`: one row per project with its cost, share of the cost (a bar and a
+"""The projects table of `ccs stat projects`: one row per project with its cost, share of the cost (a bar and a
 percentage), sessions, cost per session, 90th percentile of the peak context, lines added and removed, files and the
 cost of each of the last 12 weeks as a sparkline.
 

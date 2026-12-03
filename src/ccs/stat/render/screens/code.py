@@ -1,4 +1,4 @@
-"""The screen of `ccstat code`: the lines Claude added and removed with the files, the dollars per 100 lines and the
+"""The screen of `ccs stat code`: the lines Claude added and removed with the files, the dollars per 100 lines and the
 lines of each day as two-sided bars, the share of the lines by each kind of agent, the commits, pushes and pull
 requests, the web pages it fetched and the projects with the most lines changed. A period without code changes gets a
 short message instead, with what to try.
@@ -11,7 +11,8 @@ in the background's colour on the removed colour (DivergingBar). A day the trans
 the axis; a day without changes is the axis alone. The newest 31 days at most are drawn.
 
 --compact fits a 24-row terminal: the days become a sparkline of the lines added and one of the lines removed, as
-`ccstat limits --compact` draws its windows: the newest days that fit, a cell each, each line with the peak among them.
+`ccs stat limits --compact` draws its windows: the newest days that fit, a cell each, each line with the peak among
+them.
 
 The line of the totals says when the chart leaves days out ('the newest 31 days') and when its blanks are days without
 data; these notes take a line of their own when they do not fit beside the totals. No line ever wraps: a line too

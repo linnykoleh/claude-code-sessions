@@ -1,14 +1,14 @@
-"""Records the README's animated demo from made-up data: types ccstat commands at a shell prompt in tmux, captures
+"""Records the README's animated demo from made-up data: types ccs stat commands at a shell prompt in tmux, captures
 each screen with its colours, and saves the frames as an animated SVG and, when ffmpeg and Chrome (or Chromium)
 are installed, as a GIF of the same frames and timing, for places that do not play an animated SVG:
 
-    uv run python demo/stat/record_gif.py               # writes demo/stat/ccstat.svg and demo/stat/ccstat.gif
+    uv run python demo/stat/record_gif.py               # writes demo/stat/ccs-stat.svg and demo/stat/ccs-stat.gif
     uv run python demo/stat/record_gif.py --out /tmp/x  # somewhere else
 
 It needs tmux, and for the GIF ffmpeg 5.1 or later and Chrome. The data is the screenshots' (render_svg.make_data):
 make_demo's 120 days to Dec 2, 2026 and a month of status-line snapshots, seen at 23:30 UTC on Dec 2, 2026, in a
 terminal of 110 columns with 24-bit colour and a dark background. The shell starts with an empty environment and a
-'$ ' prompt, so nothing of the computer it runs on reaches the frames, and the ccstat it runs is this checkout's.
+'$ ' prompt, so nothing of the computer it runs on reaches the frames, and the ccs stat it runs is this checkout's.
 Each step clears the screen, types a command, waits for the prompt to come back and captures the screen (tmux
 capture-pane -e). The SVG shows the frames one after another with a CSS animation, which GitHub plays in a README;
 block characters are drawn as rectangles, so a bar has no seams whatever the font, with a thin gap between rows.
@@ -36,16 +36,16 @@ from render_svg import NOW, make_data  # demo/ is the script's folder, so it is 
 
 HERE = Path(__file__).resolve().parent
 SRC = HERE.parents[1] / "src"
-COLS, ROWS = 110, 45  # ccstat code, the tallest screen below, takes 42 rows; its command and the prompt 2 more
+COLS, ROWS = 110, 45  # ccs stat code, the tallest screen below, takes 42 rows; its command and the prompt 2 more
 # (command typed at the prompt, seconds its screen shows); the last one is typed again at the end, before the loop
 # starts over with the first screen, which is also what a viewer that does not play the animation shows
 STEPS = [
-    ("ccstat", 6.0),  # the main screen: tiles, cost per day, a year of activity, projects, models, the verdict
-    ("ccstat habits --compact", 5.0),  # strengths and opportunities
-    ("ccstat code", 4.5),  # lines added and removed per day
-    ("ccstat context", 4.5),  # peak context, long turns, cache
-    ("ccstat time", 4.5),  # a calendar of the year, prompts by weekday and hour
-    ("ccstat models", 4.0),  # cost by model, kind of agent and effort
+    ("ccs stat", 6.0),  # the main screen: tiles, cost per day, a year of activity, projects, models, the verdict
+    ("ccs stat habits --compact", 5.0),  # strengths and opportunities
+    ("ccs stat code", 4.5),  # lines added and removed per day
+    ("ccs stat context", 4.5),  # peak context, long turns, cache
+    ("ccs stat time", 4.5),  # a calendar of the year, prompts by weekday and hour
+    ("ccs stat models", 4.0),  # cost by model, kind of agent and effort
 ]
 TYPING = 0.35  # seconds each frame of a command being typed shows, a word more each time
 WAIT = 30.0  # seconds at most for a command to finish
@@ -88,7 +88,7 @@ class Cell:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--out", type=Path, default=HERE, help="folder to write ccstat.svg and ccstat.gif to")
+    parser.add_argument("--out", type=Path, default=HERE, help="folder to write ccs-stat.svg and ccs-stat.gif to")
     args = parser.parse_args()
     if shutil.which("tmux") is None:
         sys.exit("record_gif.py needs tmux")
@@ -96,10 +96,10 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="ccstat-record-") as folder:
         root = Path(folder)
         frames = record(root)
-        svg = args.out / "ccstat.svg"
+        svg = args.out / "ccs-stat.svg"
         svg.write_text(animated_svg(frames), encoding="utf-8")
         print(f"{len(frames)} frames, {sum(s for _, s in frames):.1f} s -> {svg} ({svg.stat().st_size // 1024} KB)")
-        gif = args.out / "ccstat.gif"
+        gif = args.out / "ccs-stat.gif"
         reason = make_gif(frames, gif, root / "gif")
         print(f"-> {gif} ({gif.stat().st_size // 1024} KB)" if reason is None else f"no GIF: {reason}")
 
@@ -117,10 +117,10 @@ def record(root: Path) -> list[tuple[list[list[Cell]], float]]:
            "PYTHONUTF8": "1", "PS1": "$ ", "BASH_SILENCE_DEPRECATION_WARNING": "1"}
     (root / "home").mkdir()
     (root / "bin").mkdir()
-    ccstat = root / "bin" / "ccstat"  # this checkout's ccstat, by the name people type
-    ccstat.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -m ccstat \"$@\"\n", encoding="utf-8")
-    ccstat.chmod(0o755)
-    subprocess.run([str(ccstat), "sync"], env=env, check=True)  # the archive first, so no screen waits for it
+    ccs = root / "bin" / "ccs"  # this checkout's ccs, by the name people type
+    ccs.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -m ccs \"$@\"\n", encoding="utf-8")
+    ccs.chmod(0o755)
+    subprocess.run([str(ccs), "stat", "sync"], env=env, check=True)  # the archive first, so no screen waits for it
     shell = "env -i " + " ".join(f"{k}={shlex.quote(v)}" for k, v in env.items()) + " bash --norc --noprofile"
     tmux = ["tmux", "-u", "-L", "ccstat-demo", "-f", "/dev/null"]
     subprocess.run([*tmux, "new-session", "-d", "-s", "demo", "-x", str(COLS), "-y", str(ROWS), shell], check=True)

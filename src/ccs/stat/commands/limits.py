@@ -1,5 +1,5 @@
-"""`ccstat limits`: the plan's 5-hour and weekly windows over the last 30 days, or the period the flags pick. How full
-each window ran on each day and how often it was full, from the status line's snapshots that `ccstat record` keeps;
+"""`ccs stat limits`: the plan's 5-hour and weekly windows over the last 30 days, or the period the flags pick. How full
+each window ran on each day and how often it was full, from the status line's snapshots that `ccs stat record` keeps;
 the requests refused because a window was full, by day and window; and the 5-hour blocks of the responses with their
 tokens, cost and burn rate.
 

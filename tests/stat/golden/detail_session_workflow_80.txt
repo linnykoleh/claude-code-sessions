@@ -6,7 +6,7 @@ Cost        $5.39 · 76% by agents
 Tokens      5.5M · input 1.8K · output 323K · cache write 526K · cache read 4.7M
 Context     peak 10% of window · 110 turns · median 43.8K · no compactions
 Code        +418 −23 lines · 11 files (6 new) · 2 commits · 1 push · 0 PRs
-Cost-state  Claude Code $0.81 · ccstat $5.39 · ratio 6.67
+Cost-state  Claude Code $0.81 · ccs stat $5.39 · ratio 6.67
             Claude Code's lines +4 −2
 Cost per hour · peak $5.39 at Nov 4 10:00
 $6 ┤▅

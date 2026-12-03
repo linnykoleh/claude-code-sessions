@@ -1,6 +1,6 @@
 """The /insights layer: the enumerated fields of the facets that Claude Code's /insights keeps of each session it
 judged, and nothing else of them; values normalized, any other value as 'other'; counts that are whole numbers above
-zero; files that cannot be read skipped; how many of the period's sessions /insights judged; and `ccstat habits
+zero; files that cannot be read skipped; how many of the period's sessions /insights judged; and `ccs stat habits
 --insights` on the screen, in 24 rows with --compact and in --json."""
 
 from __future__ import annotations
@@ -165,7 +165,7 @@ def test_the_insights_layer_loads_no_rich():
     assert result.returncode == 0, result.stderr
 
 
-# ccstat habits --insights
+# ccs stat habits --insights
 
 
 def sessions(fake: FakeClaude, n: int = 3) -> list[str]:
@@ -182,7 +182,7 @@ def sessions(fake: FakeClaude, n: int = 3) -> list[str]:
 
 @pytest.fixture
 def run(monkeypatch, capsys):
-    """run(*flags) → (exit code, stdout, stderr) of `ccstat habits` at 80 columns without colour, in UTC."""
+    """run(*flags) → (exit code, stdout, stderr) of `ccs stat habits` at 80 columns without colour, in UTC."""
     monkeypatch.setenv("CCSTAT_NOW", NOW.isoformat())
 
     def go(*flags: str) -> tuple[int, str, str]:

@@ -1,6 +1,6 @@
 """The plan's usage limits: how full the 5-hour and weekly windows ran, from the status line's snapshots; the requests
 refused with 429 because a window was full, from the transcripts; and the 5-hour blocks of the responses with their
-tokens, cost and burn rate. `ccstat limits` shows all of it, the overview one line of it, and L2 judges the peaks.
+tokens, cost and burn rate. `ccs stat limits` shows all of it, the overview one line of it, and L2 judges the peaks.
 
 - A snapshot holds the account's windows at one moment, so the snapshots are never filtered by project or model. A
   window's use on a day is the highest any snapshot of the day gives; a day without such a snapshot has no value
@@ -71,7 +71,7 @@ class Block:
 
 @dataclass(frozen=True)
 class LimitsView:
-    """What `ccstat limits` shows, and what its --json carries, field by field."""
+    """What `ccs stat limits` shows, and what its --json carries, field by field."""
 
     label: str  # the period, e.g. 'last 30 days (Nov 3 – Dec 2)'
     empty: bool  # neither the transcripts nor a snapshot cover a day of the period: the screen says so

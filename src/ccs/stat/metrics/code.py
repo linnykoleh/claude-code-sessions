@@ -1,4 +1,4 @@
-"""What Claude changed and shipped, for `ccstat code`: the lines added and removed on each day, in each project and by
+"""What Claude changed and shipped, for `ccs stat code`: the lines added and removed on each day, in each project and by
 each kind of agent, the files it created and edited, the web pages it fetched and the searches it ran, the commits,
 pushes and pull requests, and the dollars per 100 lines changed.
 
@@ -12,7 +12,7 @@ pushes and pull requests, and the dollars per 100 lines changed.
 - Web pages are the WebFetch calls and searches the WebSearch calls, whatever their outcome.
 - The dollars per 100 lines are the cost of all the period's responses over its lines added and removed; a model
   without a price makes them a lower bound, as it makes the cost one.
-- A project is named by its label, or with --anonymize as `ccstat projects --anonymize` names it."""
+- A project is named by its label, or with --anonymize as `ccs stat projects --anonymize` names it."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ WEB_SEARCH = "WebSearch"
 
 @dataclass(frozen=True)
 class CodeView:
-    """What `ccstat code` shows, and what its --json carries, field by field."""
+    """What `ccs stat code` shows, and what its --json carries, field by field."""
 
     label: str  # the period, e.g. 'last 30 days (Nov 3 – Dec 2)'
     empty: bool  # no line changed, no commit, push, pull request or web call: the screen says so

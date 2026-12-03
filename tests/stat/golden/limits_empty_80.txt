@@ -1,4 +1,4 @@
 Limits · last 30 days (Nov 3 – Dec 2)
 No Claude Code data for this period.
-ccstat reads $CLAUDE_CONFIG_DIR, else ~/.claude.
+ccs stat reads $CLAUDE_CONFIG_DIR, else ~/.claude.
 Try --period 90d or --period all.

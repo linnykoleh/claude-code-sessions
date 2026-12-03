@@ -63,8 +63,8 @@ class Facet:
 
 @dataclass(frozen=True)
 class InsightsView:
-    """How /insights judged the period's sessions, for `ccstat habits --insights`, its --json and the payload of
-    `ccstat narrate`. Each count holds the values seen, none at zero."""
+    """How /insights judged the period's sessions, for `ccs stat habits --insights`, its --json and the payload of
+    `ccs stat narrate`. Each count holds the values seen, none at zero."""
 
     sessions: int  # the period's active sessions
     judged: int  # of them, the sessions /insights judged

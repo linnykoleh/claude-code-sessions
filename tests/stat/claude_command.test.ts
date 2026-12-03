@@ -1,18 +1,18 @@
 // The tests of /ccstat's hooks module, src/ccs/stat/claude_command.ts, which Claude Code runs against its own engine.
 // tests/stat/test_claude_command.py installs the module into a Claude Code folder of its own, with CCSTAT below as the
-// ccstat it runs, puts this file beside it and runs `claude plugin test` there, where claude is on PATH.
+// ccs stat it runs, puts this file beside it and runs `claude plugin test` there, where claude is on PATH.
 //
-// Nothing runs ccstat. The hooks a test registers sit beneath the module and stand for the engine: they say which
-// surfaces draw the session, answer the run of ccstat with what it printed or refuse it as a ccstat that cannot
+// Nothing runs ccs stat. The hooks a test registers sit beneath the module and stand for the engine: they say which
+// surfaces draw the session, answer the run of ccs stat with what it printed or refuse it as a ccs stat that cannot
 // start, and keep the argv the module asked to run.
 import type {
   CommandPresentation, CommandRunInput, On, ProcessRunResult, PromptOrigin, RenderSurface,
 } from 'claude-code'
 import { type Engine, expect, test } from 'claude-code/testing'
 
-// The ccstat that tests/stat/test_claude_command.py installs the module with (MODULE_TESTS_CCSTAT there).
+// The ccs stat that tests/stat/test_claude_command.py installs the module with (MODULE_TESTS_CCSTAT there).
 const CCSTAT = ['/opt/ccs/bin/python', '-P', '-m', 'ccs', 'stat']
-// A terminal of 100 columns: ccstat gets 94, as the transcript indents the output by 5 and the last one stays free.
+// A terminal of 100 columns: ccs stat gets 94, as the transcript indents the output by 5 and the last one stays free.
 const TERMINAL: CommandPresentation = { isFullscreen: false, columns: 100 }
 // claude -p: no terminal has measured, and no surface draws the session.
 const HEADLESS: CommandPresentation = { isFullscreen: false, columns: 80 }
@@ -20,8 +20,8 @@ const HEADLESS: CommandPresentation = { isFullscreen: false, columns: 80 }
 type Printed = Partial<Pick<ProcessRunResult, 'exitCode' | 'stdout' | 'stderr'>>
 type Run = { argv: readonly string[]; timeoutMs: number | undefined }
 
-// A session drawn by `surfaces`, whose ccstat prints `printed`, or cannot start when `printed` is a string (why).
-// Hands back the runs of ccstat that the module asked for, and /ccstat <args> as the person types it.
+// A session drawn by `surfaces`, whose ccs stat prints `printed`, or cannot start when `printed` is a string (why).
+// Hands back the runs of ccs stat that the module asked for, and /ccstat <args> as the person types it.
 async function session($: Engine, on: On, surfaces: readonly RenderSurface[], printed: Printed | string = {}) {
   const runs: Run[] = []
   on('command.register', (_, e) => ({ value: { command: e.name } }))
@@ -55,12 +55,12 @@ test('a session that starts registers /ccstat with its argument hint, and goes o
   expect(await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })).toEqual({ cwd: '/work' })
   expect(registered).toEqual([{
     name: 'ccstat',
-    description: 'Statistics of your Claude Code usage from ccstat; costs no tokens',
+    description: 'Statistics of your Claude Code usage from ccs stat; costs no tokens',
     argumentHint: '[command] [flags]',
   }])
 })
 
-test("/ccstat runs the installed ccstat for the transcript's width, in colour, the arguments last", async ($, on) => {
+test("/ccstat runs the installed ccs stat for the transcript's width, in colour, the arguments last", async ($, on) => {
   const { runs, ccstat } = await session($, on, ['terminal'])
 
   await ccstat('project "my app" --period 7d')
@@ -71,7 +71,7 @@ test("/ccstat runs the installed ccstat for the transcript's width, in colour, t
   }])
 })
 
-test("the person's own --width and --color come after the module's, so that ccstat takes theirs", async ($, on) => {
+test("the person's own --width and --color come after the module's, so that ccs stat takes theirs", async ($, on) => {
   const { runs, ccstat } = await session($, on, ['terminal'])
 
   await ccstat('limits --width 60 --color never')
@@ -80,7 +80,7 @@ test("the person's own --width and --color come after the module's, so that ccst
     [...CCSTAT, '--width', '94', '--color', 'always', 'limits', '--width', '60', '--color', 'never'])
 })
 
-// What the person types after /ccstat, and the arguments ccstat gets: split at white space, as a shell splits them,
+// What the person types after /ccstat, and the arguments ccs stat gets: split at white space, as a shell splits them,
 // but not inside "double" or 'single' quotes, which go.
 const SPLITS: readonly (readonly [string, readonly string[]])[] = [
   ['', []],
@@ -93,7 +93,7 @@ const SPLITS: readonly (readonly [string, readonly string[]])[] = [
   [`project "" ''`, ['project', '', '']],
 ]
 for (const [typed, words] of SPLITS) {
-  test(`the arguments ${JSON.stringify(typed)} reach ccstat as ${JSON.stringify(words)}`, async ($, on) => {
+  test(`the arguments ${JSON.stringify(typed)} reach ccs stat as ${JSON.stringify(words)}`, async ($, on) => {
     const { runs, ccstat } = await session($, on, ['terminal'])
 
     await ccstat(typed)
@@ -102,10 +102,10 @@ for (const [typed, words] of SPLITS) {
   })
 }
 
-// The terminal's columns, and the width ccstat draws for: 6 fewer, and 20 at the least.
+// The terminal's columns, and the width ccs stat draws for: 6 fewer, and 20 at the least.
 const WIDTHS: readonly (readonly [number, string])[] = [[100, '94'], [80, '74'], [26, '20'], [12, '20']]
 for (const [columns, width] of WIDTHS) {
-  test(`a terminal of ${columns} columns has ccstat draw for ${width}`, async ($, on) => {
+  test(`a terminal of ${columns} columns has ccs stat draw for ${width}`, async ($, on) => {
     const { runs, ccstat } = await session($, on, ['terminal'])
 
     await ccstat('', { isFullscreen: false, columns })
@@ -114,7 +114,7 @@ for (const [columns, width] of WIDTHS) {
   })
 }
 
-test('a run that does not say where its answer shows has ccstat draw for 80 columns less 6', async ($, on) => {
+test('a run that does not say where its answer shows has ccs stat draw for 80 columns less 6', async ($, on) => {
   const { runs } = await session($, on, ['terminal'])
   // The type wants a presentation, which the engine stamps on every run; the module reads it with care all the same.
   const unstamped = { command: 'ccstat', args: '', origin: { kind: 'composer' } } as CommandRunInput
@@ -124,7 +124,7 @@ test('a run that does not say where its answer shows has ccstat draw for 80 colu
   expect(runs[0]?.argv.slice(CCSTAT.length, CCSTAT.length + 2)).toEqual(['--width', '74'])
 })
 
-// Where the session draws, and whether ccstat draws in colour: only on a terminal alone that shows colour, as the
+// Where the session draws, and whether ccs stat draws in colour: only on a terminal alone that shows colour, as the
 // other surfaces would show the escape codes as they are.
 const COLOURS: readonly (readonly [string, readonly RenderSurface[], CommandPresentation, string])[] = [
   ['a terminal alone', ['terminal'], TERMINAL, 'always'],
@@ -135,7 +135,7 @@ const COLOURS: readonly (readonly [string, readonly RenderSurface[], CommandPres
   ['nothing, as under claude -p', [], HEADLESS, 'never'],
 ]
 for (const [where, surfaces, presentation, color] of COLOURS) {
-  test(`a session drawn by ${where} has ccstat run with --color ${color}`, async ($, on) => {
+  test(`a session drawn by ${where} has ccs stat run with --color ${color}`, async ($, on) => {
     const { runs, ccstat } = await session($, on, surfaces)
 
     await ccstat('', presentation)
@@ -144,7 +144,7 @@ for (const [where, surfaces, presentation, color] of COLOURS) {
   })
 }
 
-// What ccstat printed, and the fence of the block it is shown in: longer than any run of backticks inside.
+// What ccs stat printed, and the fence of the block it is shown in: longer than any run of backticks inside.
 const FENCES: readonly (readonly [string, string])[] = [
   ['Projects  $12.40', '```'],
   ['a `title` and ``code``', '```'],
@@ -160,32 +160,32 @@ for (const [printed, fence] of FENCES) {
 }
 
 test('with no surface to draw it, as under claude -p, the output is plain text', async ($, on) => {
-  const { ccstat } = await session($, on, [], { exitCode: 1, stderr: "ccstat: no project matches 'x'\n" })
+  const { ccstat } = await session($, on, [], { exitCode: 1, stderr: "ccs stat: no project matches 'x'\n" })
 
-  expect(await ccstat('project x')).toEqual({ text: "ccstat: no project matches 'x'", isTextDisplayOnly: true })
+  expect(await ccstat('project x')).toEqual({ text: "ccs stat: no project matches 'x'", isTextDisplayOnly: true })
 })
 
-test('the output is what ccstat printed, its standard error after its output, with no blank end', async ($, on) => {
-  const { ccstat } = await session($, on, [], { stdout: '\n  Projects  $12.40\n\n', stderr: 'ccstat: synced\n \n' })
+test('the output is what ccs stat printed, its standard error after its output, with no blank end', async ($, on) => {
+  const { ccstat } = await session($, on, [], { stdout: '\n  Projects  $12.40\n\n', stderr: 'ccs stat: synced\n \n' })
 
-  expect((await ccstat('')).text).toBe('\n  Projects  $12.40\n\nccstat: synced')
+  expect((await ccstat('')).text).toBe('\n  Projects  $12.40\n\nccs stat: synced')
 })
 
-// What ccstat printed, how it exited, and what /ccstat shows when that is nothing.
+// What ccs stat printed, how it exited, and what /ccstat shows when that is nothing.
 const SILENT: readonly (readonly [Printed, string])[] = [
-  [{ exitCode: 0 }, 'ccstat printed nothing'],
-  [{ exitCode: 0, stdout: '\n\n', stderr: ' \n' }, 'ccstat printed nothing'],
-  [{ exitCode: 3 }, 'ccstat exited with code 3'],
+  [{ exitCode: 0 }, 'ccs stat printed nothing'],
+  [{ exitCode: 0, stdout: '\n\n', stderr: ' \n' }, 'ccs stat printed nothing'],
+  [{ exitCode: 3 }, 'ccs stat exited with code 3'],
 ]
 for (const [printed, shown] of SILENT) {
-  test(`a ccstat that prints ${JSON.stringify(printed)} has /ccstat say: ${shown}`, async ($, on) => {
+  test(`a ccs stat that prints ${JSON.stringify(printed)} has /ccstat say: ${shown}`, async ($, on) => {
     const { ccstat } = await session($, on, ['terminal'], printed)
 
     expect(await ccstat('sync')).toEqual({ text: '\n```text\n' + shown + '\n```', isTextDisplayOnly: true })
   })
 }
 
-test('a ccstat that cannot start says why, how to put it right, and how to take /ccstat away', async ($, on) => {
+test('a ccs stat that cannot start says why, how to put it right, and how to take /ccstat away', async ($, on) => {
   const { runs, ccstat } = await session($, on, ['terminal'], 'spawn /opt/ccs/bin/python ENOENT')
 
   const shown = await ccstat('limits')
@@ -196,7 +196,7 @@ test('a ccstat that cannot start says why, how to put it right, and how to take 
     '^',
     '```text',
     'could not run /opt/ccs/bin/python -P -m ccs stat: .*spawn /opt/ccs/bin/python ENOENT',
-    'If ccstat has moved, run: ccstat claude-command install\\. To take /ccstat away, delete /.+/skills/ccstat',
+    'If ccs stat has moved, run: ccs stat claude-command install\\. To take /ccstat away, delete /.+/skills/ccstat',
     '```$',
   ].join('\n')))
 })

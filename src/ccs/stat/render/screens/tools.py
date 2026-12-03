@@ -1,4 +1,4 @@
-"""The screen of `ccstat tools`: the calls of the period with their errors and denials, the most called tools, the MCP
+"""The screen of `ccs stat tools`: the calls of the period with their errors and denials, the most called tools, the MCP
 calls and their servers, the skills, the subagents by type, and the newest workflow runs with their agents, tokens and
 cost. A period without tool calls or agents gets a short message instead, with what to try.
 

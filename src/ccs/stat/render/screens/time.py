@@ -1,4 +1,4 @@
-"""The screen of `ccstat time`: tiles for the active days, the streak, the most active day and the time Claude
+"""The screen of `ccs stat time`: tiles for the active days, the streak, the most active day and the time Claude
 worked beside your active time, a calendar of the period in the chosen metric, and the prompts by weekday and hour
 with the busiest hour and the shares of late and weekend prompts. A period that no source covers gets a short message
 instead.
@@ -42,7 +42,7 @@ def render_time(tv: TimeView, theme: Theme, *, width: int, compact: bool = False
     title = _title(tv, theme, width, compact)
     if tv.empty:
         return Group(*title, Text("No Claude Code data for this period."),
-                     Text("ccstat reads $CLAUDE_CONFIG_DIR, else ~/.claude.", style=theme.muted),
+                     Text("ccs stat reads $CLAUDE_CONFIG_DIR, else ~/.claude.", style=theme.muted),
                      Text("Try another --year, or --period all.", style=theme.muted))
     if compact:  # 1 + 3 + 10 + 10 rows
         return Group(*title, _stat_lines(tv, theme), _calendar(tv, theme, width), *_hours(tv, theme))

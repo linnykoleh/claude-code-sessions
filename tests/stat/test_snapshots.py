@@ -1,4 +1,4 @@
-"""The status-line snapshots that `ccstat record` appends, imported into the archive: once, only the new lines of
+"""The status-line snapshots that `ccs stat record` appends, imported into the archive: once, only the new lines of
 each monthly file, and nothing from the other files that sit in the same folder."""
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ def rows(store):
 
 
 def record(session, at, five=None, seven=None, *, cost=None, context=None, model="claude-opus-5-5"):
-    """What the status line does on one update: `ccstat record` appends the snapshot to the month's file."""
+    """What the status line does on one update: `ccs stat record` appends the snapshot to the month's file."""
     payload = {"session_id": session, "model": {"id": model}, "version": "2.1.333",
                "workspace": {"current_dir": "/work/secret-project"},
                "cost": {"total_cost_usd": cost}, "context_window": {"used_percentage": context},

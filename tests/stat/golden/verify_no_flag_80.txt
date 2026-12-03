@@ -1,11 +1,11 @@
 Verify · last 30 days (Nov 3 – Dec 2)
 
-Cost      ccstat $46.00 of Claude Code's $50.00 (92.0%)
+Cost      ccs stat $46.00 of Claude Code's $50.00 (92.0%)
 Ratio     median 0.920 · p10 0.904 · p90 0.936
 Compared  5 sessions · 0 flagged below 0.850
 Lines     0 match exactly · 0 within 2% · 5 differ
 
-Cost ratio per session, ccstat ÷ Claude Code
+Cost ratio per session, ccs stat ÷ Claude Code
   under 0.70                                  0    0%
   0.70–0.80                                   0    0%
   0.80–0.90                                   0    0%
@@ -17,7 +17,7 @@ No session is below 0.850, so none is flagged.
 API-equivalent at list price
 
 Claude Code bills some calls that never reach the transcripts, such as
-background calls on a small model, so ccstat reads lower than Claude Code and a
-ratio under 1 is normal. A session is flagged when it falls below the lowest
+background calls on a small model, so ccs stat reads lower than Claude Code and
+a ratio under 1 is normal. A session is flagged when it falls below the lowest
 tenth of the spread, or below 0.85 when that is lower.
 ccusage is not installed

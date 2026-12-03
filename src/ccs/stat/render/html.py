@@ -1,4 +1,4 @@
-"""The HTML report of `ccstat html`: the screens of ccstat on one page, which a browser opens from a file.
+"""The HTML report of `ccs stat html`: the screens of ccs stat on one page, which a browser opens from a file.
 
 What it shows. The view models of the screens, built by commands.html from one archive as each command builds its
 own: the overview, time, projects, sessions, code, tools, context, habits and limits. The numbers are theirs, so they
@@ -120,7 +120,7 @@ class Report:
     limits: LimitsView
     made: datetime  # when the page was made, aware, in the time zone of the days
     hint: str | None = None  # what a section without data suggests trying (commands._common.empty_hint)
-    config_dir: str | None = None  # where ccstat looked for Claude Code's data, which an empty archive's page names
+    config_dir: str | None = None  # where ccs stat looked for Claude Code's data, which an empty archive's page names
     theme: str = "auto"  # 'auto' follows the browser's colour scheme; 'dark' or 'light' keeps to one
 
 
@@ -146,7 +146,7 @@ def render_html(report: Report) -> str:
         f'<meta http-equiv="Content-Security-Policy" content="{policy}">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
         f'<meta name="color-scheme" content="{scheme}"><meta name="referrer" content="no-referrer">',
-        f'<meta name="generator" content="ccstat {_esc(__version__)}">',
+        f'<meta name="generator" content="ccs stat {_esc(__version__)}">',
         f"<title>{_esc(title)}</title><style>{style}</style></head>",
         f'<body><main><header id="top"><h1 id="title">{_esc(title)}</h1>',
         f'<p id="caption" class="note">{_esc(CAPTION)}</p>{nav}</header>',
@@ -194,7 +194,7 @@ def _time(report: Report) -> str:
 
 
 def _projects(report: Report) -> str:
-    """Every project of the period, as `ccstat projects` shows them."""
+    """Every project of the period, as `ccs stat projects` shows them."""
     rows = report.projects
     if not rows:
         return _section("projects", "Projects", report.period.label,
@@ -226,7 +226,7 @@ def _projects(report: Report) -> str:
 
 
 def _sessions(report: Report) -> str:
-    """The costliest sessions of the period, as `ccstat sessions` shows them."""
+    """The costliest sessions of the period, as `ccs stat sessions` shows them."""
     rows = report.sessions
     if not rows:
         return _section("sessions", "Sessions", report.period.label,
@@ -248,7 +248,7 @@ def _sessions(report: Report) -> str:
                        for row in rows]),
     ])
     notes = ("ctx: the peak context as a share of the window · agents: the share of the cost that subagents and "
-             "workflows spent · ccstat session <ID> shows one in detail")
+             "workflows spent · ccs stat session <ID> shows one in detail")
     return _section("sessions", f"Sessions · {ranking}", report.period.label, table, _note(notes))
 
 
@@ -365,19 +365,19 @@ def _limits(report: Report) -> str:
 
 
 def _no_data(report: Report) -> str:
-    """Where ccstat looked for data and what to do about finding none, as the overview says it."""
+    """Where ccs stat looked for data and what to do about finding none, as the overview says it."""
     where = "" if report.config_dir is None else f" in {report.config_dir}"
     return _section("overview", f"No Claude Code data found{where}.", None,
-                    "<p>ccstat reads the transcripts that Claude Code keeps there under projects/: work with Claude "
-                    "Code for a while, then run ccstat html again.</p>",
+                    "<p>ccs stat reads the transcripts that Claude Code keeps there under projects/: work with Claude "
+                    "Code for a while, then run ccs stat html again.</p>",
                     _note("If Claude Code keeps its data in another folder, point CLAUDE_CONFIG_DIR at it, as in "
-                          "CLAUDE_CONFIG_DIR=~/work/.claude ccstat html"))
+                          "CLAUDE_CONFIG_DIR=~/work/.claude ccs stat html"))
 
 
 def _footer(made: datetime) -> str:
     zone = made.tzname()
     when = f"{fmt_day(made.date())}, {made.year} at {made:%H:%M}" + (f" {zone}" if zone else "")
-    return (f"<footer><p>Made by ccstat {_esc(__version__)} on {_esc(when)}, with the numbers of its screens and "
+    return (f"<footer><p>Made by ccs stat {_esc(__version__)} on {_esc(when)}, with the numbers of its screens and "
             "--json. The charts are drawn in this file, which loads nothing: your data stays on this machine.</p>"
             "</footer>")
 

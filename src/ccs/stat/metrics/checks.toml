@@ -1,4 +1,4 @@
-# The habit checks of ccstat (spec §6.6): what each one looks at, its thresholds, its texts and a link to Claude
+# The habit checks of ccs stat (spec §6.6): what each one looks at, its thresholds, its texts and a link to Claude
 # Code's docs. ccs.stat.metrics.checks reads this file from the installed package and runs the checks in its order.
 #
 # A check is good when its value passes `good`, fix when it passes `fix` and watch in between; a check without
@@ -82,10 +82,10 @@ link = "https://code.claude.com/docs/en/best-practices#know-what-subagents-cost"
 [checks.A6]
 dimension = "limits"
 title = "workflow size"
-# the workflow runs (the responses of one run id, as ccstat tools counts them) with more than `agents` agents or
+# the workflow runs (the responses of one run id, as ccs stat tools counts them) with more than `agents` agents or
 # more than `tokens` tokens of input, output and cache writes, per 30 days of the period's days that the transcripts
 # cover (counted as they are when those are fewer than 30); N/A without a run. Claude Code's "Large workflow" warning uses the same two lines and does not say how it
-# counts tokens; the cache reads, which ccstat tools shows, are left out, as an agent reads its context back from
+# counts tokens; the cache reads, which ccs stat tools shows, are left out, as an agent reads its context back from
 # the cache on every request. Good only without a large run: one in a long period is a rate that rounds to none,
 # still a watch.
 agents = 25
@@ -102,7 +102,7 @@ link = "https://code.claude.com/docs/en/workflows#cost"
 dimension = "limits"
 title = "turns over 400K"
 # the share of the main thread's cost spent on turns whose context (input, cache writes and cache reads) was over
-# 400K tokens, as ccstat context counts a long turn (context.LONGER_TURN); an extra iteration of a response counts
+# 400K tokens, as ccs stat context counts a long turn (context.LONGER_TURN); an extra iteration of a response counts
 # with its turn. An agent works in a context of its own, so the agents are left out.
 good = { below = 0.10 }  # (g)
 fix = { above = 0.25 }  # (g)
@@ -255,18 +255,18 @@ advice = "/compact before a break; /clear when done"
 strength = "breaks rarely cost a cache rebuild"
 link = "https://code.claude.com/docs/en/costs#why-usage-climbs-in-a-long-session"
 
-# Information: figures without a status, which ccstat habits shows after the checks and the verdict never counts.
+# Information: figures without a status, which ccs stat habits shows after the checks and the verdict never counts.
 # $CCSTAT_MUTE turns them off by id too. `advice` is a pointer or a hint, `link` where the docs say more.
 
 [info.F1]
 title = "work rhythm"
 # the days with a prompt of the days with data, the longest run of them, the busiest hour and the share of the
-# prompts on a weekend, as ccstat time counts them
-advice = "see ccstat time"
+# prompts on a weekend, as ccs stat time counts them
+advice = "see ccs stat time"
 
 [info.F2]
 title = "parallel sessions"
-# the share of your active time (as ccstat time counts it) in which two sessions or more were active, and the most
+# the share of your active time (as ccs stat time counts it) in which two sessions or more were active, and the most
 # at once; a session's agents count as the session
 advice = "in one checkout? give each a worktree: claude -w"
 link = "https://code.claude.com/docs/en/best-practices#run-sessions-in-parallel"

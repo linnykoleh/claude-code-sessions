@@ -26,7 +26,7 @@ def count_patch(structured_patch: list[dict]) -> tuple[int, int]:
 
 def count_text_lines(text: str) -> int:
     """The lines of a written text as Claude Code counts them in its own ledger (cost-state): '' has none, any other
-    text one more than its newlines, so a final newline adds an empty last line. Counting the same way makes ccstat's
+    text one more than its newlines, so a final newline adds an empty last line. Counting the same way makes ccs stat's
     totals agree with Claude Code's: on real data exactly in 242 of 252 sessions, against 150 when a final newline
     added no line."""
     return text.count("\n") + 1 if text else 0

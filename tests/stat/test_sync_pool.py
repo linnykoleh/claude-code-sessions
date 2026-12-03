@@ -1,8 +1,8 @@
 """Syncing many files, and syncing side by side: a pool of parser processes, one per CPU this process may use and at
 most 8, gives the same archive as parsing in one process and starts at 8 changed files; where the pool cannot start
 or breaks down, this process parses the rest; syncs of one archive take turns, one that waits too long reads the
-archive as it is, and `ccstat sync`, a hook, waits 2 s at most and then does nothing; a file system without locks
-syncs without one; `ccstat sync` prints nothing unless -v; a long sync on a terminal shows a progress line, which it
+archive as it is, and `ccs stat sync`, a hook, waits 2 s at most and then does nothing; a file system without locks
+syncs without one; `ccs stat sync` prints nothing unless -v; a long sync on a terminal shows a progress line, which it
 erases when it is done."""
 
 from __future__ import annotations
@@ -39,9 +39,9 @@ from ccs.stat.render.progress import ProgressLine
 SRC = Path(ccs.stat.__file__).resolve().parents[2]
 T = datetime(2026, 11, 20, 10, 0, tzinfo=UTC)
 MIN = timedelta(minutes=1)
-# What `ccstat sync -v` prints: files on disk, files read (and by how many processes), files gone, seconds.
+# What `ccs stat sync -v` prints: files on disk, files read (and by how many processes), files gone, seconds.
 REPORT = re.compile(r"synced (\d+) transcripts?: (\d+) read(?: by (\d+) processes)?, (\d+) gone, in \d+\.\d\d s\n")
-NOT_SYNCED = "the archive was not synced: another ccstat is updating it\n"  # what `ccstat sync -v` prints then
+NOT_SYNCED = "the archive was not synced: another ccs stat is updating it\n"  # what `ccs stat sync -v` prints then
 
 
 def context(**flags) -> AppContext:
@@ -64,7 +64,7 @@ def every_row(store: Store) -> dict[str, list[tuple]]:
 
 @contextmanager
 def another_sync(archive: Path) -> Iterator[None]:
-    """Holds the archive's sync lock, as a ccstat that is syncing it does."""
+    """Holds the archive's sync lock, as a ccs stat that is syncing it does."""
     archive.parent.mkdir(parents=True, exist_ok=True)
     held = os.open(f"{archive}.lock", os.O_RDWR | os.O_CREAT)
     try:
@@ -180,7 +180,7 @@ def test_a_pool_that_cannot_start_or_breaks_down_leaves_the_parsing_to_this_proc
         two = sync(pooled, fake_claude.root, workers=2)
 
         assert one.files_parsed == two.files_parsed == 10
-        assert two.workers == 1  # what `ccstat sync -v` tells: this process did the parsing
+        assert two.workers == 1  # what `ccs stat sync -v` tells: this process did the parsing
         assert every_row(pooled) == every_row(serial)
     finally:
         serial.close()
@@ -228,7 +228,7 @@ def test_a_sync_that_waits_too_long_reads_the_archive_as_it_is(fake_claude, monk
         finally:
             store.close()
     assert 0.3 <= waited < 3
-    assert capsys.readouterr() == ("", "ccstat: another ccstat is updating the archive; reading it as it is\n")
+    assert capsys.readouterr() == ("", "ccs stat: another ccs stat is updating the archive; reading it as it is\n")
 
     store, report = sync_archive(context())  # no one holds it now
     try:
@@ -251,7 +251,7 @@ def test_the_sync_command_waits_2_s_at_most_for_another_sync_and_then_quietly_do
         assert cli.main(["sync", "-v"]) == 0
         assert capsys.readouterr() == (NOT_SYNCED, "")
     assert 0.3 <= waited < 3
-    assert not path.exists()  # not even opened: the other ccstat syncs the same files
+    assert not path.exists()  # not even opened: the other ccs stat syncs the same files
 
     assert cli.main(["sync", "-v"]) == 0  # no one holds it now
     assert REPORT.fullmatch(capsys.readouterr().out).group(2) == "1"
@@ -265,7 +265,7 @@ def test_a_file_system_without_locks_syncs_without_the_lock_and_says_so(fake_cla
         raise OSError(code, os.strerror(code))
 
     monkeypatch.setattr(fcntl, "flock", cannot_lock)
-    note = f"ccstat: cannot lock the archive ({os.strerror(code)}); syncing it without the lock\n"
+    note = f"ccs stat: cannot lock the archive ({os.strerror(code)}); syncing it without the lock\n"
     store, report = sync_archive(context())
     try:
         assert report is not None and report.files_parsed == 1 and count(store, "messages") == 1

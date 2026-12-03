@@ -1,4 +1,4 @@
-"""The screen of `ccstat context`: a line each for the turns of every thread, the long ones, the compactions, the
+"""The screen of `ccs stat context`: a line each for the turns of every thread, the long ones, the compactions, the
 cache hit rate and the cache rebuilt after breaks; then the sessions' peak context in bins of a tenth of the window,
 and the base context of the projects, the largest first. A period without a response gets a short message instead.
 

@@ -1,4 +1,4 @@
-"""`ccstat habits`: how the habits of the last 30 days, or of the period the flags pick, measure up against the checks
+"""`ccs stat habits`: how the habits of the last 30 days, or of the period the flags pick, measure up against the checks
 of spec §6.6, in four dimensions: limits, quality, autonomy and spend. The verdict, the strengths, up to three
 opportunities with the share of usage each is about, each dimension against the previous period when the
 transcripts cover all of it, every check in detail with its target, advice and page of Claude Code's docs, and the
@@ -29,7 +29,7 @@ NEEDS_DATA = True
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
-    # Without a default, so that `ccstat --no-advice habits` keeps the flag the main parser took.
+    # Without a default, so that `ccs stat --no-advice habits` keeps the flag the main parser took.
     parser.add_argument("--no-advice", action="store_true", default=argparse.SUPPRESS,
                         help="leave out the strengths, the opportunities and the advice of each check")
     parser.add_argument("--insights", action="store_true",

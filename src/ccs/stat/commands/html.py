@@ -1,12 +1,12 @@
-"""`ccstat html`: the screens on one HTML page, written to a file and, with --open, opened in the browser.
+"""`ccs stat html`: the screens on one HTML page, written to a file and, with --open, opened in the browser.
 
 The page holds the overview, time, projects, sessions, code, tools, context, habits and limits of the period the flags
 pick, each built as its own command builds it and with the same flags, so its numbers are those of each command's
---json; the time section covers what `ccstat time` covers, the last 12 months unless --period, --since or --until
+--json; the time section covers what `ccs stat time` covers, the last 12 months unless --period, --since or --until
 says otherwise. Its charts are drawn in the page itself, which loads nothing, so the data never leaves the machine
 (render.html).
 
--o names the file, or a folder to write ccstat-report.html in; by default it goes to ccstat's cache folder. A folder
+-o names the file, or a folder to write ccstat-report.html in; by default it goes to ccs stat's cache folder. A folder
 that is missing is made, and the command prints where the page went. --theme dark or light keeps the page in one
 colour scheme, which otherwise follows the browser's; --anonymize hides the project names and titles as the other
 commands do; --project and --model narrow every section. The page is no table: --json and --csv belong to the other
@@ -27,13 +27,13 @@ HELP = "the screens on one HTML page with charts and tooltips; the page loads no
 ORDER = 80
 NEEDS_DATA = True
 FILE = "ccstat-report.html"
-PERIOD_FLAGS = ("period", "since", "until")  # the flags that give `ccstat time` a period other than 12 months
+PERIOD_FLAGS = ("period", "since", "until")  # the flags that give `ccs stat time` a period other than 12 months
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("-o", "--output", metavar="FILE",
                         help=f"write the page to FILE, or to {FILE} in the folder FILE names "
-                             f"(default: {FILE} in ccstat's cache folder)")
+                             f"(default: {FILE} in ccs stat's cache folder)")
     parser.add_argument("--open", action="store_true", help="open the page in your browser")
 
 
@@ -56,7 +56,7 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
     from .overview import _scope  # the overview's title names the filters, so the page's does too
 
     if getattr(args, "json", False) or getattr(args, "csv", False):
-        raise ValueError("ccstat html writes a page: --json and --csv go with the other commands")
+        raise ValueError("ccs stat html writes a page: --json and --csv go with the other commands")
     path = _target(ctx, getattr(args, "output", None))
     anonymize = bool(getattr(args, "anonymize", False))
     store = load_store(ctx)
@@ -90,7 +90,7 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
         out.write(page)
     print(f"Wrote {path}")
     if getattr(args, "open", False) and not webbrowser.open(path.as_uri()):
-        print("ccstat: found no browser to open the page in", file=sys.stderr)
+        print("ccs stat: found no browser to open the page in", file=sys.stderr)
     return 0
 
 

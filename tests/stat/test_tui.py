@@ -1,6 +1,6 @@
-"""`ccstat tui`: the screens of the commands in one window, with Textual. Each tab shows what its command prints at the
-width of the window, and is drawn again when the window changes; Enter on a project or a session opens what
-`ccstat project` or `ccstat session` prints, Esc goes back and q quits. Without Textual the command says how to
+"""`ccs stat tui`: the screens of the commands in one window, with Textual. Each tab shows what its command prints at
+the width of the window, and is drawn again when the window changes; Enter on a project or a session opens what
+`ccs stat project` or `ccs stat session` prints, Esc goes back and q quits. Without Textual the command says how to
 install the tui extra and exits 1, and the command module loads neither Textual nor rich until it runs. The app runs
 headless under Textual's Pilot."""
 
@@ -49,7 +49,7 @@ def demo(tmp_path):
 
 @pytest.fixture
 def tui(monkeypatch):
-    """tui(*flags) → the app that `ccstat tui --tz UTC <flags>` runs at noon UTC on Dec 2, 2026, on the archive of
+    """tui(*flags) → the app that `ccs stat tui --tz UTC <flags>` runs at noon UTC on Dec 2, 2026, on the archive of
     conftest's Claude Code folder, without the animations the Pilot would wait for; the archive is closed after the
     test."""
     monkeypatch.setenv("CCSTAT_NOW", NOW.isoformat())
@@ -70,7 +70,7 @@ def tui(monkeypatch):
 
 @pytest.fixture
 def ccstat(monkeypatch, capsys):
-    """ccstat(width, *args) → what `ccstat <args> --tz UTC` prints into a pipe of `width` columns at noon UTC on
+    """ccs stat(width, *args) → what `ccs stat <args> --tz UTC` prints into a pipe of `width` columns at noon UTC on
     Dec 2, 2026."""
     monkeypatch.setenv("CCSTAT_NOW", NOW.isoformat())
 
@@ -250,7 +250,7 @@ def test_a_page_that_cannot_be_built_shows_why_in_its_place(tui, monkeypatch):
     monkeypatch.setattr(Pages, "code", broken)
     seen = tabs_as_shown(tui())
 
-    assert seen["code"][1] == "ccstat: the code view broke\n"
+    assert seen["code"][1] == "ccs stat: the code view broke\n"
     assert seen["tools"][1].startswith("Tools · ")  # the other tabs go on
 
 
@@ -376,7 +376,8 @@ def test_without_textual_the_command_says_how_to_install_the_tui_extra_and_exits
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
 
     assert (result.returncode, result.stdout) == (1, "")
-    assert result.stderr == f"ccstat: the TUI needs Textual, which comes with the tui extra; install with: {INSTALL}\n"
+    assert result.stderr == (f"ccs stat: the TUI needs Textual, which comes with the tui extra; install with: "
+                             f"{INSTALL}\n")
     assert not (tmp_path / "data").exists()  # said before the archive is opened
 
 
@@ -391,7 +392,7 @@ def test_the_commands_load_neither_textual_nor_rich_until_the_tui_runs():
 @pytest.mark.parametrize("flag", ["--json", "--csv"])
 def test_json_and_csv_are_for_the_other_commands(capsys, flag):
     assert main(["tui", flag]) == 1
-    assert capsys.readouterr() == ("", "ccstat: the TUI has no --json or --csv: the other commands print them\n")
+    assert capsys.readouterr() == ("", "ccs stat: the TUI has no --json or --csv: the other commands print them\n")
 
 
 def test_outside_a_terminal_the_command_says_so_before_reading_anything(monkeypatch, capsys, tmp_path):
@@ -399,7 +400,7 @@ def test_outside_a_terminal_the_command_says_so_before_reading_anything(monkeypa
     monkeypatch.setattr(sys, "stdout", io.StringIO())
 
     assert main(["tui"]) == 1
-    assert capsys.readouterr().err == "ccstat: the TUI needs a terminal; in a pipe, use the other commands\n"
+    assert capsys.readouterr().err == "ccs stat: the TUI needs a terminal; in a pipe, use the other commands\n"
     assert sys.stdout.getvalue() == "" and not (tmp_path / "data").exists()
 
 

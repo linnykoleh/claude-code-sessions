@@ -1,4 +1,4 @@
-"""`ccstat habits`: the verdict on the period's habits in four dimensions, the strengths, up to three opportunities
+"""`ccs stat habits`: the verdict on the period's habits in four dimensions, the strengths, up to three opportunities
 (the worst problem of each failing dimension first, each with the share of usage it is about and its page of the
 docs), each dimension against the previous period only when the transcripts cover it, every check in detail, the
 rhythm of the work and the parallel sessions for information, --no-advice and CCSTAT_MUTE, --json and --csv with the
@@ -126,7 +126,7 @@ def archive(tmp_path) -> Iterator[Callable[[Build], Store]]:
 
 @pytest.fixture
 def run(monkeypatch, capsys):
-    """run(*flags) → (exit code, stdout, stderr) of `ccstat habits` at 80 columns without colour, in UTC, at noon UTC
+    """run(*flags) → (exit code, stdout, stderr) of `ccs stat habits` at 80 columns without colour, in UTC, at noon UTC
     on Wednesday, Dec 2, 2026."""
     monkeypatch.setenv("CCSTAT_NOW", NOW.isoformat())
 
@@ -182,7 +182,7 @@ def test_trend_is_na_without_covered_previous_period(archive):
 
 def test_a_side_without_data_reads_n_a_on_the_verdict_line(archive):
     """The verdict's line gives each side its mark alone, and '·', N/A's mark, also separates the sides: a side that
-    no check could judge, as in a new user's first days, reads 'n/a' instead. The overview and ccstat project draw the
+    no check could judge, as in a new user's first days, reads 'n/a' instead. The overview and ccs stat project draw the
     line with the same helper (render.verdict.dimension_marks)."""
     def few(fake: FakeClaude) -> None:
         sessions(fake, at(11, 26), n=3)  # fewer sessions than any check needs
@@ -265,7 +265,7 @@ def test_no_advice_leaves_out_the_strengths_the_opportunities_and_every_advice(a
 
 
 def main_screen(run, *flags: str) -> str:
-    """What `ccstat habits` prints with `flags`, which must succeed."""
+    """What `ccs stat habits` prints with `flags`, which must succeed."""
     code, out, err = run(*flags)
     assert (code, err) == (0, "")
     return out

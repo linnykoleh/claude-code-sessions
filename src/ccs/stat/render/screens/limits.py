@@ -1,5 +1,5 @@
-"""The screen of `ccstat limits`: how full the 5-hour and the weekly window ran on each day, the requests refused for a
-full window, and the newest 5-hour blocks with their tokens, cost and burn rate. A period that no source covers gets
+"""The screen of `ccs stat limits`: how full the 5-hour and the weekly window ran on each day, the requests refused for
+a full window, and the newest 5-hour blocks with their tokens, cost and burn rate. A period that no source covers gets
 a short message instead; a period without snapshots says that it has no percentages, and shows the rest.
 
 Each part opens with a line of its numbers (the peak and how often the window was full; the refusals by window; the
@@ -37,7 +37,7 @@ HITS_ROWS = 3
 BLOCK_ROWS = 10  # the newest blocks the table shows
 BAR_WIDTH = 8
 NO_PERCENTAGES = "no percentage data in this period"
-RECORD_HINT = "pipe your status line's JSON to ccstat record to keep them"
+RECORD_HINT = "pipe your status line's JSON to ccs stat record to keep them"
 
 
 def render_limits(view: LimitsView, theme: Theme, *, width: int, compact: bool = False) -> RenderableType:
@@ -45,7 +45,7 @@ def render_limits(view: LimitsView, theme: Theme, *, width: int, compact: bool =
     covers, a message that says so."""
     if view.empty:
         return Group(_line(f"Limits · {view.label}", "bold"), _line("No Claude Code data for this period."),
-                     _line("ccstat reads $CLAUDE_CONFIG_DIR, else ~/.claude.", theme.muted),
+                     _line("ccs stat reads $CLAUDE_CONFIG_DIR, else ~/.claude.", theme.muted),
                      _line("Try --period 90d or --period all.", theme.muted))
     title = _title(view, theme, width, compact)
     if compact:

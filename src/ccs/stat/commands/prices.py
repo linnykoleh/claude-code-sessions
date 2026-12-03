@@ -1,11 +1,11 @@
-"""`ccstat prices`: the table of model prices behind every dollar figure, and the date it was taken from.
-`ccstat prices update` downloads LiteLLM's price list and keeps its first-party Claude rows in the price cache, so a
-model released after this ccstat gets its price without a new ccstat. It does not replace the shipped table: the table
-loads with the cache's models on top (see ccs.stat.pricing).
+"""`ccs stat prices`: the table of model prices behind every dollar figure, and the date it was taken from.
+`ccs stat prices update` downloads LiteLLM's price list and keeps its first-party Claude rows in the price cache, so a
+model released after this ccs stat gets its price without a new ccs stat. It does not replace the shipped table: the
+table loads with the cache's models on top (see ccs.stat.pricing).
 
-`update` is the one place besides `ccstat update` that uses the network, and it asks for exactly one file, once, with
+`update` is the one place besides `ccs stat update` that uses the network, and it asks for exactly one file, once, with
 a 30 second timeout, when it is run: LiteLLM's model_prices_and_context_window.json from raw.githubusercontent.com. It
-sends nothing about the person or the machine, only a generic User-Agent (ccstat and its version). The answer is
+sends nothing about the person or the machine, only a generic User-Agent (ccs and its version). The answer is
 checked before anything is saved (five positive rates per model, a cache read below the input rate): a list that
 fails leaves the cache as it was, and $CCSTAT_OFFLINE (any value but empty, 0, false, no or off) stops the command
 before it connects. It reads no Claude Code data."""
@@ -41,11 +41,12 @@ _UNBOUNDED = 10_000  # the width a table is measured at, wider than any terminal
 
 
 class PricesError(Exception):
-    """Why the prices could not be updated, as one line for `ccstat: <message>`."""
+    """Why the prices could not be updated, as one line for `ccs stat: <message>`."""
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
-    """`ccstat prices` shows the table; `ccstat prices update` fetches newer prices. The common flags apply (--json)."""
+    """`ccs stat prices` shows the table; `ccs stat prices update` fetches newer prices. The common flags apply
+    (--json)."""
     parser.add_argument("action", nargs="?", choices=("update",), metavar="update",
                         help="download LiteLLM's prices into the price cache (this uses the network)")
 
@@ -64,7 +65,7 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
 
 @dataclass(frozen=True)
 class Update:
-    """What an update did, against the table shipped with ccstat."""
+    """What an update did, against the table shipped with ccs stat."""
 
     fetched: str  # the day, YYYY-MM-DD
     cache: str  # the price cache file
@@ -94,7 +95,7 @@ def fetch_litellm() -> Any:
     from .. import __version__
     from ..pricing.pricing import LITELLM_URL
 
-    request = urllib.request.Request(LITELLM_URL, headers={"User-Agent": f"ccstat/{__version__}",
+    request = urllib.request.Request(LITELLM_URL, headers={"User-Agent": f"ccs/{__version__}",
                                                            "Accept": "application/json"})
     try:
         with _urlopen(request, timeout=TIMEOUT) as response:
@@ -121,7 +122,7 @@ def update_prices(ctx: AppContext) -> Update:
 
     value = ctx.env.get("CCSTAT_OFFLINE", "")
     if offline(ctx.env):
-        raise PricesError(f"CCSTAT_OFFLINE={value} is set, so ccstat does not use the network; "
+        raise PricesError(f"CCSTAT_OFFLINE={value} is set, so ccs stat does not use the network; "
                           "unset it to update the prices")
     data = fetch_litellm()
     fetched = ctx.now.date().isoformat()
@@ -149,7 +150,7 @@ def _run_update(ctx: AppContext, args: argparse.Namespace) -> int:
                           "changed": result.changed, "unchanged": result.unchanged}, indent=2))
         return 0
     print(f"Fetched LiteLLM's prices on {result.fetched}: {len(result.added)} added, {len(result.changed)} changed, "
-          f"{result.unchanged} unchanged (against the prices shipped with ccstat).")
+          f"{result.unchanged} unchanged (against the prices shipped with ccs stat).")
     if result.added:
         print(f"  added: {', '.join(result.added)}")
     if result.changed:

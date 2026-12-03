@@ -304,7 +304,7 @@ def hook_failures(failures: int, sessions: int = 10, *, events: tuple[str, ...] 
 
 
 def config_dir() -> Path:
-    """Claude Code's own folder as ccstat finds it: $CLAUDE_CONFIG_DIR, which conftest points at a tmp folder."""
+    """Claude Code's own folder as ccs stat finds it: $CLAUDE_CONFIG_DIR, which conftest points at a tmp folder."""
     return Path(os.environ["CLAUDE_CONFIG_DIR"])
 
 
@@ -590,7 +590,7 @@ def test_a_runs_cache_reads_do_not_count_toward_its_tokens(dataset):
     """Claude Code warns of a run whose token total passes 1.5M. Its agents read their context back from the cache
     on every request, which is no sign of a large run, so A6 counts input, output and cache writes. Two agents that
     each read 1M tokens from the cache ($0.44 in all) make no large run; two that each write 800K to it ($8.04) do.
-    ccstat tools still shows every run's five kinds of tokens."""
+    ccs stat tools still shows every run's five kinds of tokens."""
     def build(u: Usage) -> None:
         for s, tokens in zip(u.sessions(10), ({"read": 1_000_000}, {"cw5": 800_000}), strict=False):
             for _ in range(2):
@@ -648,7 +648,7 @@ def test_a_turns_extra_iteration_counts_with_it_among_the_long_turns(dataset):
     found = by_id(run_checks(dataset(build)))["B1"]
 
     assert (found.status, found.value_text) == ("fix", "73% of main thread")  # $2.119 of $2.909
-    assert load_rules()["checks"]["B1"]["title"] == f"turns over {fmt_tokens(LONGER_TURN)}"  # as ccstat context
+    assert load_rules()["checks"]["B1"]["title"] == f"turns over {fmt_tokens(LONGER_TURN)}"  # as ccs stat context
 
 
 def test_hook_failures_are_a_rate_per_session_and_the_advice_names_their_events(dataset):
@@ -754,7 +754,7 @@ def test_parallel_sessions_are_the_share_of_active_time_with_two_or_more(dataset
 
 
 def test_parallel_sessions_measure_a_session_as_ccstat_time_measures_active_time(dataset):
-    """F2 and ccstat time take a session's moments from aggregate.session_streams, its prompts, responses and tool
+    """F2 and ccs stat time take a session's moments from aggregate.session_streams, its prompts, responses and tool
     calls, its agents' among them, and its spans from aggregate.active_spans, the gaps between them cut to five
     minutes. The first session works from 10:00 to 10:04, its agent at 10:04, and comes back at 10:20: five minutes
     of that pause count. The second has a prompt and a reply at the same moment, which make no active time."""
@@ -775,7 +775,7 @@ def test_parallel_sessions_measure_a_session_as_ccstat_time_measures_active_time
     assert active_spans(streams["s000"]) == [(t, t + 240 + ACTIVE_GAP_CAP)]
     assert active_spans(streams["s001"]) == []
     assert active_spans([t + 600, t]) == [(t, t + ACTIVE_GAP_CAP)]  # in any order, cut to the cap
-    assert daily_metric(ds, "hours")[FIRST.date()] == pytest.approx(540 / 3_600)  # ccstat time's active time
+    assert daily_metric(ds, "hours")[FIRST.date()] == pytest.approx(540 / 3_600)  # ccs stat time's active time
     (f2,) = [info for info in run_info(ds) if info.id == "F2"]
     assert f2.value_text == "0% of active time with 2+ sessions"
 

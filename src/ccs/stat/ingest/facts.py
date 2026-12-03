@@ -1,4 +1,4 @@
-"""The facts ccstat keeps from a transcript: numbers, ids, times and names, never text. Parsing one file gives a
+"""The facts ccs stat keeps from a transcript: numbers, ids, times and names, never text. Parsing one file gives a
 FileFacts; the archive stores each kind of fact in its own table. Times are UTC epoch seconds."""
 
 from __future__ import annotations

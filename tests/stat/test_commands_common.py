@@ -179,4 +179,4 @@ def test_importing_the_helpers_loads_no_rich_metrics_or_archive():
             "if name.split('.')[0] == 'rich' or name.startswith(('ccs.stat.metrics', 'ccs.stat.ingest'))))")
     found = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
 
-    assert found.strip() == "[]"  # `ccstat --help` imports every command module, so it must stay light
+    assert found.strip() == "[]"  # `ccs stat --help` imports every command module, so it must stay light

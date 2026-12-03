@@ -1,4 +1,4 @@
-ccstat · last 30 days (Nov 3 – Dec 2) · all projects · cost = API-equivalent at list price
+ccs stat · last 30 days (Nov 3 – Dec 2) · all projects · cost = API-equivalent at list price
 ╭ Cost ────────────────────────────╮ ╭ Sessions ────────────────────────╮ ╭ Tokens ──────────────────────────╮
 │ $71.29               n/a vs prev │ │ 43 · 142 prompts     n/a vs prev │ │ 80.0M             96% from cache │
 │ ▃▅▂▂▁▁▃▂▃▁▂▂▁▁▄▁▂▂▁▃▅▂▂▂▂▁▁▁▂█   │ │ ▅█▅▅▁▁█▃▆▁▃▃▁▁▆▁▆▃▁▅█▅▅▃▅▁▁▁▃█   │ │ ▃▄▂▂▁▁▃▂▄▁▂▂▁▁▄▁▂▂▁▃▅▂▂▂▂▁▁▁▂█   │
@@ -32,7 +32,7 @@ web-shop      $12.26    17%  █▍               7      26%    +319     −17  
 infra          $1.42     2%  ▏                4      12%    +129      −4      5        █▄▂▁▃▂
 Models      opus-5-5 ████████████████████████████████████▍ 83%   fable-5-2 █████▏ 12%   sonnet-5-5 ██▍ 6%   other ▏ <1%
 Spend by    output ██████████████████████▋ 52%   cache read ████████▍ 20%   cache write ████████████ 28%   input ▏ <1%
-Limits      4 limit hits in 30 days                                                                    see ccstat limits
+Limits      4 limit hits in 30 days                                                                  see ccs stat limits
 Verdict     limits ▲ · quality ✗ · autonomy ▲ · spend ▲
 ✗ FIX    quality  tool errors: edits 2.3%, MCP 13%      check github in /mcp, or use its CLI
 ▲ WATCH  limits   max effort: 47% of usage              try /effort high; ultrathink for one turn

@@ -1,4 +1,4 @@
-"""`ccstat sessions`: the top sessions of the period by cost, peak context, time or start, as a table, --json or
+"""`ccs stat sessions`: the top sessions of the period by cost, peak context, time or start, as a table, --json or
 --csv. Each row has the session's start, project, title, main model, duration, prompts, cost, peak context, lines
 added and removed, and the share of its cost that subagents and workflows spent."""
 

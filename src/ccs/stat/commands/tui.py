@@ -1,7 +1,7 @@
-"""`ccstat tui`: the screens of ccstat in one window of the terminal. A tab each for the overview, projects, sessions,
-time, code, tools, context, habits and limits shows what its command prints, drawn for the width of the window.
-Enter on a project opens it as `ccstat project` does, and Enter on a session, in the sessions tab or in a project,
-opens it as `ccstat session` does; Esc goes back and q quits; left and right, or 1 to 9, change the tab.
+"""`ccs stat tui`: the screens of ccs stat in one window of the terminal. A tab each for the overview, projects,
+sessions, time, code, tools, context, habits and limits shows what its command prints, drawn for the width of the
+window. Enter on a project opens it as `ccs stat project` does, and Enter on a session, in the sessions tab or in a
+project, opens it as `ccs stat session` does; Esc goes back and q quits; left and right, or 1 to 9, change the tab.
 
 It takes the common flags (the period, --project, --model, --tz, --theme, --compact and --anonymize among them), and
 --metric and --no-advice as the overview does. --json and --csv belong to the other commands, and the screens are
@@ -33,7 +33,7 @@ INSTALL = f"uv tool install --force '{PACKAGE}[tui] @ {ARCHIVE}'"
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     from ..metrics.aggregate import METRICS
 
-    # Without defaults, so that a value given before the subcommand (`ccstat --no-advice tui`) is kept.
+    # Without defaults, so that a value given before the subcommand (`ccs stat --no-advice tui`) is kept.
     parser.add_argument("--metric", choices=METRICS, default=argparse.SUPPRESS,
                         help=f"what the calendars of the overview and time count per day (default: {DEFAULT_METRIC})")
     parser.add_argument("--no-advice", action="store_true", default=argparse.SUPPRESS,

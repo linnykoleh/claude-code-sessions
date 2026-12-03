@@ -402,7 +402,7 @@ def test_a_file_with_a_value_the_archive_cannot_store_is_skipped_and_named(fake_
     for _ in range(2):
         report = sync(store, fake_claude.root)
         err = capsys.readouterr().err
-        assert err.startswith(f"ccstat: skipped {bad.path}: ") and err.count("\n") == 1
+        assert err.startswith(f"ccs stat: skipped {bad.path}: ") and err.count("\n") == 1
     assert report.files_parsed == 0  # the good file is stored and unchanged, the bad one tried and skipped again
     assert set(store.file_index()) == {str(good.path)}
     assert store.conn.execute("SELECT session_id FROM messages").fetchall() == [(good.session_id,)]
@@ -411,7 +411,7 @@ def test_a_file_with_a_value_the_archive_cannot_store_is_skipped_and_named(fake_
 
 def test_the_data_folder_and_the_archive_are_the_persons_alone(fake_claude):
     """The archive holds session titles, project folders, the paths of changed files, branches and PR numbers. Under
-    the usual umask, which lets every user read, the data folder ccstat makes is still 0700, and the archive, its log
+    the usual umask, which lets every user read, the data folder ccs stat makes is still 0700, and the archive, its log
     and its lock are 0600."""
     s = fake_claude.session()
     s.prompt(T)

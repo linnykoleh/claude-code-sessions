@@ -1,23 +1,23 @@
-"""`ccstat claude-command [install|uninstall|status]`: adds /ccstat to Claude Code, takes it away, or says whether it
-is there (status, the default). In a Claude Code session, /ccstat [command] [flags] runs ccstat and shows what it
+"""`ccs stat claude-command [install|uninstall|status]`: adds /ccstat to Claude Code, takes it away, or says whether it
+is there (status, the default). In a Claude Code session, /ccstat [command] [flags] runs ccs stat and shows what it
 prints as the command's output, to the person alone: the model neither reads nor rewrites it, so it costs no tokens.
 
 /ccstat is a mod: a Claude Code plugin of function hooks, whose module (claude_command.ts in this package) registers
-the command and answers it by running ccstat. Install writes it into Claude Code's skills folder, which Claude Code
+the command and answers it by running ccs stat. Install writes it into Claude Code's skills folder, which Claude Code
 loads by itself as ccstat@skills-dir, in new sessions and after /reload-plugins in an open one:
 
-    <config>/skills/ccstat/hooks/register.ts            the module, naming the ccstat it runs
+    <config>/skills/ccstat/hooks/register.ts            the module, naming the ccs stat it runs
     <config>/skills/ccstat/hooks/hooks.json             names the module
     <config>/skills/ccstat/.claude-plugin/plugin.json   the manifest
 
-where <config> is Claude Code's folder ($CLAUDE_CONFIG_DIR, else ~/.claude). These three files are all that ccstat
-ever writes there, and only on `ccstat claude-command install`; settings.json is never touched. The module's first
+where <config> is Claude Code's folder ($CLAUDE_CONFIG_DIR, else ~/.claude). These three files are all that ccs stat
+ever writes there, and only on `ccs stat claude-command install`; settings.json is never touched. The module's first
 line is MARKER: install rewrites a /ccstat whose module starts with it and leaves alone a folder that holds anything
 else, and uninstall removes the three files of such a /ccstat and the folders they leave empty, nothing else.
 
-The module runs the ccstat that installed it, as `<its Python> -P -m ccs stat`, which needs nothing on Claude Code's
-PATH. Status says when that Python is gone, or when the files differ from what this ccstat writes (another version,
-or another ccstat): install again to rewrite them."""
+The module runs the ccs stat that installed it, as `<its Python> -P -m ccs stat`, which needs nothing on Claude Code's
+PATH. Status says when that Python is gone, or when the files differ from what this ccs stat writes (another version,
+or another ccs stat): install again to rewrite them."""
 
 from __future__ import annotations
 
@@ -46,17 +46,17 @@ PLUGIN = "ccstat"
 MODULE = "hooks/register.ts"
 HOOKS = "hooks/hooks.json"
 MANIFEST = ".claude-plugin/plugin.json"
-TEMPLATE = "claude_command.ts"  # in the ccstat package
-MARKER = "// Written by `ccstat claude-command install`; `ccstat claude-command uninstall` removes it."
+TEMPLATE = "claude_command.ts"  # in the ccs stat package
+MARKER = "// Written by `ccs stat claude-command install`; `ccs stat claude-command uninstall` removes it."
 ARGV_PREFIX = "const CCSTAT: readonly string[] = "
 ARGV_LINE = ARGV_PREFIX + "['ccs', 'stat']"  # the template's line, which install fills in
-DESCRIPTION = "/ccstat: statistics of your Claude Code usage from ccstat, shown to you and not sent to the model"
-HOMEPAGE = "https://github.com/linnykoleh/claude-code-stats"
-INSTALL = "ccstat claude-command install"
+DESCRIPTION = "/ccstat: statistics of your Claude Code usage from ccs stat, shown to you and not sent to the model"
+HOMEPAGE = "https://github.com/linnykoleh/claude-code-sessions"
+INSTALL = "ccs stat claude-command install"
 
 
 class ClaudeCommandError(Exception):
-    """Why /ccstat could not be installed or removed, as one line for `ccstat: <message>`."""
+    """Why /ccstat could not be installed or removed, as one line for `ccs stat: <message>`."""
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -80,8 +80,8 @@ def plugin_folder(config_dir: Path) -> Path:
 
 
 def ccstat_argv() -> list[str]:
-    """How the module starts this ccstat: with the Python that runs it now and -m ccs stat, so that it needs nothing on
-    Claude Code's PATH, which for a session the desktop app starts may not hold ~/.local/bin. -P keeps the session's
+    """How the module starts this ccs stat: with the Python that runs it now and -m ccs stat, so that it needs nothing
+    on Claude Code's PATH, which for a session the desktop app starts may not hold ~/.local/bin. -P keeps the session's
     folder off sys.path, where `-m` alone would put it first: an argparse.py or json.py in the project would be
     imported in place of the standard library's."""
     return [sys.executable, "-P", "-m", "ccs", "stat"] if sys.executable else ["ccs", "stat"]
@@ -103,66 +103,66 @@ def plugin_files(argv: Sequence[str]) -> dict[str, str]:
 
 
 def install(config_dir: Path, argv: Sequence[str]) -> str:
-    """Writes /ccstat's files, or rewrites those of a /ccstat that ccstat wrote, and says what it did."""
+    """Writes /ccstat's files, or rewrites those of a /ccstat that ccs stat wrote, and says what it did."""
     if not config_dir.is_dir():
         raise ClaudeCommandError(f"there is no Claude Code folder at {config_dir}: run Claude Code once, or set "
                                  "CLAUDE_CONFIG_DIR to the folder it uses")
     folder = plugin_folder(config_dir)
     ours = is_ours(folder)
     if not ours and holds_files(folder):
-        raise ClaudeCommandError(f"{folder} holds files that ccstat did not write; leaving it as it is")
+        raise ClaudeCommandError(f"{folder} holds files that ccs stat did not write; leaving it as it is")
     files = plugin_files(argv)
     if ours and all(_read(folder / path) == text for path, text in files.items()):
-        return f"/ccstat is already in Claude Code, as this ccstat writes it: {folder}"
+        return f"/ccstat is already in Claude Code, as this ccs stat writes it: {folder}"
     for path, text in files.items():
         (folder / path).parent.mkdir(parents=True, exist_ok=True)
         (folder / path).write_text(text, encoding="utf-8")
     done = "Updated /ccstat in" if ours else "Added /ccstat to"
     return (f"{done} Claude Code: {folder}\n"
             "New sessions have it; in a session that is open, run /reload-plugins first.\n"
-            "Try /ccstat or /ccstat projects --period 7d: it takes ccstat's commands and flags, and what it prints is "
-            "shown to you alone, never sent to the model.")
+            "Try /ccstat or /ccstat projects --period 7d: it takes ccs stat's commands and flags, and what it prints "
+            "is shown to you alone, never sent to the model.")
 
 
 def uninstall(folder: Path) -> str:
-    """Removes the files of a /ccstat that ccstat wrote and the folders they leave empty, and says what it did."""
+    """Removes the files of a /ccstat that ccs stat wrote and the folders they leave empty, and says what it did."""
     if not is_ours(folder):
         if holds_files(folder):
-            raise ClaudeCommandError(f"{folder} holds files that ccstat did not write; leaving it as it is")
+            raise ClaudeCommandError(f"{folder} holds files that ccs stat did not write; leaving it as it is")
         return "/ccstat is not in Claude Code: nothing to remove"
     for path in (MODULE, HOOKS, MANIFEST):
         (folder / path).unlink(missing_ok=True)
     for emptied in (folder / "hooks", folder / ".claude-plugin", folder):
         try:
             emptied.rmdir()
-        except OSError:  # not there, or it holds files that ccstat did not write
+        except OSError:  # not there, or it holds files that ccs stat did not write
             pass
-    left = f"\nLeft {folder}: it holds files that ccstat did not write." if folder.exists() else ""
+    left = f"\nLeft {folder}: it holds files that ccs stat did not write." if folder.exists() else ""
     return (f"Removed /ccstat from Claude Code: {folder}\n"
             f"Open sessions drop it as they notice, or at /reload-plugins.{left}")
 
 
 def status(folder: Path, argv: Sequence[str]) -> str:
-    """Whether /ccstat is in Claude Code, which ccstat it runs, and what is amiss with it, if anything."""
+    """Whether /ccstat is in Claude Code, which ccs stat it runs, and what is amiss with it, if anything."""
     if not is_ours(folder):
         if holds_files(folder):
-            return f"/ccstat is not in Claude Code: {folder} holds files that ccstat did not write"
+            return f"/ccstat is not in Claude Code: {folder} holds files that ccs stat did not write"
         return f"/ccstat is not in Claude Code; to add it, run: {INSTALL}"
     lines = [f"/ccstat is in Claude Code: {folder}"]
     runs = installed_argv(folder)
     if runs is not None and not _found(runs[0]):
-        lines.append(f"The ccstat it runs is gone ({runs[0]}); run: {INSTALL}")
+        lines.append(f"The ccs stat it runs is gone ({runs[0]}); run: {INSTALL}")
         return "\n".join(lines)
     if runs is not None:
         lines.append(f"It runs {shlex.join(runs)}")
     if any(_read(folder / path) != text for path, text in plugin_files(argv).items()):
-        lines.append(f"It differs from what this ccstat writes (another version, or another ccstat); to rewrite it, "
-                     f"run: {INSTALL}")
+        lines.append(f"It differs from what this ccs stat writes (another version, or another ccs stat); to rewrite "
+                     f"it, run: {INSTALL}")
     return "\n".join(lines)
 
 
 def is_ours(folder: Path) -> bool:
-    """Whether `folder` holds a /ccstat that ccstat wrote: one whose module starts with MARKER."""
+    """Whether `folder` holds a /ccstat that ccs stat wrote: one whose module starts with MARKER."""
     return _read(folder / MODULE).split("\n", 1)[0] == MARKER
 
 
@@ -174,7 +174,7 @@ def holds_files(folder: Path) -> bool:
 
 
 def installed_argv(folder: Path) -> list[str] | None:
-    """The command line the installed module starts ccstat with, from its CCSTAT line; None when it has none."""
+    """The command line the installed module starts ccs stat with, from its CCSTAT line; None when it has none."""
     for line in _read(folder / MODULE).splitlines():
         if line.startswith(ARGV_PREFIX):
             try:

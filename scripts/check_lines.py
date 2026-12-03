@@ -1,4 +1,4 @@
-"""Checks the lines added and removed that ccstat counts against Claude Code's own ledger (`cost-state` records)
+"""Checks the lines added and removed that ccs stat counts against Claude Code's own ledger (`cost-state` records)
 on the real archive. Prints aggregates only.
 
     CCSTAT_DATA_DIR=<folder used by check_tokens.py> uv run python scripts/check_lines.py
@@ -40,7 +40,7 @@ def main() -> int:
             off += 1
     total = exact + close + off
     print(f"sessions with a ledger: {total}; exact {exact}, within ±2 % {close}, off {off}")
-    print(f"totals: ccstat +{tot_ours[0]:,} −{tot_ours[1]:,}   ledger +{tot_ledger[0]:,} −{tot_ledger[1]:,}")
+    print(f"totals: ccs stat +{tot_ours[0]:,} −{tot_ours[1]:,}   ledger +{tot_ledger[0]:,} −{tot_ledger[1]:,}")
     ok = total > 0 and exact + close >= 0.9 * total
     print("RESULT:", "lines agree with Claude Code" if ok else "lines differ more than the research baseline")
     return 0 if ok else 1

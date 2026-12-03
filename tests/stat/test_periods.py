@@ -1,4 +1,4 @@
-"""Period rows for `ccstat daily`, `weekly` and `monthly`: the tokens of each kind and the cost of each local day,
+"""Period rows for `ccs stat daily`, `weekly` and `monthly`: the tokens of each kind and the cost of each local day,
 week (Monday to Sunday) or calendar month with a response, the days of a unit that the period cuts, each model's
 cost with --breakdown, the total of the rows, which is the period's; the commands with --json and --csv, the last 12
 weeks and 12 months that weekly and monthly show by default, and the table at 60 to 120 columns, its compact form
@@ -253,7 +253,7 @@ def test_weekly_and_monthly_show_the_last_12_weeks_and_months_by_default(store, 
     assert period("weekly", "--period", "30d")["label"] == "last 30 days (Nov 3 – Dec 2)"
     assert period("monthly", "--since", "2026-10-01")["label"] == "Oct 1 – Dec 2"
     code, out, err = run_cli(capsys, monkeypatch, "weekly", "--until", "2026-13-01")
-    assert (code, out, err) == (1, "", "ccstat: --until needs a date as YYYY-MM-DD, got '2026-13-01'\n")
+    assert (code, out, err) == (1, "", "ccs stat: --until needs a date as YYYY-MM-DD, got '2026-13-01'\n")
 
 
 def test_the_commands_print_their_tables(store, capsys, monkeypatch):

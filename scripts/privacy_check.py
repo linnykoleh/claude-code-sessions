@@ -56,7 +56,7 @@ CONTROL_POINTS = (*range(0x00, 0x09), 0x0B, 0x0C, *range(0x0E, 0x20), *range(0x7
                   0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A))
 CONTROL = re.compile("[" + "".join(re.escape(chr(point)) for point in CONTROL_POINTS) + "]")
 CWD = re.compile(rb'"cwd"\s*:\s*"((?:[^"\\]|\\.)*)"')
-PRIVATE_LINES = (b'{"type":"session-owner"', b'{"type":"last-prompt"')  # never read, as ccstat never reads them
+PRIVATE_LINES = (b'{"type":"session-owner"', b'{"type":"last-prompt"')  # never read, as ccs stat never reads them
 CATEGORIES = ("home folder", "project name", "e-mail address", "UUID", "control character")
 
 

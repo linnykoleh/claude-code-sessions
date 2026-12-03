@@ -1,4 +1,4 @@
-"""The overview, `ccstat`: one screen of a period. Six tiles (cost, sessions, tokens, code, context, active days),
+"""The overview, `ccs stat`: one screen of a period. Six tiles (cost, sessions, tokens, code, context, active days),
 each with its values per day and, for cost and sessions, the change against the previous period; the cost of each
 day and of an active day; a year of activity for the heatmap; the top projects; the models, each with its family in
 the price table, and the kinds of token the money went to; the cost of fast mode; the limits; and the verdict.
@@ -73,7 +73,7 @@ class ModelShare:
 
 @dataclass(frozen=True)
 class Overview:
-    title: str  # 'ccstat · <period> · <filters> · cost = API-equivalent at list price'
+    title: str  # 'ccs stat · <period> · <filters> · cost = API-equivalent at list price'
     empty: bool  # the archive has no transcripts and no prompt history
     kpis: list[Kpi]
     daily_cost: list[tuple[date, float | None]]  # USD on each day of the period; None: no data
@@ -98,7 +98,7 @@ def build_overview(ds: Dataset, year: Dataset, *, metric: str = "prompts", anony
     so build the overview before closing it."""
     if metric not in METRICS:
         raise ValueError(f"unknown metric {metric!r}: use {', '.join(METRICS)}")
-    title = f"ccstat · {ds.period.label} · {scope} · {CAPTION}"
+    title = f"ccs stat · {ds.period.label} · {scope} · {CAPTION}"
     first, last = year.period.days()[0], year.period.days()[-1]
     if ds.coverage.transcripts is None and ds.coverage.history is None:
         return Overview(title=title, empty=True, kpis=[], daily_cost=[], cost_per_active_day=None, heatmap={},
@@ -197,7 +197,7 @@ def _code(ds: Dataset) -> Kpi:
 
 def _context(ds: Dataset) -> Kpi:
     """The 90th percentile of the sessions' peak context as a share of the window, and the share of the turns of
-    every thread whose context was above 200K tokens, as `ccstat context` counts them (context.turn_context)."""
+    every thread whose context was above 200K tokens, as `ccs stat context` counts them (context.turn_context)."""
     p90 = percentile(list(session_peak_fill(ds.msgs).values()), 90)
     turns = turn_context(ds.msgs)
     long_share = turns.share_over_200k

@@ -1,4 +1,4 @@
-"""`ccstat time`: when you work. A calendar of the last 12 months in the metric --metric picks (prompts by default),
+"""`ccs stat time`: when you work. A calendar of the last 12 months in the metric --metric picks (prompts by default),
 the active days, the streak and the most active day, and the prompts by weekday and hour.
 
 --year shows a calendar year instead; --period, --since and --until a period of their own. --compact fits the
@@ -23,7 +23,7 @@ DEFAULT_METRIC = "prompts"
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     from ..metrics.aggregate import METRICS
 
-    # Without defaults, so that a value given before the subcommand (`ccstat --metric cost time`) is kept.
+    # Without defaults, so that a value given before the subcommand (`ccs stat --metric cost time`) is kept.
     parser.add_argument("--metric", choices=METRICS, default=argparse.SUPPRESS,
                         help=f"what the calendar shows (default: {DEFAULT_METRIC})")
     parser.add_argument("--year", type=int, default=argparse.SUPPRESS, metavar="YYYY",

@@ -1,4 +1,4 @@
-"""Context and cache, for `ccstat context`: how full the sessions' context ran at its peak, how large the turns were
+"""Context and cache, for `ccs stat context`: how full the sessions' context ran at its peak, how large the turns were
 and how many passed 200K and 400K tokens, the compactions, the context the sessions of each project start with, the
 cache hit rate of the main thread and of the agents it delegates to, and the cache rebuilt after a break with what
 that cost more than a read of it.
@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from ..render.export import to_jsonable
 from .aggregate import Money, percentile, session_peak_fill, token_totals
 from .projects import NO_PROJECT
-from .sessions import _hidden_projects  # the names `ccstat projects --anonymize` gives, by the same rank
+from .sessions import _hidden_projects  # the names `ccs stat projects --anonymize` gives, by the same rank
 
 if TYPE_CHECKING:
     from ..pricing import PriceTable
@@ -52,7 +52,7 @@ _PER_MILLION = 1_000_000
 
 @dataclass(frozen=True)
 class ContextView:
-    """What `ccstat context` shows, and what its --json carries (context_to_json), field by field."""
+    """What `ccs stat context` shows, and what its --json carries (context_to_json), field by field."""
 
     label: str  # the period, e.g. 'last 30 days (Nov 3 – Dec 2)'
     empty: bool  # no response in the period: the screen says so
@@ -93,7 +93,7 @@ class Rebuilds(NamedTuple):
 
 def build_context(ds: Dataset, *, anonymize: bool = False) -> ContextView:
     """The context view of the period of `ds`. It reads the responses and the events; with `anonymize` the prompts
-    and the edits too, to name the projects as `ccstat projects --anonymize` does (project-a, project-b… by cost).
+    and the edits too, to name the projects as `ccs stat projects --anonymize` does (project-a, project-b… by cost).
     Build it before the archive is closed."""
     msgs = ds.msgs
     fills = session_peak_fill(msgs)

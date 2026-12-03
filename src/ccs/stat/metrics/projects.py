@@ -1,6 +1,6 @@
 """Project rows: for each project with activity in the period its cost and share of all projects, active sessions,
 the 90th percentile of its sessions' peak context, lines added and removed, files changed, and its cost in each of
-the 12 weeks that end with the period. The overview's top projects and `ccstat projects` both draw these rows.
+the 12 weeks that end with the period. The overview's top projects and `ccs stat projects` both draw these rows.
 
 --anonymize replaces labels and paths with project-a, project-b… in order of cost, for screenshots. The weekly costs
 need the weeks before the period, which the Dataset reads from the archive on the first call, so build the rows
@@ -87,7 +87,8 @@ def build_projects(ds: Dataset, *, sort: str = "cost", top: int | None = None,
 def cost_rank(cost: float, label: str, path: str | None) -> tuple[float, str, str]:
     """The sort key of a project's rank in the period: its cost, highest first, then its label whatever the case,
     then its path. --anonymize names the projects after this rank (project-a the first), and every table that hides
-    a project's name ranks with this key, so a project has the same name in `ccstat projects` and `ccstat sessions`."""
+    a project's name ranks with this key, so a project has the same name in `ccs stat projects` and
+    `ccs stat sessions`."""
     return -cost, label.casefold(), path or ""
 
 

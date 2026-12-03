@@ -1,4 +1,4 @@
-"""Reads what was appended to a JSONL file since the last import, for the files that Claude Code and `ccstat record`
+"""Reads what was appended to a JSONL file since the last import, for the files that Claude Code and `ccs stat record`
 only append to (the prompt history, the status-line snapshots).
 
 The archive remembers where the last import stopped in three `meta` keys named after a prefix the caller picks:

@@ -1,4 +1,4 @@
-"""The sessions table of `ccstat sessions`: one row per session with its start, project, title, main model, time,
+"""The sessions table of `ccs stat sessions`: one row per session with its start, project, title, main model, time,
 prompts, cost, peak context, lines added and removed, the share of the cost that agents spent, and a short id.
 
 Like the projects table it keeps to the width it is drawn in (render.table): when that is short, the id goes first,

@@ -1,9 +1,9 @@
-"""Checks ccstat's prices against Claude Code's own ledger (`cost-state` records) on the real archive. Prints
+"""Checks ccs stat's prices against Claude Code's own ledger (`cost-state` records) on the real archive. Prints
 aggregates only.
 
     CCSTAT_DATA_DIR=<folder used by check_tokens.py> uv run python scripts/check_cost_state.py
 
-For every session and model where the archive's token counts equal the ledger's exactly, the cost ccstat computes
+For every session and model where the archive's token counts equal the ledger's exactly, the cost ccs stat computes
 must equal the ledger's costUSD (within 0.5 %). Over all sessions it also prints how much of the ledger the
 transcripts explain: the rest is calls Claude Code makes without writing them to a transcript.
 """

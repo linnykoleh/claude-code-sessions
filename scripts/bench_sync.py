@@ -1,7 +1,7 @@
 """Times the sync of the archive against the targets of spec §6.7: the first run (cold, into a new archive) within
 15 s and a run with nothing new (warm) within 1 s. A run is what a command does before it draws: take the lock,
 open the archive, sync the transcripts and import the other sources. The archive is new and lives in a temporary
-folder, so ccstat's own archive is never touched. Prints counts and times only.
+folder, so ccs stat's own archive is never touched. Prints counts and times only.
 
     uv run python scripts/bench_sync.py              # reads $CLAUDE_CONFIG_DIR or ~/.claude
     uv run python scripts/bench_sync.py --serial     # also a cold sync parsed in one process, to compare
@@ -38,7 +38,7 @@ def timed_run(env: Mapping[str, str]) -> tuple[float, SyncReport]:
     store, report = sync_archive(ctx)
     store.close()
     if report is None:
-        raise SystemExit("another ccstat held the archive; nothing was timed")
+        raise SystemExit("another ccs stat held the archive; nothing was timed")
     return time.monotonic() - started, report
 
 

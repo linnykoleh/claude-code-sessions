@@ -1,4 +1,4 @@
-"""`ccstat session <id>`: one session in detail. Its time, cost, tokens, context and code; its cost against the total
+"""`ccs stat session <id>`: one session in detail. Its time, cost, tokens, context and code; its cost against the total
 Claude Code keeps itself (its cost-state); its cost of each hour; its main thread, subagents and workflows apart; the
 split of its cost by kind of token; and its tool calls.
 

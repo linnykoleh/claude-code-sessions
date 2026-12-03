@@ -1,4 +1,4 @@
-"""How Claude used its tools, for `ccstat tools`: the calls of each tool with their errors and the calls refused
+"""How Claude used its tools, for `ccs stat tools`: the calls of each tool with their errors and the calls refused
 permission, the MCP servers, the skills it ran, the subagents by type and the workflow runs with their agents, tokens
 and cost.
 
@@ -51,7 +51,7 @@ class WorkflowRow:
 
 @dataclass(frozen=True)
 class ToolsView:
-    """What `ccstat tools` shows, and what its --json carries, field by field."""
+    """What `ccs stat tools` shows, and what its --json carries, field by field."""
 
     label: str  # the period, e.g. 'last 30 days (Nov 3 – Dec 2)'
     empty: bool  # no tool call and no agent in the period: the screen says so

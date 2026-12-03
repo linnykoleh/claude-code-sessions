@@ -1,4 +1,4 @@
-"""The screen of `ccstat habits`: the verdict on the period's habits and its reasons. From the top: the title; the
+"""The screen of `ccs stat habits`: the verdict on the period's habits and its reasons. From the top: the title; the
 verdict, a mark for each dimension; the strengths; the opportunities, each with the share of usage it is about and
 its page of Claude Code's docs on a line under it; each dimension against the previous period, or why there is no
 trend; every check in detail, a line for what it found against its target and lines under it for what to do and its
@@ -71,7 +71,7 @@ def render_habits(view: HabitsView, theme: Theme, *, width: int, compact: bool =
     opportunities = _opportunities(view, theme, width, dimension, finding, below=not compact)
     trend = _trend(view, theme, width)
     if compact:
-        pointer = Text(f"The {len(view.results)} checks in detail: ccstat habits without --compact",
+        pointer = Text(f"The {len(view.results)} checks in detail: ccs stat habits without --compact",
                        style=theme.muted, no_wrap=True, overflow="ellipsis")
         judged = [] if insights is None else [_insights_line(insights, theme, width)]
         return Group(*title, *verdict, *strengths, *opportunities, *trend, *judged, pointer)

@@ -1,5 +1,5 @@
 """Command line: parses the flags, finds the command and runs it. An error becomes one line on stderr,
-never a traceback (set CCSTAT_DEBUG=1 to see it). `ccstat record` skips all of this: the status line
+never a traceback (set CCSTAT_DEBUG=1 to see it). `ccs stat record` skips all of this: the status line
 calls it on every update, so it starts without argparse, rich or the archive."""
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ DEFAULT_COMMAND = "overview"
 
 def _common(suppress: bool) -> argparse.ArgumentParser:
     """Flags every command takes. The copy given to subcommands has no defaults, so a flag given before the
-    subcommand (`ccstat --json projects`) is not reset by the subcommand's own default."""
+    subcommand (`ccs stat --json projects`) is not reset by the subcommand's own default."""
 
     def d(value: object) -> object:
         return argparse.SUPPRESS if suppress else value
@@ -45,15 +45,15 @@ def _common(suppress: bool) -> argparse.ArgumentParser:
 
 def build_parser(commands: Sequence[ModuleType]) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="ccstat",
+        prog="ccs stat",
         description="Statistics of your Claude Code usage: projects, tokens, cost, sessions, context, code, "
         "limits and habits. Without a command it shows the overview.",
         parents=[_common(suppress=False)],
     )
-    parser.add_argument("--version", action="version", version=f"ccstat {__version__}")
+    parser.add_argument("--version", action="version", version=f"ccs stat {__version__}")
     for module in commands:
         if module.NAME == DEFAULT_COMMAND:
-            module.add_arguments(parser)  # `ccstat --metric cost` works without naming the overview
+            module.add_arguments(parser)  # `ccs stat --metric cost` works without naming the overview
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
     for module in commands:
         p = sub.add_parser(module.NAME, help=module.HELP, description=module.HELP, parents=[_common(suppress=True)])
@@ -84,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
         return int(module.run(ctx, args) or 0)
     except KeyboardInterrupt:
         return 130
-    except BrokenPipeError:  # `ccstat | head`: stop quietly
+    except BrokenPipeError:  # `ccs stat | head`: stop quietly
         try:
             sys.stdout = open(os.devnull, "w")  # noqa: SIM115 - flushing at exit must not fail again
         except OSError:
@@ -94,5 +94,5 @@ def main(argv: list[str] | None = None) -> int:
         if os.environ.get("CCSTAT_DEBUG"):
             raise
         message = str(exc) or exc.__class__.__name__
-        print(f"ccstat: {message}", file=sys.stderr)
+        print(f"ccs stat: {message}", file=sys.stderr)
         return 1

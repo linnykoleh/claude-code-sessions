@@ -1,5 +1,5 @@
 """The archive: its schema, one row per response across files, sessions merged across files, the cost-state
-policy, and the small tables other parts of ccstat write."""
+policy, and the small tables other parts of ccs stat write."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""The checks of usage habits (spec §6.6): the verdict the overview shows and the report of `ccstat habits`. Each
+"""The checks of usage habits (spec §6.6): the verdict the overview shows and the report of `ccs stat habits`. Each
 check's status in one of four dimensions, the worst status with data per dimension, the results worth acting on
 first, each dimension against the previous period, and two figures for information.
 
@@ -27,7 +27,7 @@ as /usage advises, or when the failure it counts happened five times (checks.tom
 text fit the overview's column of 36 cells: a detail that would not, such as L1's split by window or the name of
 D1's MCP server, is in the advice instead.
 
-`ccstat habits` takes the whole report from build_habits: up to three strengths, the larger impact first; up to three
+`ccs stat habits` takes the whole report from build_habits: up to three strengths, the larger impact first; up to three
 opportunities, the problems worth advising with the worst of each failing dimension first, then the others by the
 same rank; each dimension against the previous period of equal length when the transcripts cover all of it, and
 only where both periods have a status with data; every check; and F1 and F2. --no-advice leaves out the strengths,
@@ -64,7 +64,7 @@ DIMENSIONS = ("limits", "quality", "autonomy", "spend")
 STATUSES = ("good", "watch", "fix", "na")
 TRENDS = ("better", "same", "worse")
 MUTE_ENV = "CCSTAT_MUTE"
-TOP = 3  # the results the verdict shows first, and the strengths and opportunities of `ccstat habits`
+TOP = 3  # the results the verdict shows first, and the strengths and opportunities of `ccs stat habits`
 REFERENCE = frozenset({"A0"})  # reference figures, not habits: a watch ranks after every other, a good is no strength
 NOT_ENOUGH = "not enough data"
 NO_FILES = "none found"  # B3's text when no file of checks.toml's list is there
@@ -120,7 +120,7 @@ class DimensionTrend:
 
 @dataclass(frozen=True)
 class HabitsView:
-    """What `ccstat habits` shows, and what its --json carries, field by field."""
+    """What `ccs stat habits` shows, and what its --json carries, field by field."""
 
     label: str  # the period, e.g. 'last 30 days (Nov 3 – Dec 2)'
     empty: bool  # no response and no prompt in the period: the screen says so
@@ -163,7 +163,7 @@ def verdict(ds: Dataset, *, config_dir: Path | None = None) -> Verdict | None:
 
 
 def build_habits(ds: Dataset, *, config_dir: Path | None = None, no_advice: bool = False) -> HabitsView:
-    """The report of `ccstat habits` on `ds`, loaded with its previous period for the trend. Reads the tables the
+    """The report of `ccs stat habits` on `ds`, loaded with its previous period for the trend. Reads the tables the
     checks need, so build it before the archive is closed. B3 reads the files of `config_dir` (paths.config_dir()
     when not given); `no_advice` leaves out the strengths, the opportunities and every advice."""
     rules = load_rules()
@@ -365,10 +365,10 @@ def _delegated_model(facts: _Facts, rule: Rule) -> _Finding:
 def _workflow_size(facts: _Facts, rule: Rule) -> _Finding:
     """A6: the workflow runs with more than rule['agents'] agents or more than rule['tokens'] tokens, per 30 days of
     the period's days that the transcripts cover, or as they are counted when those are fewer than 30, so that one
-    run in a first week is one and not four. The runs and their agents are those of ccstat tools (the responses
+    run in a first week is one and not four. The runs and their agents are those of ccs stat tools (the responses
     of one run id, the distinct agents that answered). Their tokens are input, output and cache writes: Claude Code
     warns of a run whose token total passes 1.5M (workflows#cost) without saying how it counts, and an agent reads
-    its context back from the cache on every request, so the cache reads that ccstat tools counts among the five
+    its context back from the cache on every request, so the cache reads that ccs stat tools counts among the five
     kinds would make almost every run large. N/A without a run. Good only without a large run, as L1 is without a
     refusal; the advice heads with the runs over each line ('2 over 25 agents, 1 over 1.5M tokens: …'). Impact: the
     cost of the large runs on a watch or fix, of every run on a good result."""
@@ -398,7 +398,7 @@ def _workflow_size(facts: _Facts, rule: Rule) -> _Finding:
 
 def _long_turns(facts: _Facts, rule: Rule) -> _Finding:
     """B1: the share of the main thread's cost spent on turns whose context was over context.LONGER_TURN tokens, the
-    turns over 400K that ccstat context counts. An extra iteration of a response has no context of its own and counts
+    turns over 400K that ccs stat context counts. An extra iteration of a response has no context of its own and counts
     with its turn, the response before it in its session's main thread. Agents work in contexts of their own and are
     left out. N/A when the main thread cost nothing. Impact: the cost of the long turns on a watch or fix, the main
     thread's on a good result."""
@@ -625,7 +625,7 @@ def _cache_hits(facts: _Facts, rule: Rule) -> _Finding:
 def _cache_rebuilds(facts: _Facts, rule: Rule) -> _Finding:
     """A2: what the threads paid to write their cache again after a pause longer than the TTL their request asked
     for, as a share of the main thread's cost. context.cache_rebuilds finds the rebuilds with this rule, for this
-    check and for `ccstat context` alike: each thread, a session's main thread or one of its agents, timed on its
+    check and for `ccs stat context` alike: each thread, a session's main thread or one of its agents, timed on its
     own; a request that names no TTL keeps rule['ttl'] in the main thread and rule['agent_ttl'] in an agent; one
     after such a pause that read less than rule['cold'] of its input from the cache rebuilt it, at its write rates
     less its read rate. N/A when the main thread cost nothing. Every thread is judged, so a good result is about all
@@ -652,7 +652,7 @@ _CHECKS: dict[str, Callable[[_Facts, Rule], _Finding]] = {
 
 def _rhythm(ds: Dataset, rule: Rule) -> Info:
     """F1: the days with a prompt of the days with data, the longest run of them, the hour with the most prompts and
-    the share of the prompts on a weekend, as ccstat time counts them (timeview.build_time)."""
+    the share of the prompts on a weekend, as ccs stat time counts them (timeview.build_time)."""
     view = build_time(ds)
     if not view.active_days:
         return _info("F1", rule, "no prompt in this period")
@@ -666,7 +666,7 @@ def _rhythm(ds: Dataset, rule: Rule) -> Info:
 
 def _parallel_sessions(ds: Dataset, rule: Rule) -> Info:
     """F2: the share of your active time in which two sessions or more were active, and the most at once. A session
-    is active over the spans that ccstat time counts as your active time: aggregate.session_streams gives its
+    is active over the spans that ccs stat time counts as your active time: aggregate.session_streams gives its
     moments, its agents' among them, so an agent beside its session is no second session, and
     aggregate.active_spans the gaps between them, each cut to aggregate.ACTIVE_GAP_CAP."""
     edges: list[tuple[float, int]] = []  # (moment, +1 where a session's span begins, -1 where it ends)

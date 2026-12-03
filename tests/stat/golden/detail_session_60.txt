@@ -11,7 +11,7 @@ Context     peak 46% of window · 57 turns · median 221K
             no compactions
 Code        +46 −11 lines · 6 files (1 new) · 0 commits
             0 pushes · 0 PRs
-Cost-state  Claude Code $1.56 · ccstat $7.44 · ratio 4.76
+Cost-state  Claude Code $1.56 · ccs stat $7.44 · ratio 4.76
             Claude Code's lines +43 −10
 Cost per hour · peak $3.52 at Dec 2 21:00
 $4 ┤    ▄
