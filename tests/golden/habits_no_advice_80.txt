@@ -13,7 +13,7 @@ Checks
              target no day at 90% (5h) or 80% (weekly)
 · N/A    A5  delegated model             agents 10% of usage
              target under 50% on Opus, Fable or Mythos
-▲ WATCH  A6  workflow size               1.0 large in 30 days
+✓ GOOD   A6  workflow size               1 run, none large
              target no run over 25 agents or 1.5M tokens
 ✓ GOOD   B1  turns over 400K             2.0% of main thread
              target under 10% of the main thread's cost

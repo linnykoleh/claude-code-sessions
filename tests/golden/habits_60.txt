@@ -25,35 +25,61 @@ n/a: the transcripts do not cover all of it
 
 Checks · docs pages under https://code.claude.com/docs/en/
 ▲ WATCH  L1  limit hits                 0.9 a week
-             target none · 5h 0.7, weekly 0.2: see what fil…
+             target none
+             5h 0.7, weekly 0.2: see what fills the window
+             in /usage · costs#plan-usage-breakdown
 ▲ WATCH  A3  max effort                 47% of usage
-             target under 10% of usage · try /effort high; …
+             target under 10% of usage
+             try /effort high; ultrathink for one turn
+             best-practices#change-the-model-and-effort
 · N/A    L2  window peaks               no snapshots
              target no day at 90% (5h) or 80% (weekly)
+             costs#plan-usage-breakdown
 · N/A    A5  delegated model            agents 10% of usage
              target under 50% on Opus, Fable or Mythos
-▲ WATCH  A6  workflow size              1.0 large in 30 days
-             target no run over 25 agents or 1.5M tokens · …
+             best-practices#know-what-subagents-cost
+✓ GOOD   A6  workflow size              1 run, none large
+             target no run over 25 agents or 1.5M tokens
+             workflow runs stay small · workflows#cost
 ✓ GOOD   B1  turns over 400K            2.0% of main thread
-             target under 10% of the main thread's cost · t…
+             target under 10% of the main thread's cost
+             the main thread stays under 400K
+             costs#why-usage-climbs-in-a-long-session
 ▲ WATCH  C1  tests after the last edit  40%
-             target 70% of sessions or more · put the test …
+             target 70% of sessions or more
+             put the test command in CLAUDE.md
+             best-practices#give-claude-a-check-to-run
 ✗ FIX    D1  tool errors                edits 2.3%, MCP 13%
-             target edits under 2%, each MCP server under 5…
+             target edits under 2%, each MCP server under 5%
+             check github in /mcp, or use its CLI
+             costs#reduce-mcp-server-overhead
 ▲ WATCH  D2  hook failures              <0.1 a session
-             target none · PreToolUse 1: see /hooks; claude…
+             target none
+             PreToolUse 1: see /hooks; claude --debug shows
+             why · hooks
 ✓ GOOD   B3  CLAUDE.md size             longest 145 lines
-             target 200 lines or fewer each · CLAUDE.md fil…
+             target 200 lines or fewer each
+             CLAUDE.md files stay short
+             memory#write-effective-instructions
 ▲ WATCH  E1  permission prompts         1.1 in 100 calls
-             target under 1 in 100 calls · try auto mode or…
+             target under 1 in 100 calls
+             try auto mode or /fewer-permission-prompts
+             permission-modes
 ✓ GOOD   C3  interruptions              no session with 3+
-             target no session with 3 or more · sessions ra…
+             target no session with 3 or more
+             sessions rarely need a course correction
+             best-practices#steer-the-session
 ✓ GOOD   A0  spend per active day       $3.56
-             target $30 or less · within what most people s…
+             target $30 or less
+             within what most people spend · costs
 ▲ WATCH  A1  cache hit rate             main 97%, agents 89%
-             target 90% or more · keep one model and effort…
+             target 90% or more
+             keep one model and effort per session
+             prompt-caching#check-cache-performance
 ✓ GOOD   A2  cache rebuilt after brea…  0%
-             target under 3% of the main thread's cost · br…
+             target under 3% of the main thread's cost
+             breaks rarely cost a cache rebuild
+             costs#why-usage-climbs-in-a-long-session
 
 Info · figures without a status
 F1  work rhythm        20 of 30 days · longest streak 6
@@ -62,3 +88,4 @@ F1  work rhythm        20 of 30 days · longest streak 6
 F2  parallel sessions  1.2% of active time with 2+ sessions
                        up to 2 at once
     in one checkout? give each a worktree: claude -w
+    best-practices#run-sessions-in-parallel

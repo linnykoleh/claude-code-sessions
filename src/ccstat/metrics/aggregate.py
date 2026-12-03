@@ -1,6 +1,7 @@
 """Aggregates over the facts of a Dataset: money and token totals, values per day, project labels, streaks,
-percentiles, the change against the previous period, active time, spans of time merged and split between local
-days, each session's peak context, and the daily metrics that heatmaps and sparklines draw.
+percentiles, the change against the previous period, active time with the moments and spans of each session that
+make it, spans of time merged and split between local days, each session's peak context, and the daily metrics that
+heatmaps and sparklines draw.
 
 A day outside the coverage of the sources has no value (None), which is not zero: screens draw it as 'no data'."""
 
@@ -167,6 +168,21 @@ def active_time(ts_by_stream: Mapping[str, Sequence[float]], cap: float = ACTIVE
     return sum(end - start for start, end in _active_spans(ts_by_stream, cap))
 
 
+def session_streams(ds: Dataset) -> dict[str, list[float]]:
+    """The moments of each session of `ds` that its active time is made of, by session id: its prompts, responses
+    and tool calls, those of its agents among them."""
+    streams: dict[str, list[float]] = defaultdict(list)
+    for fact in chain(ds.msgs, ds.prompts, ds.tools):
+        streams[fact.session_id].append(fact.ts)
+    return dict(streams)
+
+
+def active_spans(times: Iterable[float], cap: float = ACTIVE_GAP_CAP) -> list[tuple[float, float]]:
+    """When one stream of events (a session) was active, as sorted, disjoint (start, end) spans: the gaps between
+    its neighbouring events, in any order, each cut to `cap`."""
+    return merge_spans((a, min(b, a + cap)) for a, b in pairwise(sorted(times)) if b > a)
+
+
 def merge_spans(spans: Iterable[tuple[float, float]]) -> list[tuple[float, float]]:
     """The moments that any of the (start, end) spans covers, as sorted spans that do not overlap: spans that
     overlap or touch become one."""
@@ -238,15 +254,11 @@ def daily_metric(ds: Dataset, metric: str) -> dict[date, float | None]:
 
 
 def _active_spans(ts_by_stream: Mapping[str, Sequence[float]], cap: float) -> list[tuple[float, float]]:
-    """The moments of activity as sorted, disjoint (start, end) spans."""
-    return merge_spans((a, min(b, a + cap)) for times in ts_by_stream.values()
-                       for a, b in pairwise(sorted(times)) if b > a)
+    """The moments that any stream was active, as sorted, disjoint (start, end) spans."""
+    return merge_spans(span for times in ts_by_stream.values() for span in active_spans(times, cap))
 
 
 def _active_seconds_by_day(ds: Dataset) -> dict[date, float]:
-    """Active time of the period's sessions per local day; a span over midnight is split between the days. The
-    events are prompts, responses and tool results."""
-    streams: dict[str, list[float]] = defaultdict(list)
-    for fact in chain(ds.msgs, ds.prompts, ds.tools):
-        streams[fact.session_id].append(fact.ts)
-    return seconds_by_day(_active_spans(streams, ACTIVE_GAP_CAP), ds.period)
+    """Active time of the period's sessions per local day (session_streams); a span over midnight is split between
+    the days."""
+    return seconds_by_day(_active_spans(session_streams(ds), ACTIVE_GAP_CAP), ds.period)

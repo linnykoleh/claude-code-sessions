@@ -23,7 +23,7 @@ from rich.cells import cell_len
 from builders import FakeClaude, SessionWriter
 from ccstat.ingest.store import Store
 from ccstat.ingest.sync import sync
-from ccstat.metrics.aggregate import Money
+from ccstat.metrics.aggregate import ACTIVE_GAP_CAP, Money, active_spans, daily_metric, session_streams
 from ccstat.metrics.checks import (
     DIMENSIONS,
     CheckResult,
@@ -36,6 +36,7 @@ from ccstat.metrics.checks import (
 from ccstat.metrics.context import LONGER_TURN
 from ccstat.metrics.dataset import Dataset
 from ccstat.metrics.period import Period, parse_period
+from ccstat.metrics.tools import build_tools
 from ccstat.pricing import PriceTable
 from ccstat.render.fmt import fmt_tokens
 from ccstat.render.screens.overview import FINDING_WIDTH
@@ -585,6 +586,27 @@ def test_a_large_workflow_run_has_more_than_25_agents_or_1_5m_tokens(dataset):
     assert found.impact == pytest.approx(large * 20 / 1e6 / total)
 
 
+def test_a_runs_cache_reads_do_not_count_toward_its_tokens(dataset):
+    """Claude Code warns of a run whose token total passes 1.5M. Its agents read their context back from the cache
+    on every request, which is no sign of a large run, so A6 counts input, output and cache writes. Two agents that
+    each read 1M tokens from the cache ($0.44 in all) make no large run; two that each write 800K to it ($8.04) do.
+    ccstat tools still shows every run's five kinds of tokens."""
+    def build(u: Usage) -> None:
+        for s, tokens in zip(u.sessions(10), ({"read": 1_000_000}, {"cw5": 800_000}), strict=False):
+            for _ in range(2):
+                agent = s.workflow(f"wf_{s.session_id}")
+                agent.task_prompt(u.at(s, 1))
+                agent.assistant(u.at(s, 2), output=1_000, cache_ttl="5m", **tokens)
+
+    ds = dataset(build)
+    found = by_id(run_checks(ds))["A6"]
+
+    assert (found.status, found.value_text) == ("watch", "1.1 large in 30 days")  # one large run in 28 days
+    assert found.advice == f"1 over 1.5M tokens: {load_rules()['checks']['A6']['advice']}"
+    assert found.impact == pytest.approx(8.04 / (10 * 0.079 + 0.44 + 8.04))
+    assert [run.tokens for run in build_tools(ds).workflows] == [2_002_000, 1_602_000]
+
+
 def test_a_turns_extra_iteration_counts_with_it_among_the_long_turns(dataset):
     """A reply with 495K of context ($0.119) whose advisor iteration writes 100K tokens of output ($2.00): the
     iteration has no context of its own, and belongs to the long turn."""
@@ -704,6 +726,33 @@ def test_parallel_sessions_are_the_share_of_active_time_with_two_or_more(dataset
     assert f2.value_text == "26% of active time with 2+ sessions · up to 2 at once"  # 5 of 19 minutes
     assert f2.link == load_rules()["info"]["F2"]["link"]
     assert quiet["F2"].value_text == "no active time in this period"
+
+
+def test_parallel_sessions_measure_a_session_as_ccstat_time_measures_active_time(dataset):
+    """F2 and ccstat time take a session's moments from aggregate.session_streams, its prompts, responses and tool
+    calls, its agents' among them, and its spans from aggregate.active_spans, the gaps between them cut to five
+    minutes. The first session works from 10:00 to 10:04, its agent at 10:04, and comes back at 10:20: five minutes
+    of that pause count. The second has a prompt and a reply at the same moment, which make no active time."""
+    def build(u: Usage) -> None:
+        first, _ = u.sessions(2)
+        call(first, u.at(first, 2), "Read", {"file_path": CODE})  # a reply at 10:02 that calls a tool
+        agent = first.subagent()
+        agent.task_prompt(u.at(first, 3))  # an agent's task is no prompt of the person
+        agent.assistant(u.at(first, 4), output=100)
+        reply(first, u.at(first, 20))
+
+    ds = dataset(build)
+    streams = session_streams(ds)
+    t = FIRST.timestamp()
+
+    assert {sid: sorted(times) for sid, times in streams.items()} == {
+        "s000": [t, t, t + 120, t + 120, t + 240, t + 1_200], "s001": [t + 86_400] * 2}
+    assert active_spans(streams["s000"]) == [(t, t + 240 + ACTIVE_GAP_CAP)]
+    assert active_spans(streams["s001"]) == []
+    assert active_spans([t + 600, t]) == [(t, t + ACTIVE_GAP_CAP)]  # in any order, cut to the cap
+    assert daily_metric(ds, "hours")[FIRST.date()] == pytest.approx(540 / 3_600)  # ccstat time's active time
+    (f2,) = [info for info in run_info(ds) if info.id == "F2"]
+    assert f2.value_text == "0% of active time with 2+ sessions"
 
 
 def test_muted_figures_are_left_out(dataset, monkeypatch):

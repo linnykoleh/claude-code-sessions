@@ -52,7 +52,7 @@ from ..ingest.bash import categories
 from ..ingest.tools import EDIT_TOOLS
 from ..render.fmt import fmt_count, fmt_int, fmt_pct, fmt_tokens, fmt_usd
 from . import limits
-from .aggregate import ACTIVE_GAP_CAP, Money, merge_spans, token_totals, total_cost
+from .aggregate import Money, active_spans, session_streams, token_totals, total_cost
 from .context import LONGER_TURN, cache_rebuilds
 from .timeview import build_time
 from .tools import UNKNOWN, build_tools
@@ -363,20 +363,27 @@ def _delegated_model(facts: _Facts, rule: Rule) -> _Finding:
 
 
 def _workflow_size(facts: _Facts, rule: Rule) -> _Finding:
-    """A6: the workflow runs with more than rule['agents'] agents or more than rule['tokens'] tokens, as ccstat tools
-    counts a run (its responses by run id: the distinct agents that answered, the five kinds of tokens), per 30 days
-    of the period's days that the transcripts cover. N/A without a run. Good only without a large run, as L1 is
-    without a refusal; the advice heads with the runs over each line ('2 over 25 agents, 1 over 1.5M tokens: …').
-    Impact: the cost of the large runs on a watch or fix, of every run on a good result."""
+    """A6: the workflow runs with more than rule['agents'] agents or more than rule['tokens'] tokens, per 30 days of
+    the period's days that the transcripts cover. The runs and their agents are those of ccstat tools (the responses
+    of one run id, the distinct agents that answered). Their tokens are input, output and cache writes: Claude Code
+    warns of a run whose token total passes 1.5M (workflows#cost) without saying how it counts, and an agent reads
+    its context back from the cache on every request, so the cache reads that ccstat tools counts among the five
+    kinds would make almost every run large. N/A without a run. Good only without a large run, as L1 is without a
+    refusal; the advice heads with the runs over each line ('2 over 25 agents, 1 over 1.5M tokens: …'). Impact: the
+    cost of the large runs on a watch or fix, of every run on a good result."""
     days = _covered_days(facts.ds)
     if not days or not facts.enough_sessions(rule):
         return _not_enough("A6", rule)
     runs = build_tools(facts.ds).workflows
     if not runs:
         return _not_enough("A6", rule, NO_RUNS)
+    added: Counter[str | None] = Counter()  # run id → the input, output and cache writes of its responses
+    for m in facts.ds.msgs:
+        if m.agent_kind == "workflow":
+            added[m.run_id] += m.input + m.output + m.cw5 + m.cw1h
     many = [run for run in runs if run.agents > rule["agents"]]
-    heavy = [run for run in runs if run.tokens > rule["tokens"]]
-    large = [run for run in runs if run.agents > rule["agents"] or run.tokens > rule["tokens"]]
+    heavy = [run for run in runs if added[run.run_id] > rule["tokens"]]
+    large = [run for run in runs if run.agents > rule["agents"] or added[run.run_id] > rule["tokens"]]
     every = facts.share(sum(run.cost.usd for run in runs))
     if not large:
         return _judged("A6", rule, "good", f"{fmt_count(len(runs), 'run')}, none large", short=0.0, scope=every)
@@ -658,15 +665,12 @@ def _rhythm(ds: Dataset, rule: Rule) -> Info:
 
 def _parallel_sessions(ds: Dataset, rule: Rule) -> Info:
     """F2: the share of your active time in which two sessions or more were active, and the most at once. A session
-    is active over the gaps between its prompts, responses and tool results, each cut to ACTIVE_GAP_CAP, as ccstat
-    time counts your active time; its agents' records are the session's, so an agent beside its session is no second
-    session."""
-    stamps: dict[str, list[float]] = defaultdict(list)
-    for fact in chain(ds.msgs, ds.prompts, ds.tools):
-        stamps[fact.session_id].append(fact.ts)
+    is active over the spans that ccstat time counts as your active time: aggregate.session_streams gives its
+    moments, its agents' among them, so an agent beside its session is no second session, and
+    aggregate.active_spans the gaps between them, each cut to aggregate.ACTIVE_GAP_CAP."""
     edges: list[tuple[float, int]] = []  # (moment, +1 where a session's span begins, -1 where it ends)
-    for times in stamps.values():
-        for start, end in merge_spans((a, min(b, a + ACTIVE_GAP_CAP)) for a, b in pairwise(sorted(times)) if b > a):
+    for times in session_streams(ds).values():
+        for start, end in active_spans(times):
             edges += [(start, 1), (end, -1)]
     edges.sort()  # of one moment the ends come first, so spans that only touch never overlap
     active = parallel = 0.0

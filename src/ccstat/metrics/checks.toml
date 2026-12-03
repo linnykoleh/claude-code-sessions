@@ -83,8 +83,11 @@ link = "https://code.claude.com/docs/en/best-practices#know-what-subagents-cost"
 dimension = "limits"
 title = "workflow size"
 # the workflow runs (the responses of one run id, as ccstat tools counts them) with more than `agents` agents or
-# more than `tokens` tokens of the five kinds, per 30 days of the period's days that the transcripts cover; N/A
-# without a run. Good only without a large run: one in a long period is a rate that rounds to none, still a watch.
+# more than `tokens` tokens of input, output and cache writes, per 30 days of the period's days that the transcripts
+# cover; N/A without a run. Claude Code's "Large workflow" warning uses the same two lines and does not say how it
+# counts tokens; the cache reads, which ccstat tools shows, are left out, as an agent reads its context back from
+# the cache on every request. Good only without a large run: one in a long period is a rate that rounds to none,
+# still a watch.
 agents = 25
 tokens = 1_500_000
 good = { at_most = 0 }

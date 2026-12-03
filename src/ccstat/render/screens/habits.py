@@ -1,17 +1,19 @@
 """The screen of `ccstat habits`: the verdict on the period's habits and its reasons. From the top: the title; the
 verdict, a mark for each dimension; the strengths; the opportunities, each with the share of usage it is about and
 its page of Claude Code's docs on a line under it; each dimension against the previous period, or why there is no
-trend; every check in detail, a line for what it found against its target and one for what to do and its page; and
-the figures for information. --no-advice leaves out the strengths, the opportunities, and every advice and page.
+trend; every check in detail, a line for what it found against its target and lines under it for what to do and its
+page; and the figures for information. --no-advice leaves out the strengths, the opportunities, and every advice and
+page.
 
 A status is a badge, its glyph in the status colour and its word in the text's colour (✓ GOOD, ▲ WATCH, ✗ FIX,
 · N/A); a mark of the verdict is the glyph alone, as on the overview. The docs pages are named by their path under
 DOCS, which the heading of the checks gives once, so that a line keeps to the width.
 
-Nothing wraps but the verdict and a figure's parts, which go on to another line at a ' · '. A line too long for the
-width ends in '…': a check's title gives way before its value, which is never cut from 60 columns up, and its target
-and its advice go first. --compact fits a 24-row terminal with the verdict, the strengths, the opportunities without
-their second line, the trend, and a line that points to the details."""
+The verdict and a figure's parts go on to another line at a ' · ', and so do the muted lines under an opportunity, a
+check and a figure, which go on at a space within a part longer than a line: their target, advice and page are never
+cut from 60 columns up. A row too long for the width ends in '…': a check's title gives way before its value, which
+is never cut from 60 columns up. --compact fits a 24-row terminal with the verdict, the strengths, the opportunities
+without the lines under them, the trend, and a line that points to the details."""
 
 from __future__ import annotations
 
@@ -158,8 +160,8 @@ def _trend_row(dim: DimensionTrend, width: int) -> Text:
 
 def _details(view: HabitsView, theme: Theme, width: int) -> list[Text]:
     """'Checks' and the docs the pages are under, then each check: its badge, id, title and value, and its target
-    when every target fits on that line whole; then, muted, the target when it did not, the advice and the page of
-    the docs, the page only when it fits whole. Under --no-advice there is neither advice nor page."""
+    when every target fits on that line whole; then, muted and laid out as _flowed does, the target when it did not,
+    the advice and the page of the docs. Under --no-advice there is neither advice nor page."""
     if not view.results:
         return []
     value = min(VALUE, max(cell_len(result.value_text) for result in view.results))
@@ -175,15 +177,13 @@ def _details(view: HabitsView, theme: Theme, width: int) -> list[Text]:
             cells.append((_target(result), room))
         lines.append(_cells(cells, width))
         parts = [*([] if inline else [_target(result)]), *([result.advice] if view.advice else [])]
-        page = _page(result.link) if view.advice else None
-        if any(parts) or page:
-            lines.append(_indented(parts, page, BADGE + ID + 2 * GAP, theme, width))
+        lines += _flowed(parts, _page(result.link) if view.advice else None, BADGE + ID + 2 * GAP, theme, width)
     return lines
 
 
 def _info(view: HabitsView, theme: Theme, width: int) -> list[Text]:
     """'Info', then each figure: its id, title and value, whose parts go on to another line at a ' · ' when the
-    width is short; then its pointer and page, muted (but under --no-advice)."""
+    width is short; then its pointer and page, muted and laid out as _flowed does (but under --no-advice)."""
     if not view.info:
         return []
     title = max(cell_len(figure.title) for figure in view.info)
@@ -191,7 +191,7 @@ def _info(view: HabitsView, theme: Theme, width: int) -> list[Text]:
     for figure in view.info:
         lines += _figure(figure, title, width)
         if view.advice:
-            lines.append(_indented([figure.advice], _page(figure.link), ID + GAP, theme, width))
+            lines += _flowed([figure.advice], _page(figure.link), ID + GAP, theme, width)
     return lines
 
 
@@ -226,33 +226,35 @@ def _cells(cells: Sequence[tuple[Text | str, int]], width: int) -> Text:
     return line
 
 
-def _indented(parts: Sequence[str], page: str | None, indent: int, theme: Theme, width: int) -> Text:
-    """The parts that are not empty, joined by ' · ', muted, after `indent` cells and cut with '…' at `width`; then
-    `page`, when it fits whole: a page cut short would lead nowhere."""
-    text = " " * indent + " · ".join(part for part in parts if part)
-    if page:
-        joined = f"{text} · {page}" if text.strip() else f"{text}{page}"
-        text = joined if cell_len(joined) <= width else text
-    line = Text(text, style=theme.muted, no_wrap=True, overflow="ellipsis")
-    line.truncate(width, overflow="ellipsis")
-    return line
-
-
 def _flowed(parts: Sequence[str], page: str | None, indent: int, theme: Theme, width: int) -> list[Text]:
     """The parts that are not empty, then `page`, muted, after `indent` cells, joined by ' · ' and going on to
-    another line so indented when the next does not fit. A part wider than a line is cut with '…'; the page is left
-    out rather than cut."""
-    lines: list[Text] = []
+    another line so indented when the next does not fit whole; a part longer than a line goes on at a space. Only a
+    word longer than a line is cut with '…'; the page is left out rather than cut, as one cut short leads nowhere."""
+    room = width - indent
+    lines: list[str] = []
     for part in (part for part in parts if part):
-        if lines and lines[-1].cell_len + 3 + cell_len(part) <= width:
-            lines[-1].append(f" · {part}")
+        if lines and cell_len(lines[-1]) + 3 + cell_len(part) <= room:
+            lines[-1] += f" · {part}"
         else:
-            lines.append(Text(" " * indent + part, style=theme.muted, no_wrap=True, overflow="ellipsis"))
-            lines[-1].truncate(width, overflow="ellipsis")
-    if page and lines and lines[-1].cell_len + 3 + cell_len(page) <= width:
-        lines[-1].append(f" · {page}")
-    elif page and indent + cell_len(page) <= width:
-        lines.append(Text(" " * indent + page, style=theme.muted, no_wrap=True, overflow="ellipsis"))
+            lines += _words(part, room)
+    if page and lines and cell_len(lines[-1]) + 3 + cell_len(page) <= room:
+        lines[-1] += f" · {page}"
+    elif page and cell_len(page) <= room:
+        lines.append(page)
+    flowed = [Text(" " * indent + line, style=theme.muted, no_wrap=True, overflow="ellipsis") for line in lines]
+    for line in flowed:
+        line.truncate(width, overflow="ellipsis")
+    return flowed
+
+
+def _words(text: str, room: int) -> list[str]:
+    """`text` in lines of `room` cells at most, broken at spaces; a word longer than that has a line of its own."""
+    lines: list[str] = []
+    for word in text.split():
+        if lines and cell_len(lines[-1]) + 1 + cell_len(word) <= room:
+            lines[-1] += f" {word}"
+        else:
+            lines.append(word)
     return lines
 
 

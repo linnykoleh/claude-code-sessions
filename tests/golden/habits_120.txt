@@ -26,8 +26,8 @@ Checks · docs pages under https://code.claude.com/docs/en/
              costs#plan-usage-breakdown
 · N/A    A5  delegated model             agents 10% of usage   target under 50% on Opus, Fable or Mythos
              best-practices#know-what-subagents-cost
-▲ WATCH  A6  workflow size               1.0 large in 30 days  target no run over 25 agents or 1.5M tokens
-             1 over 1.5M tokens: try a slice first; ask for fewer agents · workflows#cost
+✓ GOOD   A6  workflow size               1 run, none large     target no run over 25 agents or 1.5M tokens
+             workflow runs stay small · workflows#cost
 ✓ GOOD   B1  turns over 400K             2.0% of main thread   target under 10% of the main thread's cost
              the main thread stays under 400K · costs#why-usage-climbs-in-a-long-session
 ▲ WATCH  C1  tests after the last edit   40%                   target 70% of sessions or more

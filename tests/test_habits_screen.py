@@ -57,6 +57,40 @@ def line_of(text: str, start: str) -> str:
     return next(line for line in text.splitlines() if line.startswith(start))
 
 
+def blocks(screen: str, heading: str) -> dict[str, list[str]]:
+    """The lines of each check under 'Checks', or of each figure under 'Info', by its id: its first line, then the
+    lines indented under it, stripped, up to the blank line that ends the section."""
+    lines = screen.splitlines()
+    found: dict[str, list[str]] = {}
+    for line in lines[lines.index(line_of(screen, heading)) + 1:]:
+        if not line.strip():
+            break
+        if line.startswith(" "):
+            found[next(reversed(found))].append(line.strip())  # under the check or figure above
+        else:
+            found[line.split()[2 if heading == "Checks" else 0]] = [line]  # '▲ WATCH  L1  …', 'F1  work rhythm  …'
+    return found
+
+
+def assert_detailed_whole(view: HabitsView, screen: str, width: int) -> None:
+    """Every check's target, advice and page of the docs, and every figure's advice and page, are on the screen
+    whole: the lines under a check or a figure go on to another line rather than being cut. A check takes four lines
+    at most, five below 80 columns, where an advice may need two."""
+    checks = blocks(screen, "Checks")
+    for result in view.results:
+        first, *below = checks[result.id]
+        assert not [line for line in below if "…" in line], (width, below)
+        whole = " ".join([first, *below])
+        for part in (f"target {result.target_text}", result.advice, result.link.removeprefix(DOCS)):
+            assert part in whole, (width, result.id, part, below)
+        assert len(below) <= (3 if width >= 80 else 4), (width, below)
+    figures = blocks(screen, "Info")
+    for figure in view.info:
+        whole = " ".join(figures[figure.id])
+        assert "…" not in whole, (width, whole)
+        assert figure.advice in whole and (figure.link or "").removeprefix(DOCS) in whole, (width, whole)
+
+
 def sessions(fake: FakeClaude, first: datetime, n: int = 10, *, effort: str = "high", project: str = "/work/alpha",
              interrupted: int = 0) -> None:
     """`n` sessions, the k-th of them on the day `first` + k % 7, each a prompt and a reply of Opus 5.5 at `effort`
@@ -318,8 +352,7 @@ def test_habits_screen_renders_at_60_80_100_120_columns(demo, golden, width):
     golden(f"habits_{width}", text)
     lines = text.splitlines()
     assert max(cell_len(line) for line in lines) <= width  # golden() ignores trailing spaces, so check the width
-    # Two lines for each of the 15 checks; below 80 columns an opportunity goes on to more lines than its two
-    assert len(lines) <= (60 if width >= 80 else 66)
+    assert_detailed_whole(view, text, width)  # a full report has no height to keep to: --compact does
     assert "API-equivalent at list price" in text
     assert view.strengths and view.opportunities and not view.covered  # the transcripts begin on Oct 22
     assert {r.status for r in view.results} == {"good", "watch", "fix", "na"}  # every badge has a row
@@ -332,6 +365,8 @@ def test_habits_screen_with_a_trend_and_without_advice(demo, golden):
     for view in (demo["14d"], demo["no_advice"]):
         for width in (60, 120):
             assert max(cell_len(line) for line in draw(view, width).splitlines()) <= width
+    for width in (60, 80, 100, 120):
+        assert_detailed_whole(demo["14d"], draw(demo["14d"], width), width)
 
 
 def test_habits_screen_with_compact_fits_a_24_row_terminal(demo, golden):
