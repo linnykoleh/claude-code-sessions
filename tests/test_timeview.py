@@ -1,12 +1,15 @@
 """The time view and `ccstat time`: the calendar of a year in each metric, prompts by local weekday and hour, active
-days, streaks and the most active day, the edges of a year and the nights the clocks change, the empty state, the
---json and --csv output and its flags, and the screen at 60 to 120 columns."""
+days, streaks and the most active day, the edges of a year and the nights the clocks change, the year a period is,
+the empty state, the --json and --csv output and its flags, and the screen at 60 to 120 columns, in the units of
+each metric and over a leap year."""
 
 from __future__ import annotations
 
 import argparse
 import io
 import json
+import subprocess
+import sys
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -49,11 +52,11 @@ def opus(**tokens: int) -> float:
                                              "cache_read": 0, **tokens})
 
 
-def view(store, since: str, until: str | None = None, *, tz=UTC, now: datetime = NOW, metric: str = "prompts",
-         year: int | None = None) -> TimeView:
+def view(store, since: str, until: str | None = None, *, tz=UTC, now: datetime = NOW,
+         metric: str = "prompts") -> TimeView:
     """The time view of the days from `since` through `until` (or today), counted in `tz`."""
     period = parse_period(period=None, since=since, until=until, now=now, tz=tz, data_start=None)
-    return build_time(Dataset.load(store, period, PRICES, with_previous=False), metric=metric, year=year)
+    return build_time(Dataset.load(store, period, PRICES, with_previous=False), metric=metric)
 
 
 def every_cell(cells: dict[tuple[int, int], int]) -> dict[tuple[int, int], int]:
@@ -95,9 +98,9 @@ def test_year_heatmap_values_per_metric(fake_claude, store):
         "lines": ([None, None, None, 3.0, 0.0, 0.0], 3.0, (nov(20), 3.0)),
     }
     for metric, (values, total, (top_day, top_value)) in want.items():
-        tv = view(store, "2026-01-01", "2026-12-31", metric=metric, year=2026)
+        tv = view(store, "2026-01-01", "2026-12-31", metric=metric)
 
-        assert (tv.metric, tv.year, tv.empty) == (metric, 2026, False)
+        assert (tv.metric, tv.year, tv.empty) == (metric, 2026, False)  # the year is the period's
         assert (len(tv.heatmap), min(tv.heatmap), max(tv.heatmap)) == (326, date(2026, 1, 1), nov(22))  # to today
         assert tv.heatmap[date(2026, 1, 1)] is None, metric
         assert [tv.heatmap[nov(day)] for day in range(17, 23)] == pytest.approx(values), metric
@@ -170,7 +173,7 @@ def test_streaks_and_most_active_day(fake_claude, store):
     idle = view(store, "2026-11-04", "2026-11-09")  # the transcripts cover these days, but nothing happened
     assert (idle.empty, idle.active_days, idle.days_with_data, idle.total, idle.most_active_day) == (
         False, 0, 6, 0.0, None)  # zeros to draw, not a period without data
-    quiet = view(store, "2025-01-01", "2025-12-31", year=2025)  # before any data
+    quiet = view(store, "2025-01-01", "2025-12-31")  # before any data
     assert (quiet.active_days, quiet.days_with_data, quiet.current_streak, quiet.longest_streak) == (0, 0, 0, 0)
     assert (quiet.most_active_day, quiet.total, quiet.empty) == (None, None, True)
 
@@ -189,9 +192,10 @@ def test_year_boundary_and_dst(fake_claude, store):
         s.assistant(at + MIN, output=10)
     sync(store, fake_claude.root)
 
-    old = view(store, "2025-01-01", "2025-12-31", tz=KYIV, year=2025)
-    new = view(store, "2026-01-01", "2026-12-31", tz=KYIV, year=2026)
+    old = view(store, "2025-01-01", "2025-12-31", tz=KYIV)
+    new = view(store, "2026-01-01", "2026-12-31", tz=KYIV)
 
+    assert (old.year, new.year) == (2025, 2026)
     assert (len(old.heatmap), min(old.heatmap), max(old.heatmap)) == (365, date(2025, 1, 1), date(2025, 12, 31))
     assert (old.heatmap[date(2025, 12, 30)], old.heatmap[date(2025, 12, 31)], old.total) == (None, 1.0, 1.0)
     assert old.punch == every_cell({(2, 23): 1})
@@ -201,8 +205,25 @@ def test_year_boundary_and_dst(fake_claude, store):
     # A streak over New Year is cut where the years meet; the last day of a past year is its 'today'.
     assert (old.current_streak, old.longest_streak, new.current_streak, new.longest_streak) == (1, 1, 0, 1)
 
-    utc = view(store, "2025-01-01", "2025-12-31", year=2025)
+    utc = view(store, "2025-01-01", "2025-12-31")
     assert (utc.heatmap[date(2025, 12, 31)], utc.punch[2, 21], utc.punch[2, 22]) == (2.0, 1, 1)
+
+
+def test_the_year_of_the_view_comes_from_its_period(fake_claude, store):
+    s = fake_claude.session("/work/alpha")
+    s.prompt(T)
+    s.assistant(T + MIN, output=10)
+    sync(store, fake_claude.root)
+
+    # A year, whole or through today (as --year and --period ytd give it), or begun on New Year's Day.
+    for since, until, year in (("2025-01-01", "2025-12-31", 2025), ("2026-01-01", None, 2026),
+                               ("2026-01-01", "2026-03-31", 2026), ("2026-01-01", "2026-01-01", 2026)):
+        assert view(store, since, until).year == year, (since, until)
+    # The last 12 months, a period that begins on another day, and one that runs into the next year are no year.
+    for since, until in (("2025-11-23", None), ("2026-02-01", "2026-12-31"), ("2025-01-01", "2026-01-01")):
+        assert view(store, since, until).year is None, (since, until)
+    # The year follows the days of --tz: Jan 1 in Kyiv begins at 22:00 UTC on Dec 31.
+    assert view(store, "2026-01-01", tz=KYIV).year == 2026
 
 
 # The command
@@ -238,7 +259,7 @@ def test_time_with_no_data_says_so(tmp_path, run_time, golden):
     doc = json.loads(out)
     assert (code, err, doc["empty"], doc["total"], doc["active_days"], doc["most_active_day"]) == (
         0, "", True, None, 0, None)
-    assert (len(doc["heatmap"]), set(doc["heatmap"].values()), doc["punch"]) == (365, {None}, {})
+    assert (len(doc["heatmap"]), set(doc["heatmap"].values()), doc["punch"]) == (365, {None}, [])  # no hours
 
 
 def test_time_json_and_csv_carry_the_numbers_of_the_screen(fake_claude, run_time):
@@ -254,7 +275,13 @@ def test_time_json_and_csv_carry_the_numbers_of_the_screen(fake_claude, run_time
     assert doc["label"] == "last 12 months (Nov 23, 2025 – Nov 22, 2026)"
     assert sum(v for v in doc["heatmap"].values() if v is not None) == doc["total"] == 4.0
     assert (doc["heatmap"]["2026-11-19"], doc["heatmap"]["2026-11-20"], doc["heatmap"]["2026-11-22"]) == (None, 2, 0)
-    assert sum(doc["punch"].values()) == 4 and (doc["punch"]["4,10"], doc["punch"]["5,22"]) == (2, 1)
+    # The punch card is a row per local weekday (0 = Monday) and hour, Monday 0:00 first, zeros included.
+    punch = doc["punch"]
+    assert [(row["weekday"], row["hour"]) for row in punch] == [(d, h) for d in range(7) for h in range(24)]
+    assert punch[0] == {"weekday": 0, "hour": 0, "prompts": 0}
+    assert [row for row in punch if row["prompts"]] == [{"weekday": 4, "hour": 10, "prompts": 2},
+                                                         {"weekday": 5, "hour": 10, "prompts": 1},
+                                                         {"weekday": 5, "hour": 22, "prompts": 1}]
     assert (doc["active_days"], doc["days_with_data"], doc["current_streak"], doc["longest_streak"]) == (2, 3, 2, 2)
     assert (doc["most_active_day"], doc["busiest_hour"], doc["late_share"], doc["weekend_share"]) == (
         ["2026-11-20", 2.0], 10, 0.25, 0.5)
@@ -281,8 +308,12 @@ def test_time_takes_a_year_a_period_and_a_metric(fake_claude, run_time):
 
     past = doc("--year", "2025")
     assert (past["label"], past["year"], len(past["heatmap"]), past["total"]) == ("2025", 2025, 365, 1.0)
+    leap = doc("--year", "2024")
+    assert (leap["year"], len(leap["heatmap"]), leap["heatmap"]["2024-02-29"]) == (2024, 366, None)
     week = doc("--period", "7d")
     assert (week["label"], len(week["heatmap"]), week["year"]) == ("last 7 days (Nov 16 – Nov 22)", 7, None)
+    ytd = doc("--period", "ytd")  # the days of --year 2026, so its year too
+    assert (ytd["label"], ytd["year"], len(ytd["heatmap"])) == ("year to date (Jan 1 – Nov 22)", 2026, 326)
     cost = doc("--metric", "cost")  # the last 12 months: June 2025 is before them
     assert (cost["metric"], cost["partial"], cost["total"]) == ("cost", True, pytest.approx(opus(output=10)))
     screen = run_time("--metric", "cost")[1]
@@ -294,6 +325,7 @@ def test_time_takes_a_year_a_period_and_a_metric(fake_claude, run_time):
 
 
 def test_time_compact_reaches_the_screen_and_no_line_wraps(fake_claude, run_time):
+    fake_claude.history(datetime(2026, 11, 10, 9, tzinfo=UTC), "fix the test", "/work/alpha")  # hours since Nov 15
     s = fake_claude.session("/work/alpha")
     for at in (datetime(2026, 11, 15, 23, 10, tzinfo=UTC), datetime(2026, 11, 21, 22, 30, tzinfo=UTC)):  # Sun, Sat
         s.prompt(at)  # every prompt late on a weekend: 'busiest hour 22:00 · 100% after 22:00 · 100% on weekends'
@@ -309,6 +341,22 @@ def test_time_compact_reaches_the_screen_and_no_line_wraps(fake_claude, run_time
     assert max(cell_len(line) for line in full + lines) <= 60
     assert lines[0] == "Time · last 12 months… · cost = API-equivalent at list price"  # the period gives way
     assert [line.split("  ")[0] for line in lines[1:4]] == ["Active days", "Streak", "Most active day"]
+    for drawn in (full, lines):  # the hours' head and summary stay a line each around the punch card's 8 rows
+        assert drawn[-10] == "Prompts by weekday and hour · since Nov 15"
+        assert drawn[-1] == "     busiest hour 22:00 · 100% after 22:00 · 100% on weeken…"  # 61 wide, so cut
+    # Days the transcripts do not cover have a note for the hours, which fits too.
+    history_only = run_time("--width", "60", "--compact", "--since", "2026-11-10", "--until", "2026-11-12")[1]
+    assert history_only.splitlines()[-2:] == ["Prompts by weekday and hour",
+                                              "     no data: no transcript covers these days"]
+    assert max(cell_len(line) for line in history_only.splitlines()) <= 60
+
+
+def test_the_time_model_and_command_load_no_rich():
+    code = ("import sys, ccstat.metrics.timeview, ccstat.commands.time; "
+            "sys.exit(1 if any(m == 'rich' or m.startswith('rich.') for m in sys.modules) else 0)")
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+
+    assert result.returncode == 0, result.stderr
 
 
 # The screen
@@ -389,3 +437,54 @@ def test_time_screen_with_little_data_keeps_no_data_apart_from_zero(fake_claude,
     for shown in ("0 of 2", "longest 0 days", "0 prompts", "Prompts per day · 0 in all", "no prompts on these days"):
         assert shown in idle
     assert "Sat  · · ·" in idle  # the punch card draws the zeros
+
+
+def test_time_screen_of_active_time_and_lines_shows_their_units(fake_claude, store):
+    a = fake_claude.session("/work/alpha", "a")
+    a.prompt(T)  # Friday, Nov 20: 3 minutes of work and 3 lines changed
+    [edit] = a.assistant(T + MIN, output=10, tool_uses=[("Edit", EDIT)])
+    a.tool_result(T + 2 * MIN, edit, tool_use_result=EDIT_RESULT)
+    a.assistant(T + 3 * MIN, output=10)
+    b = fake_claude.session("/work/alpha", "b")
+    b.prompt(T + timedelta(days=1))  # Saturday: a minute of work, no lines
+    b.assistant(T + timedelta(days=1, minutes=1), output=10)
+    sync(store, fake_claude.root)
+
+    hours, lines = view(store, "2026-11-16", metric="hours"), view(store, "2026-11-16", metric="lines")
+
+    want = {  # the calendar's caption, the most active day's tile and the legend
+        "hours": (hours, ["Active time per day · 4m in all", "│ Fri, Nov 20", "│ 3m active", "· 0s  ■ ≤1m  ■ >1m"],
+                  "Most active day  Fri, Nov 20  3m active"),
+        "lines": (lines, ["Lines changed per day · 3 in all", "│ Fri, Nov 20", "│ 3 lines", "· 0  ■ ≤3"],
+                  "Most active day  Fri, Nov 20  3 lines"),
+    }
+    for metric, (tv, shown, compact_line) in want.items():
+        text = screen(tv, 80)
+        for part in shown:
+            assert part in text, (metric, part)
+        assert "API-equivalent" not in text, metric  # the cost caption is for dollars only
+        compact = [line.rstrip() for line in screen(tv, 60, compact=True).splitlines()]  # the grid pads its columns
+        assert compact_line in compact, metric
+
+
+@pytest.mark.parametrize("year", [2024, 2012])  # 2012 begins on a Sunday, so its days reach into a 54th week
+def test_time_screen_draws_every_day_of_a_leap_year(fake_claude, store, year):
+    leap_day = date(year, 2, 29)
+    s = fake_claude.session("/work/alpha")
+    for day in (date(year, 1, 1), leap_day, date(year, 12, 31)):
+        at = datetime.combine(day, time(12), tzinfo=UTC)
+        s.prompt(at)
+        s.assistant(at + MIN, output=10)
+    sync(store, fake_claude.root)
+
+    tv = view(store, f"{year}-01-01", f"{year}-12-31")
+    drawn = screen(tv, 120).splitlines()
+
+    assert (tv.year, len(tv.heatmap), tv.days_with_data, tv.heatmap[leap_day], tv.total) == (year, 366, 366, 1.0, 3.0)
+    assert max(cell_len(line) for line in drawn) <= 120
+    top = next(i for i, line in enumerate(drawn) if line.startswith("Prompts per day")) + 2  # past the months
+    grid = [row[5::2] for row in drawn[top:top + 7]]  # Monday to Sunday: a cell every other column
+    assert sum(len(row.replace(" ", "")) for row in grid) == 366  # each day a '·' or a '■', none cut off
+    first_monday = date(year, 1, 1) - timedelta(days=date(year, 1, 1).weekday())
+    assert grid[leap_day.weekday()][(leap_day - first_monday).days // 7] == "■"
+    assert len(grid[0]) == (54 if year == 2012 else 53)  # the weeks, through the Monday of Dec 31 or Dec 30

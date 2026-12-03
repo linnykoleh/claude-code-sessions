@@ -2,8 +2,8 @@
 the active days, the streak and the most active day, and the prompts by weekday and hour.
 
 --year shows a calendar year instead; --period, --since and --until a period of their own. --compact fits the
-screen in 24 rows. --json prints the whole view, the same numbers the screen shows; --csv prints the calendar's
-days."""
+screen in 24 rows. --json prints the whole view, the same numbers the screen shows, with the prompts by weekday and
+hour as rows of "weekday" (0 = Monday), "hour" (0–23) and "prompts"; --csv prints the calendar's days."""
 
 from __future__ import annotations
 
@@ -34,18 +34,17 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def run(ctx: AppContext, args: argparse.Namespace) -> int:
-    from ..metrics.timeview import build_time
+    from ..metrics.timeview import build_time, time_to_json
     from ._common import emit_csv, emit_json, load_dataset, load_store, show, theme_for
 
-    year = getattr(args, "year", None)
     store = load_store(ctx)
     try:  # the view reads the tables it needs as it is built, so build it before the archive is closed
-        ds = load_dataset(ctx, args, store, _period(ctx, args, store, year), with_previous=False)
-        view = build_time(ds, metric=getattr(args, "metric", None) or DEFAULT_METRIC, year=year)
+        ds = load_dataset(ctx, args, store, _period(ctx, args, store), with_previous=False)
+        view = build_time(ds, metric=getattr(args, "metric", None) or DEFAULT_METRIC)  # the year is the period's
     finally:
         store.close()
     if getattr(args, "json", False):
-        emit_json(view)
+        emit_json(time_to_json(view))
     elif getattr(args, "csv", False):
         emit_csv([{"day": day, view.metric: value} for day, value in view.heatmap.items()])
     else:
@@ -56,10 +55,11 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
     return 0
 
 
-def _period(ctx: AppContext, args: argparse.Namespace, store: Store, year: int | None) -> Period:
+def _period(ctx: AppContext, args: argparse.Namespace, store: Store) -> Period:
     """The year --year names, else the period of --period, --since and --until, else the last 12 months."""
     from ._common import period_for, year_period
 
+    year = getattr(args, "year", None)
     given = [f"--{flag}" for flag in _PERIOD_FLAGS if getattr(args, flag, None) is not None]
     if year is not None and given:
         raise ValueError(f"--year cannot be combined with {' or '.join(given)}")

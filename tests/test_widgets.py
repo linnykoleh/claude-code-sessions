@@ -209,6 +209,23 @@ def test_heatmap_levels_are_quartiles_of_active_days():
     assert "≤2" in legend and "≤4" in legend and "≤6" in legend and ">6" in legend
 
 
+def test_calendar_heatmap_of_a_few_days_has_no_empty_month_row():
+    start, end = date(2026, 11, 2), date(2026, 11, 4)  # Monday to Wednesday: one column, too narrow for 'Nov'
+    days = {start: 2.0, start + timedelta(days=1): 0.0, end: 5.0}
+    heatmap = CalendarHeatmap(days, start=start, end=end, theme=THEME, legend_fmt=fmt_int, label="prompts per day")
+
+    assert [row.rstrip() for row in lines(heatmap)] == [
+        "prompts per day",  # the weekdays follow the label, with no blank row of months between them
+        "Mon  ■", "     ·", "Wed  ■", "", "Fri", "", "",
+        "     · 0  ■ ≤2  ■ >2   blank = no data",
+    ]
+    # Three days over two weeks have two columns, room enough for the month's name: its row stays.
+    sat, mon = date(2026, 11, 7), date(2026, 11, 9)
+    weekend = CalendarHeatmap({sat: 1.0, sat + timedelta(days=1): 0.0, mon: 0.0}, start=sat, end=mon, theme=THEME,
+                              legend_fmt=fmt_int, label="prompts per day")
+    assert [row.rstrip() for row in lines(weekend)[:3]] == ["prompts per day", "     Nov", "Mon    ·"]
+
+
 # PunchCard
 
 
@@ -369,7 +386,7 @@ def test_widgets_draw_nan_and_infinity_as_no_data():
     assert lines(chart) == ["4 ┤█  ", "0 ┼█  "]
     heatmap = CalendarHeatmap({day: nan, day + timedelta(days=1): inf, day + timedelta(days=2): 1.0}, start=day,
                               end=day + timedelta(days=6), theme=THEME, legend_fmt=fmt_int, label="prompts")
-    assert [row[LABEL] for row in lines(heatmap)[2:5]] == [" ", " ", "■"]
+    assert [row[LABEL] for row in lines(heatmap)[1:4]] == [" ", " ", "■"]  # one week: no row of months
     assert lines(PunchCard({(0, 0): nan, (0, 1): 1.0}, theme=THEME))[1].startswith("Mon    ■ ·")
     bar = SegmentedBar([("lost", inf, BLUE), ("kept", 1.0, GRAY), ("unknown", nan, BLUE)], 10)
     assert lines(bar) == ["█" * 10, "■ kept 100%"]

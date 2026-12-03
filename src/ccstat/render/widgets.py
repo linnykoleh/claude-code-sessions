@@ -255,7 +255,8 @@ class ColumnChart:
 
 class CalendarHeatmap:
     """A calendar of days: one column per week with Monday on top, rows labelled Mon, Wed and Fri, month names
-    above, `label` on the first line and a legend with the level bounds on the last.
+    above, `label` on the first line and a legend with the level bounds on the last. A month's name needs two
+    columns, so a span of a few days, which has no name to show, has no row of months either.
 
     A day with no data (None, or not in `days`) is blank and a zero day is '·'; the others are ■ in four levels
     at the quartiles of the active days in start..end, whatever part is shown. When the weeks do not fit the
@@ -283,7 +284,9 @@ class CalendarHeatmap:
         weeks = min(self.weeks, max(1, (options.max_width - ROW_LABEL + 1) // 2))
         mondays = [self.first_monday + timedelta(weeks=w) for w in range(self.weeks - weeks, self.weeks)]
         yield Text(self.label, style=theme.text, no_wrap=True, overflow="ellipsis", end="\n")
-        yield self._months(mondays)
+        months = self._months(mondays)
+        if months is not None:
+            yield months
         for weekday in range(7):
             label = WEEKDAYS[weekday] if weekday in (0, 2, 4) else ""
             parts: list[str | tuple[str, str]] = [(label.ljust(ROW_LABEL), theme.muted)]
@@ -297,8 +300,9 @@ class CalendarHeatmap:
     def _value(self, day: date) -> float | None:
         return self.days.get(day) if self.start <= day <= self.end else None
 
-    def _months(self, mondays: list[date]) -> Text:
-        """Each month's name over its first column, when the month has two columns or more to hold it."""
+    def _months(self, mondays: list[date]) -> Text | None:
+        """Each month's name over its first column, when the month has two columns or more to hold it; None when
+        no month has, rather than a blank row."""
         months = [max(monday, self.start).month for monday in mondays]
         row = [" "] * max(0, 2 * len(months) - 1)
         i = 0
@@ -309,7 +313,8 @@ class CalendarHeatmap:
             if j - i >= 2:
                 row[2 * i:2 * i + 3] = MONTHS[months[i] - 1]
             i = j
-        return _line((" " * ROW_LABEL + "".join(row), self.theme.muted))
+        names = "".join(row)
+        return _line((" " * ROW_LABEL + names, self.theme.muted)) if names.strip() else None
 
     def _legend(self, max_width: float) -> Text:
         """'· 0  ■ ≤2  ■ ≤4  ■ ≤6  ■ >6   blank = no data', without the last part when it does not fit."""
