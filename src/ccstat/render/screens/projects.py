@@ -16,7 +16,6 @@ from rich.console import Group, RenderableType
 from ...metrics.projects import ProjectRow
 from ..fmt import fmt_int, fmt_pct, fmt_usd
 from ..table import Column, caption, empty_screen, fit_columns, heading, layout_table, lines_columns
-from ..table import lines_text as lines_text  # re-exported: the overview still imports it from this screen
 from ..widgets import Bar, Sparkline
 
 if TYPE_CHECKING:

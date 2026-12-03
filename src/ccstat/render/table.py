@@ -117,14 +117,6 @@ def _signed(sign: str, n: int, style: str, theme: Theme) -> Text:
     return Text(f"{sign}{fmt_int(n)}", style=style if n else theme.muted)
 
 
-def lines_text(added: int, removed: int, theme: Theme) -> Text:
-    """'+120 -30' in one cell, green and red, or muted when nothing changed: the overview's top projects draw their
-    lines so until they take lines_columns, as the projects and sessions tables do."""
-    if not added and not removed:
-        return Text("+0 -0", style=theme.muted)
-    return Text.assemble((f"+{fmt_int(added)}", theme.added), " ", (f"-{fmt_int(removed)}", theme.removed))
-
-
 def heading(title: str | None) -> list[Text]:
     """The title line, bold and cut with '…' rather than wrapped; no line without a title."""
     return [] if title is None else [Text(title, style="bold", no_wrap=True, overflow="ellipsis")]

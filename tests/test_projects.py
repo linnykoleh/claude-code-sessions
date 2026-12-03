@@ -1,14 +1,18 @@
 """Project rows for the overview's top projects and `ccstat projects`: cost and share, active sessions, the 90th
 percentile of the sessions' peak context, lines and files changed, the cost of each of the 12 weeks that end with
 the period, the sort orders and --top, and labels hidden behind project-a, project-b… by cost; and the table of
-`ccstat projects` that draws them (golden files at 60 to 111 columns, --json, --csv, the empty state)."""
+`ccstat projects` that draws them (golden files at 60 to 111 columns, --json, --csv, the empty state). No screen
+imports another: the helpers the screens share live in render.table."""
 
 from __future__ import annotations
 
+import ast
 import csv
+import importlib.util
 import io
 import json
 from datetime import UTC, date, datetime
+from pathlib import Path
 
 import pytest
 from demo.make_demo import make_demo
@@ -21,6 +25,7 @@ from ccstat.metrics.dataset import Dataset
 from ccstat.metrics.period import parse_period
 from ccstat.metrics.projects import ProjectRow, anonymized_label, build_projects
 from ccstat.pricing import PriceTable
+from ccstat.render import screens
 from ccstat.render.console import make_console
 from ccstat.render.fmt import fmt_usd
 from ccstat.render.screens.projects import render_projects
@@ -426,3 +431,32 @@ def test_control_characters_in_a_project_label_never_wrap_a_row_or_reach_the_ter
         assert len(text.splitlines()) == 4  # the header, its rule, the row and the caption: the row did not wrap
         assert max(len(line) for line in text.splitlines()) <= width
     assert "app second\ufffd[31m line  end" in screen([row], 140)  # as ccstat.text.clean writes it
+
+
+# The screens' modules
+
+
+def screens_imported(path):
+    """The modules of ccstat.render.screens that the module at `path` imports anywhere in it, by name."""
+    package = screens.__name__
+    found = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.ImportFrom):
+            base = importlib.util.resolve_name("." * node.level + (node.module or ""), package)
+            modules = [base, *(f"{base}.{alias.name}" for alias in node.names)]
+        elif isinstance(node, ast.Import):
+            modules = [alias.name for alias in node.names]
+        else:
+            continue
+        found.update(module.removeprefix(f"{package}.").split(".")[0] for module in modules
+                     if module.startswith(f"{package}."))
+    return found
+
+
+def test_no_screen_imports_another_screen():
+    folder = Path(screens.__file__).parent
+    names = {path.stem for path in folder.glob("*.py")} - {"__init__"}
+    assert {"overview", "projects", "sessions"} <= names
+
+    imported = {name: screens_imported(folder / f"{name}.py") & (names - {name}) for name in sorted(names)}
+    assert {name: found for name, found in imported.items() if found} == {}  # shared helpers live in render.table
