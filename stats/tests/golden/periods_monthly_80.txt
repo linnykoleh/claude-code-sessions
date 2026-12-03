@@ -1,0 +1,8 @@
+Monthly · last 12 months (Jan 1 – Dec 2)
+Month     Input  Output  Cache write  Cache read  Tokens    Cost
+────────────────────────────────────────────────────────────────
+Oct 2026   3.5K    703K         1.1M       29.5M   31.3M  $31.21
+Nov 2026   8.9K    1.9M         2.8M       64.1M   68.8M  $61.29
+Dec 2026   1.8K    366K         583K       18.2M   19.2M  $16.21
+Total     14.2K    2.9M         4.5M        112M    119M    $109
+API-equivalent at list price

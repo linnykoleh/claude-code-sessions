@@ -1,0 +1,34 @@
+Project · payments-api · last 30 days (Nov 3 – Dec 2)
+cost = API-equivalent at list price
+/Users/demo/code/payments-api
+Cost        $26.88 · 38% of all projects · n/a vs prev
+            $1.92 per active day
+Sessions    18 · 57 prompts · 14 active days
+Tokens      28.3M · 96% from cache
+Code        +523 −55 lines · 12 files (5 new) · 8 commits
+            3 pushes · 0 PRs
+Context     p90 peak 25% of window · 11% of turns over 200K
+Cost per day · peak $4.73 on Nov 22
+          ▲            ▲
+$4 ┤▃     █       ▃    █
+   │█     █       █    █
+$2 ┤█▂    █   ▂   █ ▅  █ ▅▅▄    ▃
+$0 ┼██▄▁▁▁█▁▃▁█▁▁▁█▁█▁▁█▂███▁▁▁▁█▁
+Sessions · the costliest 8 of 18
+Start         Title                    Time   Cost  ID
+────────────────────────────────────────────────────────────
+Nov 22 09:16  Review pull request      1h57  $3.58  00000000
+Nov 17 14:45  Upgrade database driver  6h40  $3.33  00000000
+Nov 3 13:23   Add dark mode toggle     1h13  $3.08  00000000
+Nov 9 16:49   Add dark mode toggle     3h45  $2.26  00000000
+Nov 9 10:05   Write onboarding docs     44m  $1.96  00000000
+Nov 25 09:50  Add dark mode toggle      20m  $1.63  00000000
+Nov 24 21:54  Investigate memory leak   36m  $1.56  00000000
+Nov 26 19:28  Fix flaky checkout test   22m  $1.56  00000000
+Models      opus-5-5 99% · sonnet-5-5 1% · haiku-5-5 <1%
+Tools       197 calls in 6 tools · 4 errors (2.0%)
+            2 denied · Edit 55 · Bash 52 · Read 48
+Verdict     limits ▲ · quality ▲ · autonomy ▲ · spend ✓
+▲ WATCH  limits   max effort: 43% of usage
+▲ WATCH  quality  tests after the last edit: 50%
+✓ GOOD   spend    cache rebuilt after breaks: 0%

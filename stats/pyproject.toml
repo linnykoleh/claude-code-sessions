@@ -1,0 +1,62 @@
+[project]
+name = "ccstat"
+dynamic = ["version"]
+description = "ccstat: statistics of your Claude Code usage in the terminal: projects, tokens, cost, sessions, context, code, limits and habits"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["rich>=15"]
+keywords = [
+    "claude-code", "claude", "anthropic", "ai-coding", "agentic-coding", "cli", "terminal", "statistics",
+    "usage", "token-usage", "cost", "heatmap", "dashboard", "developer-tools", "productivity",
+]
+classifiers = [
+    "Environment :: Console",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+]
+
+[project.optional-dependencies]
+tui = ["textual>=8"]  # `ccstat tui`; the other commands need only rich
+
+[project.urls]
+Homepage = "https://github.com/linnykoleh/claude-code-stats"
+Documentation = "https://github.com/linnykoleh/claude-code-stats#readme"
+Repository = "https://github.com/linnykoleh/claude-code-stats"
+Issues = "https://github.com/linnykoleh/claude-code-stats/issues"
+
+[project.scripts]
+ccstat = "ccstat.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.8", "textual>=8"]  # textual: the tests of `ccstat tui`
+
+[build-system]
+requires = ["hatchling>=1.27"]  # 1.27: PEP 639 license fields
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/ccstat/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ccstat"]
+
+# Only these go into the sdist: hatchling would take every file the root .gitignore does not exclude, private ones
+# of a checkout among them.
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/tests", "/demo", "/scripts", "/README.md", "/CHANGELOG.md", "/LICENSE", "/install.sh"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests", "."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+src = ["src", "tests"]
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]

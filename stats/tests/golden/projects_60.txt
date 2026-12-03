@@ -1,0 +1,10 @@
+Projects · last 30 days (Nov 3 – Dec 2)
+Project        Cost  Share            Sessions  Trend
+────────────────────────────────────────────────────────────
+payments-a…  $26.88    38%  ███             18        ▄▆▅▄█▃
+mobile-app   $17.00    24%  █▉               7        ▂▂▃▁██
+ml-pipeline  $12.78    18%  █▍               5        ▂█▂▁▁▃
+web-shop     $12.26    17%  █▍               7        ▂▇█▆▃▃
+infra         $1.42     2%  ▏                4        █▄▂▁▃▂
+docs-site     $0.94     1%  ▏                2        ▁▁▁█▁▅
+API-equivalent at list price · share of all projects

@@ -1,0 +1,15 @@
+Code · last 30 days (… · cost = API-equivalent at list price
+Lines · +1.7K −138 · 53 files · 25 new · $3.87 per 100 lines
+the newest 27 days
++Lines peak +317 on Nov 9        ▃▁▁█▂▆▁▂▂▁▁▂▁▂▂▁▃▂▂▂▂▂▁▁▁▅▄
+−Lines peak −22 on Dec 2         ▁▁▁▄▂▃▁▂▂▁▁▅▁▃▂▁▃▄▂▂▂▂▁▁▁▃█
+Agents · main 67% · subagents 9% · workflows 24% of lines
+Git · 17 commits · 6 pushes · 0 pull requests
+Web · 41 pages fetched · 0 searches
+Project       +Lines  −Lines  Files
+───────────────────────────────────
+payments-api    +523     −55     12
+ml-pipeline     +474     −33     12
+web-shop        +319     −17     11
+mobile-app      +211     −27     11
+infra           +129      −4      5

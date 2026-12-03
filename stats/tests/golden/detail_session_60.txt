@@ -1,0 +1,38 @@
+Session · Upgrade database driver
+cost = API-equivalent at list price
+11111111-2222-3333-4444-555555555555 · mobile-app
+branch main · Claude Code 2.1.333
+Time        Dec 2 17:50 – 23:09 · 5h19 · 13 prompts
+            opus-5-5
+Cost        $7.44 · 4% by agents
+Tokens      13.4M · input 806 · output 163K
+            cache write 301K · cache read 13.0M
+Context     peak 46% of window · 57 turns · median 221K
+            no compactions
+Code        +46 −11 lines · 6 files (1 new) · 0 commits
+            0 pushes · 0 PRs
+Cost-state  Claude Code $1.56 · ccstat $7.44 · ratio 4.76
+            Claude Code's lines +43 −10
+Cost per hour · peak $3.52 at Dec 2 21:00
+$4 ┤    ▄
+   │    █▃
+$2 ┤    ██▂
+$0 ┼▂▁▁▂███
+    17:00 – 23:00
+Thread       Agents  Turns  Tokens   Cost  Share
+──────────────────────────────────────────────────────────
+main thread       —     50   13.0M  $7.11    96%  ███████▋
+subagents         1      7    440K  $0.32     4%  ▍
+Subagents   Explore 1
+Spend by    output 40% · cache read 34% · cache write 26%
+            input <1%
+Tools       46 calls in 6 tools · 2 errors (4.3%)
+            none denied
+Tool                    Calls  Errors  Error rate  Denied
+─────────────────────────────────────────────────────────
+Read                       16       0        0.0%       0
+Edit                       12       1        8.3%       0
+Bash                        8       0        0.0%       0
+WebFetch                    5       0        0.0%       0
+mcp__github__get_issue      4       1       25.0%       0
+Write                       1       0        0.0%       0

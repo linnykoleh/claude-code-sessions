@@ -1,0 +1,31 @@
+Time · Nov 23, 2025 – Nov 22, 2026
+╭ Active days ──────────────╮ ╭ Streak ───────────────────╮
+│ 2 of 13                   │ │ 0 days                    │
+│ days with data            │ │ longest 1 day             │
+╰───────────────────────────╯ ╰───────────────────────────╯
+╭ Most active day ──────────╮ ╭ Claude time ──────────────╮
+│ Tue, Nov 10               │ │ —                         │
+│ 1 prompt                  │ │ you 1m active             │
+╰───────────────────────────╯ ╰───────────────────────────╯
+
+Prompts per day · 2 in all · the newest 28 weeks
+     May   Jun       Jul     Aug       Sep     Oct     Nov
+Mon                                                        ·
+                                                         ░ ·
+Wed                                                      · ·
+                                                         · ·
+Fri                                                      · ░
+                                                         · ·
+                                                         · ·
+     · 0  ░ ≤1   blank = no data
+
+Prompts by weekday and hour · since Nov 20
+     0     3     6     9     12    15    18    21
+Mon  · · · · · · · · · · · · · · · · · · · · · · · ·
+Tue  · · · · · · · · · · · · · · · · · · · · · · · ·
+Wed  · · · · · · · · · · · · · · · · · · · · · · · ·
+Thu  · · · · · · · · · · · · · · · · · · · · · · · ·
+Fri  · · · · · · · · · · ░ · · · · · · · · · · · · ·
+Sat  · · · · · · · · · · · · · · · · · · · · · · · ·
+Sun  · · · · · · · · · · · · · · · · · · · · · · · ·
+     busiest hour 10:00 · 0% after 22:00 · 0% on weekends
