@@ -13,7 +13,7 @@ import pytest
 
 from ccstat.ingest.store import Store
 from ccstat.ingest.sync import sync
-from ccstat.metrics.aggregate import daily_metric, total_cost
+from ccstat.metrics.aggregate import daily_metric, session_peak_fill, total_cost
 from ccstat.metrics.dataset import Coverage, Dataset, Edit, Event, Snapshot, Tool, data_start
 from ccstat.metrics.period import local_day, parse_period
 from ccstat.pricing import PriceTable
@@ -70,6 +70,29 @@ def test_dataset_costs_each_message_and_flags_unknown_models(fake_claude, store)
     money = total_cost(ds.msgs)
     assert money.partial and money.usd == pytest.approx(opus.cost + haiku.cost)
     assert not total_cost(ds.msgs[:2]).partial
+
+
+def test_a_session_that_ran_on_the_1m_variant_gets_its_window_on_every_response(fake_claude, store):
+    """Sonnet 4.5 has a 200K window and a 1M variant. A response with 600K of context shows that its session ran on
+    the variant, so another of its responses on that model with 190K is 19% of the window, not 95%, also in a period
+    that leaves the 600K out. A session that never passed 200K keeps the 200K window."""
+    sonnet = "claude-sonnet-4-5-20250929"
+    s = fake_claude.session("/work/alpha", "s1")
+    s.prompt(T)
+    s.assistant(T, model=sonnet, read=600_000)
+    s.assistant(T + timedelta(days=1), model=sonnet, read=190_000)
+    other = fake_claude.session("/work/alpha", "s2")
+    other.prompt(T)
+    other.assistant(T + timedelta(days=1), model=sonnet, read=190_000)
+    sync(store, fake_claude.root)
+
+    both = Dataset.load(store, days("2026-11-20", "2026-11-21"), PRICES)
+    second = Dataset.load(store, days("2026-11-21", "2026-11-21"), PRICES)
+
+    assert [(m.session_id, m.context, m.window) for m in both.msgs] == [
+        ("s1", 600_000, 1_000_000), ("s1", 190_000, 1_000_000), ("s2", 190_000, 200_000)]
+    assert session_peak_fill(both.msgs) == {"s1": 0.6, "s2": 0.95}
+    assert session_peak_fill(second.msgs) == {"s1": 0.19, "s2": 0.95}
 
 
 def test_dataset_filters_by_project_label_and_model_family(fake_claude, store):

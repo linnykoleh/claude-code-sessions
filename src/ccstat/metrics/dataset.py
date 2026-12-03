@@ -47,7 +47,7 @@ SOURCES = ("transcripts", "history", "stats_cache", "snapshots")
 _TRAIL_DAYS = 7 * TRAIL_WEEKS
 _ONE_DAY = timedelta(days=1)
 _SHORT_WINDOW = 200_000
-_LONG_WINDOW = 1_000_000  # a turn above 200K on a 200K model ran on its 1M variant
+_LONG_WINDOW = 1_000_000  # a session with a turn above 200K on a 200K model ran on that model's 1M variant
 
 
 class Msg(NamedTuple):
@@ -308,6 +308,10 @@ _SESSIONS_SQL = ("SELECT session_id, project, title, first_ts, last_ts, version,
 _HISTORY_PROJECTS_SQL = "SELECT DISTINCT project FROM history_entries WHERE project IS NOT NULL AND project != ''"
 _MODELS_SQL = "SELECT DISTINCT model FROM messages"
 _MODEL_SESSIONS_SQL = "SELECT DISTINCT session_id, model FROM messages WHERE ts >= ? AND ts < ?"
+# The (session, model) pairs with a context above a size, of the sessions with a response in [start, end): all of
+# their responses, also those outside the days read.
+_LONG_CONTEXT_SQL = ("SELECT DISTINCT session_id, model FROM messages WHERE context > ? AND session_id IN "
+                     "(SELECT session_id FROM messages WHERE ts >= ? AND ts < ?)")
 _MSGS_SQL = ("SELECT session_id, agent_id, agent_kind, agent_type, run_id, model, ts, input, output, cache_write_5m, "
              "cache_write_1h, cache_read, thinking, web_search, speed, geo, effort, cache_ttl, context, is_extra "
              "FROM messages WHERE ts >= ? AND ts < ? ORDER BY ts, rowid")
@@ -367,11 +371,13 @@ class _Loader:
         return Dataset(period, self.prices, self.coverage(period), sessions, self.labels, loader=self, keep=keep)
 
     def msgs(self, days: _Days) -> list[Msg]:
-        """The responses of these days that pass the filters, each priced."""
+        """The responses of these days that pass the filters, each priced. A response gets its model's window, or the
+        1M of its variant when its session went past 200K on that model in any response: the session ran on it."""
         start, end, day_of = days
         found: list[Msg] = []
         add, make, cost, projects = found.append, Msg._make, self.prices.cost, self.projects
         project_of, models, model_of, cleaned = self.project_by_session.get, self._models, self._model, self.cleaned
+        long_context = set(self._rows(_LONG_CONTEXT_SQL, _SHORT_WINDOW, start, end))
         for (sid, agent_id, agent_kind, agent_type, run_id, raw, ts, inp, out, cw5, cw1h, read, thinking, web_search,
              speed, geo, effort, cache_ttl, context, is_extra) in self._rows(_MSGS_SQL, start, end):
             project = project_of(sid)
@@ -381,7 +387,7 @@ class _Loader:
             usd = cost(raw, input=inp, output=out, cache_write_5m=cw5, cache_write_1h=cw1h, cache_read=read,
                        speed=speed, geo=geo, web_search=web_search)
             window = model.window
-            if window == _SHORT_WINDOW and context is not None and context > _SHORT_WINDOW:
+            if window == _SHORT_WINDOW and (sid, raw) in long_context:
                 window = _LONG_WINDOW
             add(make((ts, day_of(ts), sid, project, agent_id, agent_kind, cleaned[agent_type], run_id, model.model,
                       model.family, effort, inp, out, cw5, cw1h, read, thinking, web_search, context, window,
