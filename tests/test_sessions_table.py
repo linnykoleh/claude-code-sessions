@@ -22,9 +22,11 @@ from ccstat.metrics.projects import build_projects
 from ccstat.metrics.sessions import SessionRow, build_sessions
 from ccstat.pricing import PriceTable
 from ccstat.render.console import make_console
-from ccstat.render.screens.projects import clean
 from ccstat.render.screens.sessions import render_sessions
 from ccstat.render.theme import DARK, LIGHT
+from ccstat.text import clean
+
+MINUS = "\u2212"
 
 NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
 NOW_ENV = "2026-12-02T12:00:00+00:00"
@@ -205,6 +207,44 @@ def test_a_sessions_model_is_the_costliest_one_of_its_main_thread(fake_claude, t
     assert rows["delegating"].delegated_share == 1.0
 
 
+def test_agents_share_is_unknown_when_a_model_has_no_price(fake_claude, tmp_path):
+    """A model without a price counts as $0 in the cost, so the share of the agents would read 100%."""
+    s = fake_claude.session("/work/alpha", "unpriced")
+    s.prompt(at(12, 1, 9))
+    s.assistant(at(12, 1, 9), model="claude-future-9", output=100_000)  # the main thread
+    helper = s.subagent()
+    helper.task_prompt(at(12, 1, 9, 5))
+    helper.assistant(at(12, 1, 9, 5), output=10_000)
+    archive = Store.open(tmp_path / "unpriced.db")
+    try:
+        sync(archive, fake_claude.root)
+        (row,) = build_sessions(Dataset.load(archive, period("7d"), PRICES))
+    finally:
+        archive.close()
+
+    assert (row.cost.partial, row.cost.usd) == (True, pytest.approx(opus(10_000)))  # only the subagent has a price
+    assert row.delegated_share is None
+    assert screen([row], 140).splitlines()[2].split()[-2] == "n/a"  # the Agents column, before the id
+
+
+def test_hidden_project_names_follow_the_projects_tables_rank_on_ties(fake_claude, tmp_path):
+    """Equal costs rank by label whatever its case, then by path: one ranking gives both tables their names."""
+    for name in ("gamma", "Beta", "alpha"):
+        fake_claude.session(f"/work/{name}", f"s-{name}").assistant(at(12, 1, 9), output=1000)
+    archive = Store.open(tmp_path / "ties.db")
+    try:
+        sync(archive, fake_claude.root)
+        ds = Dataset.load(archive, period("7d"), PRICES)
+        real = [row.label for row in build_projects(ds)]
+        hidden = dict(zip(real, (row.label for row in build_projects(ds, anonymize=True)), strict=True))
+        sessions = {row.session_id: row.project for row in build_sessions(ds, anonymize=True)}
+    finally:
+        archive.close()
+
+    assert real == ["alpha", "Beta", "gamma"]
+    assert sessions == {f"s-{name}": hidden[name] for name in real}
+
+
 def test_hidden_names_replace_titles_and_projects_by_cost_rank(store):
     ds = Dataset.load(store, period("7d"), PRICES)
 
@@ -274,6 +314,19 @@ def test_sessions_screen_colours_the_changed_lines_and_marks_a_lower_bound(store
     assert "$0.00+" in screen(rows, 120)  # a lower bound of zero, never a bare $0.00
 
 
+def test_lines_added_and_removed_stand_in_two_columns_whose_digits_line_up(store):
+    rows = build_sessions(Dataset.load(store, period("7d"), PRICES))
+    header, _, *body = screen(rows, 140).splitlines()[:6]
+
+    assert "+Lines" in header.split() and f"{MINUS}Lines" in header.split()
+    assert {"+15", f"{MINUS}2"} <= set(next(line for line in body if "Fix login" in line).split())
+    assert all({"+0", f"{MINUS}0"} <= set(line.split()) for line in body if "Fix login" not in line)
+    for title in ("+Lines", f"{MINUS}Lines"):  # each cell ends where its header ends
+        end = header.index(title) + len(title)
+        assert all(line[:end].split()[-1][0] == title[0] for line in body)
+        assert all(line[end] == " " for line in body)
+
+
 def test_session_without_numbers_shows_n_a_not_zeros(store):
     rows = build_sessions(Dataset.load(store, period("7d"), PRICES))
     unpriced = next(line for line in screen(rows, 140).splitlines() if "future-9" in line)
@@ -293,28 +346,30 @@ def test_titles_and_projects_are_shown_as_written_never_as_markup():
     assert "[bold]app[/]" in text and "[red]fix[/red] [oops" in text and text.splitlines()[2].endswith("ssssssss")
 
 
-def test_control_characters_become_spaces_of_the_same_length():
-    every = "".join(chr(code) for code in (*range(0x20), *range(0x7F, 0xA0)))
+def test_table_cells_are_cleaned_by_the_one_clean_the_dataset_uses():
+    title = "a\nb\tc\x1b[31md\u2028e\u202ef"
+    row = SessionRow("s" * 12, at(12, 2, 9), "app", title, "claude-opus-5-5", 60.0, 1, Money(1.0, False), 0.5, 3, 1,
+                     0.0)
 
-    assert clean(every) == " " * len(every)  # C0, DEL and C1: newline, tab and escape among them
-    assert clean("a\nb\tc\x1b[31md") == "a b c [31md"
-    assert clean("Fix the login: ünï 日本 ✓") == "Fix the login: ünï 日本 ✓"  # printable text is left as it is
+    assert clean(title) == "a b c\ufffd[31md e\ufffdf"  # breaks become spaces, other controls U+FFFD
+    assert clean(title) in screen([row], 140)
 
 
 def test_control_characters_in_archive_text_never_wrap_a_row_or_reach_the_terminal():
     """Titles and project paths come from transcripts: a newline would add a line, and an escape would send the
     terminal a sequence."""
-    row = SessionRow("s\x1b" * 6, at(12, 2, 9), "my\napp\x1b[31m", "two\nlines \x1b[31mred\x1b[0m\there", "opus\x1b[2J",
-                     60.0, 1, Money(1.0, False), 0.5, 3, 1, 0.0)
+    row = SessionRow("s\x1b" * 6, at(12, 2, 9), "my\napp\x1b[31m", "two\nlines \x1b[31mred\x1b[0m\there\u2029too",
+                     "opus\x1b[2J", 60.0, 1, Money(1.0, False), 0.5, 3, 1, 0.0)
 
     for width in (140, 80, 60):
         text = screen([row], width)
 
-        assert "\x1b" not in text and "\t" not in text
+        assert "\x1b" not in text and "\t" not in text and "\u2029" not in text
         assert len(text.splitlines()) == 4  # the header, its rule, the row and the caption: the row did not wrap
         assert max(len(line) for line in text.splitlines()) <= width  # the cells were measured as they print
     wide = screen([row], 140)
-    assert "my app [31m" in wide and "two lines  [31mred [0m here" in wide and "opus [2J" in wide
+    assert "my app\ufffd[31m" in wide and "two lines \ufffd[31mred\ufffd[0m here too" in wide
+    assert "opus\ufffd[2J" in wide
 
 
 def test_started_is_in_the_time_zone_of_the_period(store):
@@ -346,7 +401,10 @@ def run_cli(capsys, monkeypatch, *argv):
 def test_sessions_command_without_a_claude_folder_says_so_and_exits_zero(capsys, monkeypatch):
     code, out, err = run_cli(capsys, monkeypatch, "sessions")
     assert (code, err) == (0, "")
-    assert "No sessions" in out
+    assert "No sessions" in out and out.splitlines()[-1] == "Try --period all."
+
+    code, out, err = run_cli(capsys, monkeypatch, "sessions", "--period", "all")
+    assert (code, err) == (0, "") and out.splitlines()[-1] == "No sessions in this period."  # nothing left to try
 
     code, out, err = run_cli(capsys, monkeypatch, "sessions", "--json")
     document = json.loads(out)
@@ -382,19 +440,53 @@ def test_sessions_csv_and_json_carry_the_numbers_of_the_rows(fake_claude, store,
     assert document["sort"] == "time" and document["period"]["label"].startswith("last 30 days")
 
 
-def test_sessions_command_prints_the_screen_and_hides_names_on_request(fake_claude, store, capsys, monkeypatch):
+def test_an_empty_table_suggests_only_the_flags_that_could_fill_it(fake_claude, store, capsys, monkeypatch):
+    """The sessions are on Nov 30 – Dec 2, beta's only with opus."""
+
+    def hint(*flags):
+        code, out, err = run_cli(capsys, monkeypatch, "sessions", *flags)
+        assert (code, err) == (0, "") and out.splitlines()[1] == "No sessions in this period."
+        return "\n".join(out.splitlines()[2:])
+
+    assert hint("--until", "2026-11-20") == "Try --period all without --until."
+    assert hint("--period", "all", "--until", "2026-11-20") == "Try --period all without --until."
+    assert hint("--since", "2026-11-01", "--until", "2026-11-20") == "Try --period all without --since and --until."
+    assert hint("--period", "all", "--project", "beta", "--model", "claude-future-9") == (
+        "Try without --project and --model.")
+    assert hint("--period", "7d", "--until", "2026-11-20", "--project", "alpha") == (
+        "Try --period all without --until, or without --project.")
+
+
+def test_title_says_top_n_only_when_the_period_holds_more_sessions(fake_claude, store, capsys, monkeypatch):
+    def title(*flags):
+        code, out, err = run_cli(capsys, monkeypatch, "sessions", *flags)
+        assert (code, err) == (0, "")
+        return out.splitlines()[0]
+
+    assert title() == "Sessions · last 30 days (Nov 3 – Dec 2) · by cost"  # 4 sessions, 20 at most
+    assert title("--top", "4") == "Sessions · last 30 days (Nov 3 – Dec 2) · by cost"  # all 4 are shown
+    assert title("--top", "3", "--sort", "time") == "Sessions · last 30 days (Nov 3 – Dec 2) · top 3 by time"
+
+
+def test_sessions_command_prints_the_screen(fake_claude, store, capsys, monkeypatch):
     code, out, err = run_cli(capsys, monkeypatch, "sessions")
     assert (code, err) == (0, "")
     assert out.splitlines()[0].startswith("Sessions · last 30 days")
     assert "Fix login" in out and "alpha" in out and "API-equivalent at list price" in out
     assert max(len(line) for line in out.splitlines()) <= 80  # a pipe is 80 columns
 
-    code, hidden, err = run_cli(capsys, monkeypatch, "sessions", "--anonymize")
-    assert (code, err) == (0, "")
-    assert "Fix login" not in hidden and "alpha" not in hidden and "session-a" in hidden and "project-a" in hidden
-
     code, out, err = run_cli(capsys, monkeypatch, "sessions", "--top", "0")
     assert (code, out, err) == (1, "", "ccstat: --top needs a number from 1, got 0\n")
+
+
+def test_hidden_names_reach_the_screen_json_and_csv(fake_claude, store, capsys, monkeypatch):
+    names = ("Fix login", "Docs", "alpha", "beta", "gamma", "/work")
+
+    for flag in ([], ["--json"], ["--csv"]):
+        code, out, err = run_cli(capsys, monkeypatch, "sessions", "--anonymize", *flag)
+        assert (code, err) == (0, "")
+        assert "session-a" in out and "project-a" in out
+        assert not any(name in out for name in names), flag
 
 
 def test_compact_screen_fits_a_24_row_terminal_and_data_outputs_ignore_it(demo_cli, capsys, monkeypatch):

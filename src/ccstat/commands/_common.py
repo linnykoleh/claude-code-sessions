@@ -1,5 +1,6 @@
 """What the command modules share: the synced archive, the period and the Dataset that the flags select, the year
-of the calendar views, the theme, and printing a screen, JSON or CSV.
+of the calendar views, the theme, the rows a table shows with --compact, what an empty table suggests trying, the
+period as --json gives it, and printing a screen, JSON or CSV.
 
 The leading '_' keeps this module out of the command list. Like the commands, it imports rich, the metrics and the
 archive only inside its functions, so `ccstat --help` stays fast."""
@@ -22,6 +23,8 @@ if TYPE_CHECKING:
     from ..metrics.dataset import Dataset
     from ..metrics.period import Period
     from ..render.theme import Theme
+
+COMPACT_TOP = 18  # the rows of a table that leave room for its title, header and caption on a 24-row terminal
 
 
 def load_store(ctx: AppContext) -> Store:
@@ -68,6 +71,26 @@ def year_period(ctx: AppContext, store: Store, year: int | None = None) -> Perio
     span = parse_period(period=None, since=f"{year:04d}-01-01", until=f"{year:04d}-12-31", now=ctx.now, tz=ctx.tz,
                         data_start=None)
     return replace(span, label=str(year))
+
+
+def period_summary(period: Period) -> dict[str, Any]:
+    """The period as --json gives it: its label, first day and last day."""
+    days = period.days()
+    return {"label": period.label, "since": days[0], "until": days[-1]}
+
+
+def empty_hint(args: argparse.Namespace) -> str | None:
+    """What a table without rows suggests trying, from the flags given: --period all unless it was given (without
+    --since and --until, which take the place of --period), and leaving out --project and --model when either is
+    set. None when no flag narrows the data."""
+    bounds = [flag for flag in ("--since", "--until") if getattr(args, flag[2:], None) is not None]
+    filters = [flag for flag in ("--project", "--model") if getattr(args, flag[2:], None) is not None]
+    tries = []
+    if bounds or (getattr(args, "period", None) or "").strip().lower() != "all":
+        tries.append(f"--period all without {' and '.join(bounds)}" if bounds else "--period all")
+    if filters:
+        tries.append(f"without {' and '.join(filters)}")
+    return f"Try {', or '.join(tries)}." if tries else None
 
 
 def theme_for(ctx: AppContext, args: argparse.Namespace) -> Theme:

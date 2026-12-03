@@ -34,12 +34,18 @@ def test_tabs_newlines_and_carriage_returns_become_spaces():
     assert clean("\x0b\x0c") == "\ufffd\ufffd"  # other whitespace controls are controls like the rest
 
 
+def test_line_and_paragraph_separators_become_spaces():
+    # U+2028 and U+2029 break a line for str.splitlines() and some terminals, yet rich measures them as no cells.
+    assert clean("one\u2028two\u2029three") == "one two three"
+    assert clean("\u2028title\u2029").splitlines() == [" title "]
+
+
 def test_every_control_is_replaced_one_character_for_one():
-    controls = "".join(chr(code) for code in (*range(0x20), 0x7F, *range(0x80, 0xA0), *BIDI))
+    controls = "".join(chr(code) for code in (*range(0x20), 0x7F, *range(0x80, 0xA0), *BIDI, 0x2028, 0x2029))
     cleaned = clean(f"<{controls}>")
 
     assert len(cleaned) == len(controls) + 2
-    assert cleaned == "<" + "".join(" " if ch in "\t\n\r" else REPLACEMENT for ch in controls) + ">"
+    assert cleaned == "<" + "".join(" " if ch in "\t\n\r\u2028\u2029" else REPLACEMENT for ch in controls) + ">"
 
 
 def test_none_stays_none():

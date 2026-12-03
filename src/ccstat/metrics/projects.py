@@ -72,7 +72,7 @@ def build_projects(ds: Dataset, *, sort: str = "cost", top: int | None = None,
             files=len({e.file_path for e in changes if e.file_path}),
             weekly=weekly(path),
         ))
-    rows.sort(key=lambda r: (-r.cost.usd, r.label.casefold(), r.path))  # the rank that anonymized labels follow
+    rows.sort(key=lambda r: cost_rank(r.cost.usd, r.label, r.path))  # the rank that anonymized labels follow
     if anonymize:
         rows = [replace(row, label=anonymized_label(n), path=anonymized_label(n)) for n, row in enumerate(rows)]
     if sort == "sessions":
@@ -82,6 +82,13 @@ def build_projects(ds: Dataset, *, sort: str = "cost", top: int | None = None,
     elif sort == "name" and not anonymize:  # hidden names already stand in the order of their rank
         rows.sort(key=lambda r: (r.label.casefold(), r.label))
     return rows if top is None else rows[:top]
+
+
+def cost_rank(cost: float, label: str, path: str | None) -> tuple[float, str, str]:
+    """The sort key of a project's rank in the period: its cost, highest first, then its label whatever the case,
+    then its path. --anonymize names the projects after this rank (project-a the first), and every table that hides
+    a project's name ranks with this key, so a project has the same name in `ccstat projects` and `ccstat sessions`."""
+    return -cost, label.casefold(), path or ""
 
 
 def anonymized_label(index: int) -> str:

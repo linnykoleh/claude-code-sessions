@@ -18,8 +18,8 @@ from rich.table import Table
 from rich.text import Text
 
 from ..fmt import fmt_day, fmt_int, fmt_tokens, fmt_usd
+from ..table import Column, fit_columns, layout_table
 from ..widgets import Bar, ColumnChart, Sparkline
-from .projects import Column, fit_columns, layout_table
 
 if TYPE_CHECKING:
     from datetime import date

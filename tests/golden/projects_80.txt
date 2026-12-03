@@ -1,10 +1,10 @@
 Projects · last 30 days (Nov 3 – Dec 2)
-Project         Cost  Share            Sessions  Ctx p90     Lines  Trend
-────────────────────────────────────────────────────────────────────────────────
-payments-api  $26.88    38%  ███             18      25%  +523 -55        ▄▆▅▄█▃
-mobile-app    $17.00    24%  █▉               7      39%  +211 -27        ▂▂▃▁██
-ml-pipeline   $12.78    18%  █▍               5      17%  +474 -33        ▂█▂▁▁▃
-web-shop      $12.26    17%  █▍               7      26%  +319 -17        ▂▇█▆▃▃
-infra          $1.42     2%  ▏                4      12%   +129 -4        █▄▂▁▃▂
-docs-site      $0.94     1%  ▏                2      15%    +48 -2        ▁▁▁█▁▅
+Project         Cost  Share            Sessions  +Lines  −Lines  Trend
+─────────────────────────────────────────────────────────────────────────────
+payments-api  $26.88    38%  ███             18    +523     −55        ▄▆▅▄█▃
+mobile-app    $17.00    24%  █▉               7    +211     −27        ▂▂▃▁██
+ml-pipeline   $12.78    18%  █▍               5    +474     −33        ▂█▂▁▁▃
+web-shop      $12.26    17%  █▍               7    +319     −17        ▂▇█▆▃▃
+infra          $1.42     2%  ▏                4    +129      −4        █▄▂▁▃▂
+docs-site      $0.94     1%  ▏                2     +48      −2        ▁▁▁█▁▅
 API-equivalent at list price · share of all projects

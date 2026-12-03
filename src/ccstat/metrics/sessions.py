@@ -4,7 +4,9 @@ workflows spent. `ccstat sessions` draws the top of these rows.
 
 Everything counts the facts of the period only, as the project rows do: a session that began before the period
 starts, for these rows, at its first response or prompt in it, and its duration runs from there to its last one.
-The duration is wall-clock time, so a session left open overnight is long. --anonymize replaces titles with
+The duration is wall-clock time, so a session left open overnight is long. A session's project is the project of
+its first fact in the period; every fact of a session carries the project the archive gives the session (the
+working directory of its earliest record), so it is the same whatever the period. --anonymize replaces titles with
 session-a, session-b… in order of cost, and project names with the labels `ccstat projects --anonymize` gives."""
 
 from __future__ import annotations
@@ -14,16 +16,18 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime
 from itertools import chain
+from operator import attrgetter
 from typing import TYPE_CHECKING, Any
 
 from .aggregate import Money, session_peak_fill, total_cost
-from .projects import NO_PROJECT, anonymized_label
+from .projects import NO_PROJECT, anonymized_label, cost_rank
 
 if TYPE_CHECKING:
     from .dataset import Dataset, Msg
 
 SORTS = ("cost", "ctx", "time", "started")
 DEFAULT_TOP = 20
+_ts = attrgetter("ts")
 
 
 @dataclass(frozen=True)
@@ -39,7 +43,9 @@ class SessionRow:
     ctx_peak: float | None  # the peak context of the main thread as a share of the window, 0–1; None: unknown
     lines_added: int
     lines_removed: int
-    delegated_share: float | None  # of the cost, spent by subagents and workflows, 0–1; None when there is no cost
+    # Of the cost, spent by subagents and workflows, 0–1; None when there is no cost, or when a model without a
+    # price makes the cost a lower bound (it would count as $0 and tip the share).
+    delegated_share: float | None
 
 
 def build_sessions(ds: Dataset, *, sort: str = "cost", top: int = DEFAULT_TOP,
@@ -55,26 +61,26 @@ def build_sessions(ds: Dataset, *, sort: str = "cost", top: int = DEFAULT_TOP,
     fills = session_peak_fill(ds.msgs)
     rows: dict[str, SessionRow] = {}
     paths: dict[str, str | None] = {}
-    for sid in msgs.keys() | prompts.keys():
+    for sid in msgs.keys() | prompts.keys():  # the Dataset's active_session_ids()
         own, said, changes = msgs.get(sid, []), prompts.get(sid, []), edits.get(sid, [])
-        times = [fact.ts for fact in chain(own, said)]
+        first, last = min(chain(own, said), key=_ts), max(chain(own, said), key=_ts)
         cost = total_cost(own)
         delegated = sum(m.cost for m in own if m.agent_kind != "main")
         known = ds.sessions.get(sid)
-        paths[sid] = (own or said)[0].project
+        paths[sid] = first.project
         rows[sid] = SessionRow(
             session_id=sid,
-            started=datetime.fromtimestamp(min(times), ds.period.tz),
+            started=datetime.fromtimestamp(first.ts, ds.period.tz),
             project=NO_PROJECT if paths[sid] is None else ds.labels.get(paths[sid], paths[sid]),
             title=known.title if known else None,
             model=_main_model(own),
-            duration=max(times) - min(times),
+            duration=last.ts - first.ts,
             prompts=len(said),
             cost=cost,
             ctx_peak=fills.get(sid),
             lines_added=sum(e.added for e in changes),
             lines_removed=sum(e.removed for e in changes),
-            delegated_share=delegated / cost.usd if cost.usd else None,
+            delegated_share=None if cost.partial or not cost.usd else delegated / cost.usd,
         )
     ordered = sorted(rows.values(), key=_KEYS["cost"])
     if anonymize:
@@ -117,8 +123,8 @@ def _main_model(msgs: list[Msg]) -> str | None:
 
 
 def _hidden_projects(ds: Dataset) -> dict[str | None, str]:
-    """Project path → 'project-a', 'project-b'…, in the order `ccstat projects --anonymize` ranks the projects:
-    by cost, then label and path."""
+    """Project path → 'project-a', 'project-b'…: the names `ccstat projects --anonymize` gives the projects of the
+    period (those with a response, prompt or edit in it), by the same rank (projects.cost_rank)."""
     spent: dict[str | None, list[Msg]] = defaultdict(list)
     for m in ds.msgs:
         spent[m.project].append(m)
@@ -126,6 +132,6 @@ def _hidden_projects(ds: Dataset) -> dict[str | None, str]:
 
     def rank(path: str | None) -> tuple[float, str, str]:
         label = NO_PROJECT if path is None else ds.labels.get(path, path)
-        return -total_cost(spent.get(path, ())).usd, label.casefold(), path or ""
+        return cost_rank(total_cost(spent.get(path, ())).usd, label, path)
 
     return {path: anonymized_label(n) for n, path in enumerate(sorted(paths, key=rank))}

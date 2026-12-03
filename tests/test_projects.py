@@ -29,6 +29,7 @@ from ccstat.render.theme import DARK, LIGHT
 NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
 NOW_ENV = "2026-12-02T12:00:00+00:00"
 PRICES = PriceTable.load()
+MINUS = "\u2212"
 
 
 def at(month, day, hour=10):
@@ -266,7 +267,12 @@ def test_screen_prints_dashes_where_a_value_is_unknown(store):
 
     assert "n/a" not in line_of(text, "alpha")
     assert fmt_usd(rows[2].cost.usd, partial=True) in line_of(text, "gamma")  # '$…+': a lower bound
-    assert "+16 -3" in line_of(text, "alpha") and "+0 -0" in line_of(text, "beta")
+    assert {"+16", f"{MINUS}3"} <= set(line_of(text, "alpha").split())
+    assert {"+0", f"{MINUS}0"} <= set(line_of(text, "beta").split())
+    header = text.splitlines()[0]
+    for title in ("+Lines", f"{MINUS}Lines"):  # right-aligned: each cell ends where its header ends
+        end = header.index(title) + len(title)
+        assert [line_of(text, label)[:end].split()[-1][0] for label in ("beta", "alpha", "gamma")] == [title[0]] * 3
 
 
 def test_added_and_removed_lines_take_the_diff_colours(store):
@@ -294,15 +300,20 @@ def test_screen_at_each_width_matches_its_golden_file(demo, golden):
 def test_screen_drops_columns_by_priority_and_keeps_the_trend(demo):
     rows = build_projects(Dataset.load(demo, period("30d"), PRICES, with_previous=False))
     headers = {}
-    for width in (111, 100, 80, 60):
+    for width in (111, 100, 90, 80, 60):
         lines = screen(rows, width).splitlines()
         headers[width] = lines[0]
         assert len(lines) == 6 + 3 and max(len(line) for line in lines) <= width
-    assert all(name in headers[111] for name in ("Project", "Cost", "Share", "Sessions", "$/sess", "Ctx p90", "Lines",
-                                                 "Files", "Trend"))
-    assert "Files" not in headers[80] and "$/sess" not in headers[80] and "Ctx p90" in headers[80]
+    for width in (111, 100):
+        assert all(name in headers[width] for name in ("Project", "Cost", "Share", "Sessions", "$/sess", "Ctx p90",
+                                                       "+Lines", f"{MINUS}Lines", "Files", "Trend"))
+    assert "Files" not in headers[90] and "$/sess" not in headers[90] and "Ctx p90" in headers[90]
+    assert "Ctx p90" not in headers[80] and "+Lines" in headers[80]  # the context goes before the lines
     assert "Ctx p90" not in headers[60] and "Lines" not in headers[60]
     assert all(name in headers[60] for name in ("Project", "Cost", "Share", "Trend"))
+    for width in range(60, 121):  # the lines added and removed go together, never one without the other
+        header = screen(rows, width).splitlines()[0].split()
+        assert ("+Lines" in header) == (f"{MINUS}Lines" in header), width
 
 
 def test_csv_round_trip_gives_same_numbers(demo, capsys, monkeypatch):
@@ -356,22 +367,32 @@ def test_projects_command_prints_the_screen(demo, capsys, monkeypatch):
 
 
 def test_tables_with_no_data_say_so(capsys, monkeypatch, tmp_path):
-    text = screen([], 80, title="Projects · last 30 days (Nov 3 – Dec 2)")
-    assert text.splitlines()[0] == "Projects · last 30 days (Nov 3 – Dec 2)"
-    assert "No projects" in text and "--period" in text
-    assert max(len(line) for line in text.splitlines()) <= 80 and "Cost" not in text
+    text = screen([], 80, title="Projects · last 30 days (Nov 3 – Dec 2)", hint="Try --period all.")
+    assert text.splitlines() == ["Projects · last 30 days (Nov 3 – Dec 2)", "No projects with activity in this period.",
+                                 "Try --period all."]
+    assert screen([], 80).splitlines() == ["No projects with activity in this period."]  # no title, no hint
 
     for folder in (None, "projects"):  # no Claude Code folder at all, and one that has no transcripts yet
         if folder:
             (tmp_path / "claude" / folder).mkdir(parents=True)
         code, out, err = run_cli(capsys, monkeypatch, "projects")
-        assert (code, err) == (0, "") and "No projects" in out
+        assert (code, err) == (0, "") and "No projects" in out and out.splitlines()[-1] == "Try --period all."
+        code, out, err = run_cli(capsys, monkeypatch, "projects", "--period", "all")
+        assert (code, err) == (0, "") and "No projects" in out and "Try" not in out  # nothing left to try
 
         code, out, err = run_cli(capsys, monkeypatch, "projects", "--json")
         document = json.loads(out)
         assert (code, err, document["projects"], document["schema_version"]) == (0, "", [], 1)
 
         assert run_cli(capsys, monkeypatch, "projects", "--csv") == (0, "", "")
+
+
+def test_an_empty_table_under_filters_suggests_leaving_them_out(store, capsys, monkeypatch):
+    code, out, err = run_cli(capsys, monkeypatch, "projects", "--period", "all", "--project", "beta", "--model",
+                             "claude-future-9")  # beta's only session ran on opus
+
+    assert (code, err) == (0, "")
+    assert out.splitlines()[1:] == ["No projects with activity in this period.", "Try without --project and --model."]
 
 
 def test_project_labels_are_shown_as_written_never_as_markup():
@@ -395,12 +416,13 @@ def test_compact_screen_fits_a_24_row_terminal_and_data_outputs_ignore_it(fake_c
 
 
 def test_control_characters_in_a_project_label_never_wrap_a_row_or_reach_the_terminal():
-    row = ProjectRow("app\nsecond\x1b[31m line\t", "/work/app", Money(1.0, False), 1.0, 1, 0.5, 3, 1, 1, [None, 1.0])
+    row = ProjectRow("app\nsecond\x1b[31m line\t\u2028end", "/work/app", Money(1.0, False), 1.0, 1, 0.5, 3, 1, 1,
+                     [None, 1.0])
 
     for width in (111, 80, 60):
         text = screen([row], width)
 
-        assert "\x1b" not in text and "\t" not in text
+        assert "\x1b" not in text and "\t" not in text and "\u2028" not in text
         assert len(text.splitlines()) == 4  # the header, its rule, the row and the caption: the row did not wrap
         assert max(len(line) for line in text.splitlines()) <= width
-    assert "app second [31m line" in screen([row], 111)
+    assert "app second\ufffd[31m line  end" in screen([row], 140)  # as ccstat.text.clean writes it

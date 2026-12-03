@@ -14,12 +14,12 @@ NAME = "sessions"
 HELP = "table of the top sessions by cost, context, time or start"
 ORDER = 30
 NEEDS_DATA = True
-COMPACT_TOP = 18  # rows that leave room for the title, header and caption on a 24-row terminal
 SORT_NAMES = {"cost": "cost", "ctx": "peak context", "time": "time", "started": "start"}
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     from ..metrics.sessions import DEFAULT_TOP, SORTS
+    from ._common import COMPACT_TOP
 
     parser.add_argument("--sort", choices=SORTS, default="cost", help="order of the rows (default: cost)")
     parser.add_argument("--top", type=int, metavar="N",
@@ -28,8 +28,17 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 def run(ctx: AppContext, args: argparse.Namespace) -> int:
     from ..metrics.sessions import DEFAULT_TOP, build_sessions
-    from ._common import emit_csv, emit_json, load_dataset, load_store, show, theme_for
-    from .projects import period_summary
+    from ._common import (
+        COMPACT_TOP,
+        emit_csv,
+        emit_json,
+        empty_hint,
+        load_dataset,
+        load_store,
+        period_summary,
+        show,
+        theme_for,
+    )
 
     top = args.top
     if top is None:
@@ -38,6 +47,7 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
     try:
         ds = load_dataset(ctx, args, store, with_previous=False)
         rows = build_sessions(ds, sort=args.sort, top=top, anonymize=args.anonymize)
+        held = len(ds.active_session_ids())  # the sessions of the period: the rows are the first `top` of them
     finally:
         store.close()
     if args.json:
@@ -47,7 +57,8 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
     else:
         from ..render.screens.sessions import render_sessions
 
-        ranking = f"top {top} by" if len(rows) == top else "by"
+        ranking = f"top {top} by" if held > top else "by"
         title = f"Sessions · {ds.period.label} · {ranking} {SORT_NAMES[args.sort]}"
-        show(ctx, render_sessions(rows, theme_for(ctx, args), width=ctx.console().width, title=title))
+        show(ctx, render_sessions(rows, theme_for(ctx, args), width=ctx.console().width, title=title,
+                                  hint=empty_hint(args)))
     return 0

@@ -10,18 +10,17 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from ..context import AppContext
-    from ..metrics.period import Period
     from ..metrics.projects import ProjectRow
 
 NAME = "projects"
 HELP = "table of projects: cost, sessions, context, lines changed and a 12-week trend"
 ORDER = 20
 NEEDS_DATA = True
-COMPACT_TOP = 18  # rows that leave room for the title, header and caption on a 24-row terminal
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     from ..metrics.projects import SORTS
+    from ._common import COMPACT_TOP
 
     parser.add_argument("--sort", choices=SORTS, default="cost", help="order of the rows (default: cost)")
     parser.add_argument("--top", type=int, metavar="N",
@@ -30,7 +29,17 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 def run(ctx: AppContext, args: argparse.Namespace) -> int:
     from ..metrics.projects import build_projects
-    from ._common import emit_csv, emit_json, load_dataset, load_store, show, theme_for
+    from ._common import (
+        COMPACT_TOP,
+        emit_csv,
+        emit_json,
+        empty_hint,
+        load_dataset,
+        load_store,
+        period_summary,
+        show,
+        theme_for,
+    )
 
     top = args.top
     if top is None and args.compact and not (args.json or args.csv):  # --json and --csv are not bound by the screen
@@ -49,13 +58,8 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
         from ..render.screens.projects import render_projects
 
         show(ctx, render_projects(rows, theme_for(ctx, args), width=ctx.console().width,
-                                  title=f"Projects · {ds.period.label}"))
+                                  title=f"Projects · {ds.period.label}", hint=empty_hint(args)))
     return 0
-
-
-def period_summary(period: Period) -> dict[str, Any]:
-    days = period.days()
-    return {"label": period.label, "since": days[0], "until": days[-1]}
 
 
 def records(rows: list[ProjectRow]) -> list[dict[str, Any]]:
