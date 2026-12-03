@@ -455,9 +455,6 @@ def test_the_peak_fill_agrees_with_the_overview_context_tile(demo):
     assert view.sessions == sum(count for _, count in view.peak_bins) > 0
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="the overview's context tile still counts the main thread's turns alone (overview._context); "
-                          "once it takes them from context.turn_context, drop this mark")
 def test_the_turns_agree_with_the_overview_context_tile(demo):
     view, tile = demo["view"], demo["tile"]
 

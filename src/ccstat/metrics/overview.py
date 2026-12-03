@@ -33,6 +33,7 @@ from .aggregate import (
     total_cost,
 )
 from .checks import Verdict
+from .context import turn_context
 from .limits import LimitsSummary
 from .projects import ProjectRow, build_projects
 
@@ -43,7 +44,6 @@ TREND_KEYS = ("cost", "sessions")  # the tiles that compare with the previous pe
 SPEND_KINDS = ("output", "cache read", "cache write", "input")
 TOP_PROJECTS = 5
 TOP_MODELS = 3  # the models after these are 'other'
-LONG_TURN = 200_000  # context tokens above which a turn counts as long
 CAPTION = "cost = API-equivalent at list price"
 ALL_PROJECTS = "all projects"
 
@@ -196,14 +196,14 @@ def _code(ds: Dataset) -> Kpi:
 
 
 def _context(ds: Dataset) -> Kpi:
-    """The 90th percentile of the sessions' peak context as a share of the window, and the share of main-thread
-    turns whose context was above 200K tokens; a subagent works in a context of its own."""
+    """The 90th percentile of the sessions' peak context as a share of the window, and the share of the turns of
+    every thread whose context was above 200K tokens, as `ccstat context` counts them (context.turn_context)."""
     p90 = percentile(list(session_peak_fill(ds.msgs).values()), 90)
-    turns = [m.context for m in ds.msgs if m.agent_kind == "main" and m.context is not None]
-    long_share = sum(context > LONG_TURN for context in turns) / len(turns) if turns else None
+    turns = turn_context(ds.msgs)
+    long_share = turns.share_over_200k
     return Kpi("context", "Context", "p90 peak n/a" if p90 is None else f"p90 peak {fmt_pct(p90)} of window", None,
                "no turns in this period" if long_share is None else f"{fmt_pct(long_share)} of turns over 200K", [],
-               {"peak_fill_p90": p90, "turns": len(turns), "turns_over_200k_share": long_share})
+               {"peak_fill_p90": p90, "turns": turns.turns, "turns_over_200k_share": long_share})
 
 
 def _active_days(prompts: dict[date, float | None], streak: int) -> Kpi:

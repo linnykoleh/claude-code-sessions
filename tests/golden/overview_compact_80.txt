@@ -4,7 +4,7 @@ Cost        $71.29            n/a vs prev ▃▅▂▂▁▁▃▂▃▁▂▂�
 Sessions    43 · 142 prompts  n/a vs prev ▅█▅▅▁▁█▃▆▁▃▃▁▁▆▁▆▃▁▅█▅▅▃▅▁▁▁▃█
 Tokens      80.0M          96% from cache ▃▄▂▂▁▁▃▂▄▁▂▂▁▁▄▁▂▂▁▃▅▂▂▂▂▁▁▁▂█
 Code        +1.7K -138 lines · 53 files · 17 commits
-Context     p90 peak 25% of window · 20% of turns over 200K
+Context     p90 peak 25% of window · 15% of turns over 200K
 Active days 20 of 30 · streak 2           ■■■■··■■■·■■··■·■■·■■■■■■···■■
 Cost per day · $3.56 per active day · peak $14.80 on Dec 2
                     $14.80 Dec 2 ▲
