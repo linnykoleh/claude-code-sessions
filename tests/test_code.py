@@ -11,6 +11,7 @@ import json
 import subprocess
 import sys
 from datetime import UTC, date, datetime, timedelta
+from operator import itemgetter
 
 import pytest
 from demo.make_demo import make_demo
@@ -28,8 +29,10 @@ from ccstat.metrics.period import parse_period
 from ccstat.metrics.projects import build_projects
 from ccstat.pricing import PriceTable
 from ccstat.render.console import make_console
+from ccstat.render.fmt import fmt_day, fmt_int
 from ccstat.render.screens.code import DivergingBar, render_code
 from ccstat.render.theme import get_theme
+from ccstat.render.widgets import UP
 
 NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
 PRICES = PriceTable.load()
@@ -411,3 +414,24 @@ def test_code_screen_with_compact_fits_a_24_row_terminal(demo, golden):
             assert max(cell_len(line) for line in lines) <= width, width
             assert lines[0].startswith("Code · ") and lines[0].endswith(" · cost = API-equivalent at list price")
             assert line_of("\n".join(lines), "+Lines ") and line_of("\n".join(lines), f"{MINUS}Lines ")
+
+
+def test_compact_says_which_days_its_sparklines_draw_and_finds_their_peaks_among_them(demo, golden):
+    text = draw(demo["30d"], 60, compact=True)
+
+    # 60 columns leave the sparklines 27 cells: the newest 27 of the 30 days, Nov 6 to Dec 2.
+    assert "the newest 27 days" in text
+    drawn = demo["30d"].daily[-27:]
+    assert drawn[0][0] == date(2026, 11, 6)
+    for sign, index in (("+", 1), (MINUS, 2)):
+        row = line_of(text, f"{sign}Lines ")
+        assert sum(map(row.count, UP)) == 27, row  # a cell for each day drawn
+        peak = max(drawn, key=itemgetter(index))  # the first of the drawn days with the most
+        assert f"peak {sign}{fmt_int(peak[index])} on {fmt_day(peak[0])} " in row, row
+    assert "Nov 4" not in text  # the period's peak falls on a day the sparklines leave out
+    golden("code_compact_60", text)
+    # The notes speak of the days drawn: of 90 days, 60 columns draw 27, all after the transcripts begin; 80 columns
+    # draw 47, the oldest of them before.
+    long = draw(demo["90d"], 60, compact=True)
+    assert "the newest 27 days" in long and "blank = no data" not in long
+    assert "the newest 47 days · blank = no data" in draw(demo["90d"], 80, compact=True)

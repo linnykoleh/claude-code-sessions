@@ -10,9 +10,12 @@ right part of a cell for an eighth and a half only, so the removed bar ends in r
 in the background's colour on the removed colour (DivergingBar). A day the transcripts do not cover is blank, without
 the axis; a day without changes is the axis alone. The newest 31 days at most are drawn.
 
---compact fits a 24-row terminal: the days become a sparkline of the lines added and one of the lines removed, each
-with its peak, as `ccstat limits --compact` draws its windows. No line ever wraps: a line too long for the width ends
-in '…', and the projects' table drops its files first."""
+--compact fits a 24-row terminal: the days become a sparkline of the lines added and one of the lines removed, as
+`ccstat limits --compact` draws its windows: the newest days that fit, a cell each, each line with the peak among them.
+
+The line of the totals says when the chart leaves days out ('the newest 31 days') and when its blanks are days without
+data; these notes take a line of their own when they do not fit beside the totals. No line ever wraps: a line too
+long for the width ends in '…', and the projects' table drops its files first."""
 
 from __future__ import annotations
 
@@ -102,9 +105,14 @@ def render_code(view: CodeView, theme: Theme, *, width: int, compact: bool = Fal
     changes, a message that says so and the `hint` of what to try."""
     if view.empty:
         return empty_screen(f"Code · {view.label}", "No code changes in this period.", hint, theme)
-    shown = view.daily if compact else view.daily[-MAX_DAYS:]
-    days = _sparklines(view, theme, width) if compact else _days(shown, theme, width)
-    return Group(*_title(view, theme, width, compact), _heading("Lines", _lines_text(view, shown), theme), days,
+    if compact:
+        text, chart = _compact_widths(width)
+        shown = view.daily[-chart:]  # the newest days, a cell each: what the sparklines draw
+        days = _sparklines(shown, theme, text, chart)
+    else:
+        shown = view.daily[-MAX_DAYS:]
+        days = _days(shown, theme, width)
+    return Group(*_title(view, theme, width, compact), *_lines_heading(view, shown, theme, width), days,
                  _heading("Agents", _agents_text(view), theme), _heading("Git", _git_text(view), theme),
                  _heading("Web", _web_text(view), theme), _projects(view, theme, width))
 
@@ -122,18 +130,27 @@ def _title(view: CodeView, theme: Theme, width: int, compact: bool) -> list[Text
     return [title]
 
 
-def _lines_text(view: CodeView, shown: Sequence[tuple[date, int | None, int | None]]) -> str:
-    """'+48.2K −9.1K · 412 files · 120 new · $5.90 per 100 lines', and what the bars leave out: the older days of a
-    long period, the days without data."""
+def _lines_heading(view: CodeView, shown: Sequence[tuple[date, int | None, int | None]], theme: Theme,
+                   width: int) -> list[Text]:
+    """'Lines · +48.2K −9.1K · 412 files · 120 new · $5.90 per 100 lines', then what the chart of the `shown` days
+    leaves out: the older days of a long period, the days without data. The notes stand on the same line when they
+    fit, else on the next one, so they are never cut."""
     per_100 = fmt_usd(view.usd_per_100_lines, partial=view.cost.partial)
-    text = (f"+{fmt_tokens(view.lines_added)} {MINUS}{fmt_tokens(view.lines_removed)} · "
-            f"{fmt_count(view.files_created + view.files_edited, 'file')} · {fmt_int(view.files_created)} new · "
-            f"{per_100} per 100 lines")
+    line = _heading("Lines", f"+{fmt_tokens(view.lines_added)} {MINUS}{fmt_tokens(view.lines_removed)} · "
+                    f"{fmt_count(view.files_created + view.files_edited, 'file')} · "
+                    f"{fmt_int(view.files_created)} new · {per_100} per 100 lines", theme)
+    notes = []
     if len(shown) < len(view.daily):
-        text += f" · the newest {len(shown)} days"
+        notes.append(f"the newest {fmt_count(len(shown), 'day')}")
     if any(added is None for _, added, _ in shown):
-        text += " · blank = no data"
-    return text
+        notes.append("blank = no data")
+    if not notes:
+        return [line]
+    note = " · ".join(notes)
+    if line.cell_len + 3 + cell_len(note) > width:
+        return [line, Text(note, style=theme.muted, no_wrap=True, overflow="ellipsis")]
+    line.append(f" · {note}", style=theme.muted)
+    return [line]
 
 
 def _days(shown: Sequence[tuple[date, int | None, int | None]], theme: Theme, width: int) -> Table:
@@ -166,19 +183,23 @@ def _days(shown: Sequence[tuple[date, int | None, int | None]], theme: Theme, wi
     return grid
 
 
-def _sparklines(view: CodeView, theme: Theme, width: int) -> Table:
-    """--compact: a line for the lines added and one for the lines removed, each with its peak and its days as a
-    sparkline."""
+def _compact_widths(width: int) -> tuple[int, int]:
+    """--compact: the cells of the numbers and of the sparklines, a day to a cell, after the label. Every column has
+    its width, so a row never takes more than `width`."""
     text = min(COMPACT_TEXT, max(1, width - LABEL - 1))
-    chart = max(1, width - LABEL - text)  # every column has its width, so a row never takes more than `width`
+    return text, max(1, width - LABEL - text)
+
+
+def _sparklines(shown: Sequence[tuple[date, int | None, int | None]], theme: Theme, text: int, chart: int) -> Table:
+    """--compact: a line for the lines added and one for the lines removed, each with the peak of the `shown` days
+    in `text` cells and those days as a sparkline in `chart` cells, which has a cell for each of them."""
     grid = Table.grid()
     grid.add_column(width=LABEL, no_wrap=True)
     grid.add_column(width=text, no_wrap=True, overflow="ellipsis")
     grid.add_column(width=chart, no_wrap=True)
     for sign, index, style in (("+", 1, theme.added), (MINUS, 2, theme.removed)):
-        values = [row[index] for row in view.daily]
-        grid.add_row(f"{sign}Lines", Text(_peak(sign, view.daily, index), style=theme.muted),
-                     Sparkline(values, style=style))
+        grid.add_row(f"{sign}Lines", Text(_peak(sign, shown, index), style=theme.muted),
+                     Sparkline([row[index] for row in shown], style=style))
     return grid
 
 
