@@ -48,13 +48,19 @@ class TokenTotals:
     @property
     def total(self) -> int:
         """The five kinds of tokens; thinking is inside output already."""
-        return self.input + self.output + self.cache_write + self.read
+        return tokens_total(self)
 
     @property
     def cache_share(self) -> float | None:
         """Cache reads as a share of all input: read ÷ (input + cache writes + read); None without input."""
         prompt = self.input + self.cache_write + self.read
         return self.read / prompt if prompt else None
+
+
+def tokens_total(tokens: Msg | TokenTotals) -> int:
+    """All tokens of a response or of a total: input, output, both cache writes and cache reads. Thinking is inside
+    output already, so it is not added again."""
+    return tokens.input + tokens.output + tokens.cw5 + tokens.cw1h + tokens.read
 
 
 def total_cost(msgs: Iterable[Msg]) -> Money:
@@ -193,8 +199,7 @@ def daily_metric(ds: Dataset, metric: str) -> dict[date, float | None]:
     if metric == "cost":
         return dict(by_day(ds.msgs, period, lambda m: m.cost, transcripts))
     if metric == "tokens":
-        return dict(by_day(ds.msgs, period, lambda m: float(m.input + m.output + m.cw5 + m.cw1h + m.read),
-                           transcripts))
+        return dict(by_day(ds.msgs, period, tokens_total, transcripts))
     if metric == "hours":
         seconds = _active_seconds_by_day(ds)
         return {day: seconds[day] / 3600 if transcripts(day) else None for day in period.days()}

@@ -1,11 +1,13 @@
 """Dataset: the facts of a period read from the archive, each response priced, every row given its local day and
 project, filtered by project and model, with the days each source covers and history prompts before the
-transcripts."""
+transcripts. Each table is read the first time it is asked for, and a closed archive says so."""
 
 from __future__ import annotations
 
 import json
-from datetime import UTC, date, datetime, timedelta
+import re
+from datetime import UTC, date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -13,13 +15,15 @@ from ccstat.ingest.store import Store
 from ccstat.ingest.sync import sync
 from ccstat.metrics.aggregate import daily_metric, total_cost
 from ccstat.metrics.dataset import Coverage, Dataset, Edit, Event, Snapshot, Tool, data_start
-from ccstat.metrics.period import parse_period
+from ccstat.metrics.period import local_day, parse_period
 from ccstat.pricing import PriceTable
 
 T = datetime(2026, 11, 20, 10, 0, tzinfo=UTC)
 MIN = timedelta(minutes=1)
 NOW = datetime(2026, 11, 22, 12, 0, tzinfo=UTC)
 PRICES = PriceTable.load()
+FACT_TABLES = ("messages", "prompts", "tool_calls", "edits", "events", "limit_snapshots", "history_entries",
+               "stats_cache_days")
 
 
 @pytest.fixture
@@ -60,6 +64,8 @@ def test_dataset_costs_each_message_and_flags_unknown_models(fake_claude, store)
     assert haiku.cost == pytest.approx((10 * 1 + 20 * 5 + 250_000 * 0.1) / 1e6)
     assert (haiku.context, haiku.window) == (250_010, 1_000_000)
     assert (future.cost, future.priced, future.family, future.window) == (0.0, False, "other", None)
+    with pytest.raises(AttributeError):  # the records are shared by the lists and the trail, so they never change
+        opus.cost = 0.0
 
     money = total_cost(ds.msgs)
     assert money.partial and money.usd == pytest.approx(opus.cost + haiku.cost)
@@ -105,6 +111,98 @@ def test_dataset_filters_by_project_label_and_model_family(fake_claude, store):
         Dataset.load(store, period, PRICES, model="gpt-5")
 
 
+def test_tools_edits_and_events_follow_the_project_and_model_filters(fake_claude, store):
+    for sid, project, model in (("a", "/work/alpha", "claude-opus-5-5"), ("b", "/work/beta", "claude-sonnet-5-5")):
+        s = fake_claude.session(project, sid)
+        s.prompt(T)
+        s.assistant(T, model=model, output=10)
+    sync(store, fake_claude.root)
+    at = (T + MIN).timestamp()
+    for n, sid in enumerate(("a", "b"), start=1):
+        store.upsert_rows("tool_calls", [{"id": f"t-{sid}", "session_id": sid, "agent_kind": "main", "ts": at,
+                                          "tool": "Bash", "is_error": 0}])
+        store.upsert_rows("edits", [{"id": f"e-{sid}", "session_id": sid, "agent_kind": "main", "ts": at,
+                                     "tool": "Edit", "file_path": f"/work/{sid}.py", "op": "edit", "added": n,
+                                     "removed": 0, "method": "patch"}])
+        store.upsert_rows("events", [{"id": f"v-{sid}", "session_id": sid, "agent_kind": "main", "ts": at,
+                                      "kind": "turn", "value": 1.0}])
+    period = days("2026-11-20", "2026-11-20")
+
+    def sessions_of(**filters):
+        ds = Dataset.load(store, period, PRICES, **filters)
+        return ([t.session_id for t in ds.tools], [e.session_id for e in ds.edits],
+                [v.session_id for v in ds.events], list(ds.sessions))
+
+    assert sessions_of() == (["a", "b"], ["a", "b"], ["a", "b"], ["a", "b"])
+    assert sessions_of(project="beta") == (["b"], ["b"], ["b"], ["b"])
+    assert sessions_of(model="opus") == (["a"], ["a"], ["a"], ["a"])  # the facts of the sessions that used it
+    assert sessions_of(project="beta", model="opus") == ([], [], [], [])
+    assert daily_metric(Dataset.load(store, period, PRICES, project="beta"), "lines") == {nov(20): 2.0}
+    assert daily_metric(Dataset.load(store, period, PRICES, model="opus"), "lines") == {nov(20): 1.0}
+
+
+def test_blank_filters_are_refused_and_an_empty_archive_shows_its_empty_state(fake_claude, store):
+    period = days("2026-11-20", "2026-11-20")
+    for flags, message in (({"project": " "}, "--project is empty: give a project name or part of its path"),
+                           ({"model": ""}, "--model is empty: give a model id or a family such as opus")):
+        with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+            Dataset.load(store, period, PRICES, **flags)
+
+    # A fresh archive knows no project or model yet: nothing matches, and that is the empty state, not an error.
+    empty = Dataset.load(store, period, PRICES, project="alpha", model="opus")
+    assert (empty.msgs, empty.prompts, empty.tools, empty.sessions, empty.history_prompts) == ([], [], [], {}, {})
+    assert empty.previous is not None and empty.previous.msgs == []
+
+    fake_claude.session("/work/alpha").assistant(T, output=5)
+    sync(store, fake_claude.root)
+    with pytest.raises(ValueError, match="no model matches 'gpt-5'"):  # once it knows some, a typo is an error
+        Dataset.load(store, period, PRICES, model="gpt-5")
+    with pytest.raises(ValueError, match="--project is empty"):
+        Dataset.load(store, period, PRICES, project="")
+
+
+def test_each_table_is_read_when_first_asked_for_and_only_once(fake_claude, store):
+    s = fake_claude.session("/work/alpha", "s1")
+    s.prompt(T)
+    s.assistant(T, output=5)
+    sync(store, fake_claude.root)
+    statements: list[str] = []
+    store.conn.set_trace_callback(statements.append)
+
+    def tables_read() -> set[str]:
+        read = {table for sql in statements for table in FACT_TABLES if re.search(rf"\bFROM {table} WHERE", sql)}
+        statements.clear()
+        return read
+
+    ds = Dataset.load(store, days("2026-11-20", "2026-11-20"), PRICES)
+    assert tables_read() <= {"history_entries"}  # the project labels; no facts yet
+    assert list(ds.sessions) == ["s1"] and ds.coverage.transcripts == (nov(20), nov(20))
+
+    assert len(ds.prompts) == 1
+    assert tables_read() == {"prompts"}  # a screen of prompts reads no responses
+    assert ds.prompts is ds.prompts and tables_read() == set()
+    assert len(ds.msgs) == 1 and tables_read() == {"messages"}
+    assert ds.previous.msgs == [] and tables_read() == {"messages"}  # the previous period is read on its own
+    assert ds.active_session_ids() == {"s1"} and tables_read() == set()
+
+
+def test_a_closed_archive_says_so_for_the_tables_not_read_yet(fake_claude, store):
+    s = fake_claude.session("/work/alpha", "s1")
+    s.prompt(T)
+    s.assistant(T, output=5)
+    sync(store, fake_claude.root)
+    ds = Dataset.load(store, days("2026-11-20", "2026-11-20"), PRICES)
+    msgs = ds.msgs
+    store.close()
+
+    assert ds.msgs is msgs and len(msgs) == 1  # what was read stays
+    assert list(ds.sessions) == ["s1"] and ds.labels == {"/work/alpha": "alpha"}  # read with the Dataset
+    for read in (lambda: ds.prompts, lambda: ds.tools, lambda: ds.snapshots, lambda: ds.stats_days,
+                 lambda: ds.previous.msgs, ds.trail):
+        with pytest.raises(RuntimeError, match="^the archive is closed$"):
+            read()
+
+
 def test_active_sessions_are_those_with_activity_in_period(fake_claude, store):
     both = fake_claude.session("/work/alpha", "s-both")
     both.prompt(T)
@@ -129,7 +227,8 @@ def test_active_sessions_are_those_with_activity_in_period(fake_claude, store):
     session = ds.sessions["s-both"]
     assert (session.project, session.first_ts, session.last_ts, session.version, session.branches) == (
         "/work/alpha", T.timestamp(), (T + MIN).timestamp(), "2.1.333", ("main",))
-    assert "s-earlier" not in ds.sessions
+    assert set(ds.sessions) == {"s-both", "s-reply", "s-asked", "s-slash"}  # open during the period
+    assert list(ds.previous.sessions) == ["s-earlier"]
     assert Dataset.load(store, days("2026-11-20", "2026-11-20"), PRICES, with_previous=False).previous is None
     assert len(repr(ds)) < 200  # a failing assert must not print every fact
 
@@ -169,15 +268,33 @@ def test_trail_holds_the_responses_of_the_12_weeks_that_end_with_the_period(fake
 
 
 def test_data_start_is_the_first_moment_any_source_covers(fake_claude, store):
-    assert data_start(store) is None
+    assert data_start(store, UTC) is None
     s = fake_claude.session()
     s.prompt(T)
     s.assistant(T + MIN, output=5)
     sync(store, fake_claude.root)
-    assert data_start(store) == T.timestamp()
+    assert data_start(store, UTC) == T.timestamp()
 
     store.set_coverage("history", (T - timedelta(days=30)).timestamp(), T.timestamp())
-    assert data_start(store) == (T - timedelta(days=30)).timestamp()
+    assert data_start(store, UTC) == (T - timedelta(days=30)).timestamp()
+    store.set_coverage("snapshots", -1e300, T.timestamp())  # a time no date can be made of counts as no data
+    assert data_start(store, UTC) == (T - timedelta(days=30)).timestamp()
+
+
+def test_stats_cache_days_keep_their_dates_far_east_of_utc(store):
+    kiritimati = ZoneInfo("Pacific/Kiritimati")  # UTC+14: noon UTC there is 02:00 of the next day
+    store.upsert_rows("stats_cache_days", [{"day": day, "messages": 3, "sessions": 1, "tool_calls": 0, "tokens": 9,
+                                            "tokens_version": 5} for day in ("2026-11-10", "2026-11-12")])
+    noon = [datetime.combine(nov(day), time(12), UTC).timestamp() for day in (10, 12)]
+    store.set_coverage("stats_cache", *noon)  # what the stats-cache importer writes
+
+    start = data_start(store, kiritimati)
+    assert start is not None and local_day(start, kiritimati) == nov(10)
+    everything = parse_period(period="all", since=None, until=None, now=NOW, tz=kiritimati, data_start=start)
+    assert everything.days()[0] == nov(10)
+    ds = Dataset.load(store, everything, PRICES)
+    assert ds.coverage.stats_cache == (nov(10), nov(12))
+    assert list(ds.stats_days) == [nov(10), nov(12)]
 
 
 def test_tools_edits_events_snapshots_and_stats_days_are_read_for_the_period(fake_claude, store):
@@ -220,6 +337,7 @@ def test_tools_edits_events_snapshots_and_stats_days_are_read_for_the_period(fak
              mcp_server="github", detail=None, bash_category=None, is_error=None, error_kind=None, denial_kind=None,
              decision_source=None, agent_kind="subagent"),
     ]
+    assert ds.tools[0].is_error is False
     assert ds.edits == [Edit(ts=at, day=nov(20), session_id="s1", project="/work/alpha",
                              file_path="/work/alpha/a.py", added=3, removed=1, agent_kind="main", op="edit",
                              method="patch")]
@@ -253,7 +371,8 @@ def test_history_prompts_fill_only_days_before_transcripts(fake_claude, store):
         entry(2, datetime(2026, 11, 19, 9, tzinfo=UTC), "/work/alpha"),
         entry(3, datetime(2026, 11, 19, 10, tzinfo=UTC), "/work/beta"),
         entry(4, datetime(2026, 11, 19, 11, tzinfo=UTC), "/work/alpha", kind="slash"),
-        entry(5, T, "/work/alpha"),  # a day the transcripts have: counted once, from them
+        entry(5, datetime(2026, 11, 19, 12, tzinfo=UTC), "", kind="slash"),  # a blank path is no project
+        entry(6, T, "/work/alpha"),  # a day the transcripts have: counted once, from them
     ]
     store.upsert_rows("history_entries", history)
     store.set_coverage("history", history[0]["ts"], history[-1]["ts"])

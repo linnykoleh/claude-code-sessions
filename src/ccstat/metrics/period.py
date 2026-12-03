@@ -3,7 +3,8 @@ time zone days are counted in.
 
 A period is whole local days, [midnight of its first day, midnight after its last day), so a day that loses or gains
 an hour to a clock change is 23 or 25 hours long. Days after today hold no data yet, so a period never ends after
-today. Labels are English whatever the locale."""
+today. Labels are English whatever the locale. A time that no date can be made of (an archive's broken value)
+counts as no data wherever a day is taken from a stored time (safe_local_day)."""
 
 from __future__ import annotations
 
@@ -59,11 +60,23 @@ def local_day(ts: float, tz: tzinfo) -> date:
     return datetime.fromtimestamp(ts, tz).date()
 
 
+def safe_local_day(ts: float | None, tz: tzinfo) -> date | None:
+    """The local day of a stored time; None when there is none or when no date can be made of it (NaN, or out of
+    range), so a broken value reads as no data instead of failing."""
+    if ts is None:
+        return None
+    try:
+        return local_day(ts, tz)
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
 def parse_period(*, period: str | None, since: str | None, until: str | None, now: datetime, tz: tzinfo,
                  data_start: float | None, default: str = DEFAULT_PERIOD) -> Period:
     """The period the flags select. 'Nd' (7d, 30d, 90d…) is the last N local days with today, 'ytd' starts on
-    New Year's Day and 'all' on the day of `data_start` (today when there is no data yet). --since and --until are
-    inclusive dates: --since runs through today, --until ends the named period on that day. `now` is aware."""
+    New Year's Day and 'all' on the day of `data_start` (today when there is no data yet, or no date can be made of
+    it). --since and --until are inclusive dates: --since runs through today, --until ends the named period on that
+    day. `now` is aware."""
     today = now.astimezone(tz).date()
     first = _flag_date("--since", since)
     last = _flag_date("--until", until)
@@ -80,7 +93,8 @@ def parse_period(*, period: str | None, since: str | None, until: str | None, no
     if key == "ytd":
         first, title = date(last.year, 1, 1), "year to date"
     elif key == "all":
-        first = last if data_start is None else min(local_day(data_start, tz), last)
+        start = safe_local_day(data_start, tz)
+        first = last if start is None else min(start, last)
         title = "all time"
     elif match := _LAST_DAYS.fullmatch(key):
         n = int(match.group(1))

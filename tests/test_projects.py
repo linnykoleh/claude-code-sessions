@@ -110,11 +110,12 @@ def test_project_rows_rank_by_cost_and_anonymize(store):
 
 
 def test_weekly_cost_covers_the_12_weeks_that_end_with_the_period(store):
-    # The weeks run Sep 10–16, …, Oct 8–14 (only partly covered: the transcripts begin on Oct 10), Oct 15–21, …,
-    # Nov 26 – Dec 2. A week without data is None; a covered week without spend is 0.
-    before = [None] * 5
-    alpha = [*before, 1.5, 0.0, 0.0, 0.0, 0.0, 0.0, opus(150_000, 500_000) + opus(50_000, 800_000)]
-    beta = [*before, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, opus(250_000, 100_000)]
+    # The weeks run Sep 10–16, …, Oct 1–7, Oct 8–14, …, Nov 26 – Dec 2. A week no day of which has data is None; a
+    # week with data on some days, such as Oct 8–14 (the transcripts begin on Oct 10), has the spend of those days;
+    # a covered week without spend is 0.
+    before = [None] * 4
+    alpha = [*before, 2.0, 1.5, 0.0, 0.0, 0.0, 0.0, 0.0, opus(150_000, 500_000) + opus(50_000, 800_000)]
+    beta = [*before, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, opus(250_000, 100_000)]
 
     def weekly(ds):
         return {r.label: r.weekly for r in build_projects(ds)}
@@ -124,7 +125,24 @@ def test_weekly_cost_covers_the_12_weeks_that_end_with_the_period(store):
     assert weekly(Dataset.load(store, period("7d"), PRICES, with_previous=False)) == week
     assert weekly(Dataset.load(store, period("90d"), PRICES)) == week  # the weeks sit inside the period
     opus_only = weekly(Dataset.load(store, period("7d"), PRICES, model="opus"))
-    assert opus_only["alpha"] == pytest.approx([*before, 0.0, *alpha[6:]])  # the sonnet week is filtered out
+    assert opus_only["alpha"] == pytest.approx([*before, 2.0, 0.0, *alpha[6:]])  # the sonnet week is filtered out
+
+
+def test_anonymized_names_sort_by_the_cost_rank_behind_them(fake_claude, tmp_path):
+    for n in range(28):  # past project-z, where a sort by text would put project-aa before project-b
+        fake_claude.session(f"/work/p{n:02d}", f"s{n:02d}").assistant(at(12, 1), output=1000 * (28 - n))
+    archive = Store.open(tmp_path / "many.db")
+    try:
+        sync(archive, fake_claude.root)
+        ds = Dataset.load(archive, period("7d"), PRICES)
+
+        rows = build_projects(ds, anonymize=True, sort="name")
+
+        assert [r.label for r in rows] == [anonymized_label(n) for n in range(28)]
+        assert [r.cost.usd for r in rows] == sorted((r.cost.usd for r in rows), reverse=True)
+        assert [r.label for r in build_projects(ds, sort="name")][:3] == ["p00", "p01", "p02"]
+    finally:
+        archive.close()
 
 
 def test_anonymized_labels_continue_after_z():

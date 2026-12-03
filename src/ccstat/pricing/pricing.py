@@ -12,6 +12,7 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -187,8 +188,11 @@ _AT_SUFFIX = re.compile(r"@.*$")
 _DATE_SUFFIX = re.compile(r"-\d{8}$")
 
 
+@lru_cache(maxsize=1024)
 def _parse(model_id: str) -> tuple[str, bool]:
-    """(normalized id, whether the id carried a `-fast` suffix). The steps follow Claude Code's own."""
+    """(normalized id, whether the id carried a `-fast` suffix). The steps follow Claude Code's own. An archive
+    holds a handful of ids across 100K responses, so each id is parsed once: the five patterns cost more than the
+    rest of a request's price."""
     name = model_id.strip().lower()
     name = _BRACKET_SUFFIX.sub("", name)  # [1m], [2m]: the long-context variant has the same rates
     name = name.rsplit("/", 1)[-1]  # anthropic/claude-sonnet-4-6

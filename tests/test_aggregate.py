@@ -4,7 +4,6 @@ each session and the daily metrics behind the heatmaps and sparklines."""
 
 from __future__ import annotations
 
-from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 
@@ -13,6 +12,7 @@ import pytest
 from ccstat.ingest.store import Store
 from ccstat.ingest.sync import sync
 from ccstat.metrics.aggregate import (
+    METRICS,
     Money,
     TokenTotals,
     active_time,
@@ -25,6 +25,7 @@ from ccstat.metrics.aggregate import (
     project_labels,
     session_peak_fill,
     token_totals,
+    tokens_total,
     total_cost,
 )
 from ccstat.metrics.dataset import Dataset, Msg
@@ -50,9 +51,9 @@ def days(since, until):
 
 
 def test_money_and_token_totals_add_up_and_flag_unpriced_models():
-    msgs = [replace(BASE, cost=1.25, input=100, output=50, cw5=10, cw1h=20, read=820, thinking=30),
-            replace(BASE, cost=0.5, output=10, read=90),
-            replace(BASE, model="claude-future-9", cost=0.0, priced=False, input=5, output=5)]
+    msgs = [BASE._replace(cost=1.25, input=100, output=50, cw5=10, cw1h=20, read=820, thinking=30),
+            BASE._replace(cost=0.5, output=10, read=90),
+            BASE._replace(model="claude-future-9", cost=0.0, priced=False, input=5, output=5)]
 
     assert total_cost(msgs) == Money(usd=1.75, partial=True)  # a lower bound: one model has no price
     assert total_cost(msgs[:2]) == Money(usd=1.75, partial=False)
@@ -64,6 +65,13 @@ def test_money_and_token_totals_add_up_and_flag_unpriced_models():
     assert totals.cache_share == pytest.approx(910 / (105 + 30 + 910))
     assert token_totals([]) == TokenTotals(0, 0, 0, 0, 0, 0)
     assert token_totals([]).cache_share is None
+
+
+def test_a_response_and_a_total_count_their_tokens_the_same_way():
+    msg = BASE._replace(input=100, output=50, cw5=10, cw1h=20, read=820, thinking=30)
+
+    assert tokens_total(msg) == 100 + 50 + 10 + 20 + 820  # thinking is inside output already
+    assert tokens_total(token_totals([msg, msg])) == token_totals([msg, msg]).total == 2 * tokens_total(msg)
 
 
 def test_by_day_returns_none_for_days_outside_coverage():
@@ -127,11 +135,11 @@ def test_active_time_caps_gaps_and_merges_parallel_streams():
 
 
 def test_session_peak_fill_uses_main_thread_turns():
-    msgs = [replace(BASE, context=500_000), replace(BASE, context=800_000),
-            replace(BASE, agent_kind="subagent", context=950_000),  # a subagent has a context of its own
-            replace(BASE, context=None, is_extra=True),
-            replace(BASE, session_id="s2", context=150_000, window=200_000),
-            replace(BASE, session_id="s3", context=10_000, window=None)]  # a model with no known window
+    msgs = [BASE._replace(context=500_000), BASE._replace(context=800_000),
+            BASE._replace(agent_kind="subagent", context=950_000),  # a subagent has a context of its own
+            BASE._replace(context=None, is_extra=True),
+            BASE._replace(session_id="s2", context=150_000, window=200_000),
+            BASE._replace(session_id="s3", context=10_000, window=None)]  # a model with no known window
 
     assert session_peak_fill(msgs) == {"s1": 0.8, "s2": 0.75}
 
@@ -148,24 +156,23 @@ def test_daily_metric_values_and_none_outside_coverage(fake_claude, tmp_path):
     b.prompt(late)
     b.assistant(late + 4 * MIN, output=10)  # 00:02 on Nov 22: the 4 minutes are split between the days
     store = Store.open(tmp_path / "archive.db")
-    try:
-        sync(store, fake_claude.root)
-        at = (T + 2 * MIN).timestamp()
-        store.upsert_rows("tool_calls", [{"id": "t1", "session_id": "a", "agent_kind": "main", "ts": at,
-                                          "tool": "Edit", "is_error": 0}])
-        store.upsert_rows("edits", [{"id": "t1", "session_id": "a", "agent_kind": "main", "ts": at, "tool": "Edit",
-                                     "file_path": "/work/alpha/x.py", "op": "edit", "added": 7, "removed": 2,
-                                     "method": "patch"}])
-        ds = Dataset.load(store, days("2026-11-19", "2026-11-22"), PRICES)
-    finally:
-        store.close()
+    sync(store, fake_claude.root)
+    at = (T + 2 * MIN).timestamp()
+    store.upsert_rows("tool_calls", [{"id": "t1", "session_id": "a", "agent_kind": "main", "ts": at,
+                                      "tool": "Edit", "is_error": 0}])
+    store.upsert_rows("edits", [{"id": "t1", "session_id": "a", "agent_kind": "main", "ts": at, "tool": "Edit",
+                                 "file_path": "/work/alpha/x.py", "op": "edit", "added": 7, "removed": 2,
+                                 "method": "patch"}])
+    ds = Dataset.load(store, days("2026-11-19", "2026-11-22"), PRICES)
+    values = {name: daily_metric(ds, name) for name in METRICS}
+    store.close()  # each metric read the tables it needs while the archive was open
 
     def opus(**tokens):
         return PRICES.cost("claude-opus-5-5", **{"input": 0, "output": 0, "cache_write_5m": 0, "cache_write_1h": 0,
                                                  "cache_read": 0, **tokens})
 
     def metric(name):
-        return daily_metric(ds, name)
+        return values[name]
 
     assert metric("prompts") == {nov(19): None, nov(20): 2.0, nov(21): 1.0, nov(22): 0.0}
     assert metric("sessions") == {nov(19): None, nov(20): 1.0, nov(21): 1.0, nov(22): 1.0}
@@ -179,4 +186,4 @@ def test_daily_metric_values_and_none_outside_coverage(fake_claude, tmp_path):
                                              nov(22): 120 / 3600})
     assert metric("lines") == {nov(19): None, nov(20): 9.0, nov(21): 0.0, nov(22): 0.0}
     with pytest.raises(ValueError, match="unknown metric 'words': use prompts, sessions, cost, tokens, hours or lines"):
-        metric("words")
+        daily_metric(ds, "words")

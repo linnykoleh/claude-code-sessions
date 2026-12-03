@@ -2,7 +2,9 @@
 the 90th percentile of its sessions' peak context, lines added and removed, files changed, and its cost in each of
 the 12 weeks that end with the period. The overview's top projects and `ccstat projects` both draw these rows.
 
---anonymize replaces labels and paths with project-a, project-b… in order of cost, for screenshots."""
+--anonymize replaces labels and paths with project-a, project-b… in order of cost, for screenshots. The weekly costs
+need the weeks before the period, which the Dataset reads from the archive on the first call, so build the rows
+before the store is closed."""
 
 from __future__ import annotations
 
@@ -40,7 +42,8 @@ class ProjectRow:
 def build_projects(ds: Dataset, *, sort: str = "cost", top: int | None = None,
                    anonymize: bool = False) -> list[ProjectRow]:
     """The rows sorted by `sort` (cost, sessions, lines added plus removed: highest first, ties by cost; name:
-    A to Z), the first `top` of them when given."""
+    A to Z), the first `top` of them when given. Hidden names sort by the cost rank behind them, so project-z comes
+    before project-aa. Reads the weeks before the period from the archive (Dataset.trail), which must be open."""
     if sort not in SORTS:
         raise ValueError(f"unknown sort {sort!r}: use {', '.join(SORTS[:-1])} or {SORTS[-1]}")
     if top is not None and top < 1:
@@ -49,7 +52,7 @@ def build_projects(ds: Dataset, *, sort: str = "cost", top: int | None = None,
     paths = list(dict.fromkeys(chain(msgs, prompts, edits)))
     if not paths:
         return []
-    total = sum(m.cost for m in ds.msgs)
+    total = total_cost(ds.msgs).usd
     fills = session_peak_fill(ds.msgs)
     weekly = _weekly(ds)
     rows = []
@@ -76,7 +79,7 @@ def build_projects(ds: Dataset, *, sort: str = "cost", top: int | None = None,
         rows.sort(key=lambda r: -r.sessions)  # stable: equal rows stay in order of cost
     elif sort == "lines":
         rows.sort(key=lambda r: -(r.lines_added + r.lines_removed))
-    elif sort == "name":
+    elif sort == "name" and not anonymize:  # hidden names already stand in the order of their rank
         rows.sort(key=lambda r: (r.label.casefold(), r.label))
     return rows if top is None else rows[:top]
 
@@ -99,13 +102,13 @@ def _by_project(facts: Iterable[Any]) -> dict[str | None, list[Any]]:
 
 
 def _weekly(ds: Dataset) -> Callable[[str | None], list[float | None]]:
-    """A project's cost per week over the 12 weeks (7-day blocks) that end with the period's last day. A week is
-    None unless the transcripts cover each of its days, so the weeks before the data begin never look like a slow
-    start."""
+    """A project's cost per week over the 12 weeks (7-day blocks) that end with the period's last day: the spend
+    of the days the transcripts cover. A week none of whose days they cover is None, so the weeks before the data
+    begin never look like weeks without work."""
     last = ds.period.days()[-1]
     first = last - timedelta(days=7 * TRAIL_WEEKS - 1)
     starts = [first + timedelta(days=7 * n) for n in range(TRAIL_WEEKS)]
-    covered = [ds.coverage.covers(start) and ds.coverage.covers(start + timedelta(days=6)) for start in starts]
+    covered = [any(ds.coverage.covers(start + timedelta(days=n)) for n in range(7)) for start in starts]
     sums: dict[str | None, list[float]] = defaultdict(lambda: [0.0] * TRAIL_WEEKS)
     for m in ds.trail():
         week = (m.day - first).days // 7

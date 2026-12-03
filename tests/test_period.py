@@ -99,6 +99,8 @@ def test_ytd_and_all_start_on_new_year_and_on_the_first_day_of_data():
     alone = parsed(period="all")  # no data yet: today alone
     assert (alone.days(), alone.label) == ([date(2026, 12, 2)], "all time (Dec 2)")
     assert parsed(period="all", data_start=first, until="2026-10-01").days() == [date(2026, 10, 1)]
+    for broken in (1e300, -1e300, float("nan")):  # a time no date can be made of counts as no data, as in Dataset
+        assert parsed(period="all", data_start=broken) == alone
     assert parsed(period="ytd", until="2025-02-10").label == "Jan 1, 2025 – Feb 10, 2025"
     assert parsed(period="14d").n_days == 14
     assert parsed(period="1d").label == "last 1 day (Dec 2)"
@@ -125,14 +127,23 @@ def test_system_zone_keeps_dst_rules_from_tz_or_the_localtime_link(tmp_path):
     assert resolve_tz(None, env={"TZ": "Europe/Kyiv"}, localtime=link) is KYIV  # $TZ wins, as it does for libc
     assert resolve_tz(None, env={"TZ": "Not/AZone"}, localtime=link) is ZoneInfo("America/New_York")
 
-    copied = tmp_path / "copied"  # some systems copy the zone file instead of linking it
-    source = next(Path(folder) / "Europe" / "Kyiv" for folder in TZPATH if (Path(folder) / "Europe" / "Kyiv").is_file())
+    assert isinstance(resolve_tz(None, env={}, localtime=missing), timezone)  # the last resort: a fixed offset
+
+
+def test_system_zone_read_from_a_copied_zone_file_keeps_dst_rules(tmp_path):
+    # Some systems copy the zone file to /etc/localtime instead of linking it. This needs the system's tzdata,
+    # which a Python with only the tzdata package does not have.
+    source = next((Path(folder) / "Europe" / "Kyiv" for folder in TZPATH
+                   if (Path(folder) / "Europe" / "Kyiv").is_file()), None)
+    if source is None:
+        pytest.skip("no system zone files in zoneinfo.TZPATH")
+    copied = tmp_path / "copied"
     copied.write_bytes(source.read_bytes())
+
     zone = resolve_tz(None, env={}, localtime=copied)
+
     assert datetime(2026, 1, 15, tzinfo=zone).utcoffset() == timedelta(hours=2)
     assert datetime(2026, 7, 15, tzinfo=zone).utcoffset() == timedelta(hours=3)
-
-    assert isinstance(resolve_tz(None, env={}, localtime=missing), timezone)  # the last resort: a fixed offset
 
 
 def test_day_buckets_follow_dst_transition_in_kyiv(fake_claude, tmp_path):
@@ -160,8 +171,10 @@ def test_day_buckets_follow_dst_transition_in_kyiv(fake_claude, tmp_path):
     try:
         sync(store, fake_claude.root)
         ds = Dataset.load(store, p, PriceTable.load())
+
+        assert [m.day for m in ds.msgs] == expected
+        assert [prompt.day for prompt in ds.prompts] == expected
+        assert daily_metric(ds, "prompts") == {date(2026, 10, 24): 1.0, date(2026, 10, 25): 2.0,
+                                               date(2026, 10, 26): 1.0}
     finally:
         store.close()
-
-    assert [m.day for m in ds.msgs] == expected
-    assert daily_metric(ds, "prompts") == {date(2026, 10, 24): 1.0, date(2026, 10, 25): 2.0, date(2026, 10, 26): 1.0}
