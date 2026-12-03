@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
+import shutil
 import subprocess
 import sys
 from importlib import resources
@@ -21,6 +23,9 @@ from ccstat.commands import claude_command
 
 PLUGIN_FILES = [".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/register.ts"]
 THIS_CCSTAT = [sys.executable, "-P", "-m", "ccstat"]
+CLAUDE = shutil.which("claude")
+MODULE_TESTS = Path(__file__).with_name("claude_command.test.ts")
+MODULE_TESTS_CCSTAT = ["/opt/ccstat/bin/python", "-P", "-m", "ccstat"]  # the CCSTAT that claude_command.test.ts names
 
 
 @pytest.fixture
@@ -86,6 +91,28 @@ def test_the_module_shows_the_output_to_the_person_alone_and_never_to_the_model(
 
     assert "name: 'ccstat'" in module
     assert "isTextDisplayOnly: true" in module
+
+
+@pytest.mark.skipif(CLAUDE is None, reason="claude is not on PATH")
+def test_the_installed_module_passes_its_tests_under_claude_plugin_test(claude_dir, tmp_path):
+    """claude_command.test.ts tests the module against Claude Code's own engine: how it splits the arguments, the width
+    and colour it asks ccstat for, the order of ccstat's argv, the fence, and what it says when ccstat prints nothing or
+    cannot start. Its hooks stand for the engine and for ccstat, so nothing runs ccstat or goes to the network. claude
+    gets a HOME of the test's own beside its CLAUDE_CONFIG_DIR, so it reads nothing of the person's."""
+    claude_command.install(claude_dir, MODULE_TESTS_CCSTAT)
+    folder = plugin(claude_dir)
+    put(folder, {"tests/claude_command.test.ts": MODULE_TESTS.read_text(encoding="utf-8")})
+    home = tmp_path / "home"
+    home.mkdir()
+    env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(home), "TMPDIR": str(tmp_path),
+           "CLAUDE_CONFIG_DIR": str(claude_dir), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+
+    done = subprocess.run([CLAUDE, "plugin", "test", str(folder)], cwd=tmp_path, env=env, capture_output=True,
+                          text=True, timeout=300, check=False)
+
+    printed = done.stdout + done.stderr
+    assert done.returncode == 0, printed
+    assert re.search(r"^ *0 fail$", printed, re.MULTILINE), printed
 
 
 def test_install_and_uninstall_touch_nothing_else_in_the_claude_code_folder(claude_dir, capsys):
