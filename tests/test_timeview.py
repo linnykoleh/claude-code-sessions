@@ -1,0 +1,355 @@
+"""The time view and `ccstat time`: the calendar of a year in each metric, prompts by local weekday and hour, active
+days, streaks and the most active day, the edges of a year and the nights the clocks change, the empty state, the
+--json and --csv output and its flags, and the screen at 60 to 120 columns."""
+
+from __future__ import annotations
+
+import argparse
+import io
+import json
+from datetime import UTC, date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
+import pytest
+from demo.make_demo import make_demo
+from rich.cells import cell_len
+
+from builders import FakeClaude
+from ccstat.cli import main
+from ccstat.commands._common import load_dataset, load_store, year_period
+from ccstat.context import AppContext
+from ccstat.ingest.history import import_history
+from ccstat.ingest.sync import sync
+from ccstat.metrics.dataset import Dataset
+from ccstat.metrics.period import parse_period
+from ccstat.metrics.timeview import TimeView, build_time
+from ccstat.pricing import PriceTable
+from ccstat.render.console import make_console
+from ccstat.render.screens.time import render_time
+from ccstat.render.theme import get_theme
+
+T = datetime(2026, 11, 20, 10, 0, tzinfo=UTC)  # a Friday
+MIN = timedelta(minutes=1)
+NOW = datetime(2026, 11, 22, 12, 0, tzinfo=UTC)  # Sunday, 14:00 in Kyiv
+KYIV = ZoneInfo("Europe/Kyiv")
+PRICES = PriceTable.load()
+EDIT = {"file_path": "/work/alpha/a.py", "old_string": "a\nb\n", "new_string": "a\nc\nd\n"}
+EDIT_RESULT = {"filePath": "/work/alpha/a.py", "oldString": "a\nb\n", "newString": "a\nc\nd\n", "originalFile": None,
+               "structuredPatch": [{"oldStart": 1, "oldLines": 2, "newStart": 1, "newLines": 3,
+                                    "lines": [" a", "-b", "+c", "+d"]}],
+               "userModified": False, "replaceAll": False}  # 2 lines added, 1 removed
+
+
+def nov(day: int) -> date:
+    return date(2026, 11, day)
+
+
+def opus(**tokens: int) -> float:
+    return PRICES.cost("claude-opus-5-5", **{"input": 0, "output": 0, "cache_write_5m": 0, "cache_write_1h": 0,
+                                             "cache_read": 0, **tokens})
+
+
+def view(store, since: str, until: str | None = None, *, tz=UTC, now: datetime = NOW, metric: str = "prompts",
+         year: int | None = None) -> TimeView:
+    """The time view of the days from `since` through `until` (or today), counted in `tz`."""
+    period = parse_period(period=None, since=since, until=until, now=now, tz=tz, data_start=None)
+    return build_time(Dataset.load(store, period, PRICES, with_previous=False), metric=metric, year=year)
+
+
+def every_cell(cells: dict[tuple[int, int], int]) -> dict[tuple[int, int], int]:
+    """A full punch card, 7 weekdays by 24 hours: these cells, and zero in all the others."""
+    return {(weekday, hour): cells.get((weekday, hour), 0) for weekday in range(7) for hour in range(24)}
+
+
+# The view
+
+
+def test_year_heatmap_values_per_metric(fake_claude, store):
+    for at in (datetime(2026, 11, 18, 9, tzinfo=UTC), datetime(2026, 11, 19, 9, tzinfo=UTC),
+               datetime(2026, 11, 19, 10, tzinfo=UTC)):
+        fake_claude.history(at, "fix the test", "/work/alpha")  # only the history remembers the days before Nov 20
+    a = fake_claude.session("/work/alpha", "a")
+    a.prompt(T)
+    [edit] = a.assistant(T + MIN, input=1000, output=500, read=4000, tool_uses=[("Edit", EDIT)])
+    a.tool_result(T + 2 * MIN, edit, tool_use_result=EDIT_RESULT)
+    a.prompt(T + 3 * MIN)
+    a.assistant(T + 23 * MIN, output=100)  # 20 minutes after the prompt: counts as 5
+    b = fake_claude.session("/work/beta", "b")
+    b.assistant(T + timedelta(days=1), output=50)  # Nov 21, a response alone
+    late = datetime(2026, 11, 21, 23, 58, tzinfo=UTC)
+    b.prompt(late)
+    b.assistant(late + 4 * MIN, output=10)  # 00:02 on Nov 22: the 4 minutes are split between the days
+    c = fake_claude.session("/work/beta", "c")
+    c.assistant(T + timedelta(days=1, hours=2), model="claude-future-9", output=5)  # a model without a price
+    sync(store, fake_claude.root)
+    import_history(store, fake_claude.root)
+
+    nov20 = opus(input=1000, output=500, cache_read=4000) + opus(output=100)
+    want = {  # metric: (Nov 17 to Nov 22, the total, the most active day)
+        "prompts": ([None, 1.0, 2.0, 2.0, 1.0, 0.0], 6.0, (nov(19), 2.0)),  # the first of the days with 2
+        "sessions": ([None, None, None, 1.0, 2.0, 1.0], 3.0, (nov(21), 2.0)),  # 3 sessions, though the days add to 4
+        "cost": ([None, None, None, nov20, opus(output=50), opus(output=10)],
+                 nov20 + opus(output=50) + opus(output=10), (nov(20), nov20)),
+        "tokens": ([None, None, None, 5600.0, 55.0, 10.0], 5665.0, (nov(20), 5600.0)),
+        "hours": ([None, None, None, 480 / 3600, 420 / 3600, 120 / 3600], 1020 / 3600, (nov(20), 480 / 3600)),
+        "lines": ([None, None, None, 3.0, 0.0, 0.0], 3.0, (nov(20), 3.0)),
+    }
+    for metric, (values, total, (top_day, top_value)) in want.items():
+        tv = view(store, "2026-01-01", "2026-12-31", metric=metric, year=2026)
+
+        assert (tv.metric, tv.year, tv.empty) == (metric, 2026, False)
+        assert (len(tv.heatmap), min(tv.heatmap), max(tv.heatmap)) == (326, date(2026, 1, 1), nov(22))  # to today
+        assert tv.heatmap[date(2026, 1, 1)] is None, metric
+        assert [tv.heatmap[nov(day)] for day in range(17, 23)] == pytest.approx(values), metric
+        assert tv.total == pytest.approx(total), metric
+        assert tv.most_active_day is not None and tv.most_active_day[0] == top_day, metric
+        assert tv.most_active_day[1] == pytest.approx(top_value), metric
+        assert tv.partial is (metric == "cost"), metric  # dollars are a lower bound when a model has no price
+    with pytest.raises(ValueError, match="unknown metric 'words'"):
+        view(store, "2026-01-01", "2026-12-31", metric="words")
+
+
+def test_punch_card_counts_prompts_by_local_weekday_and_hour(fake_claude, store):
+    def kyiv(day: int, hour: int, minute: int = 0) -> datetime:
+        return datetime(2026, 11, day, hour, minute, tzinfo=KYIV)
+
+    fake_claude.history(kyiv(14, 10), "plan the week", "/work/alpha")  # a day before the transcripts: no hour known
+    s = fake_claude.session("/work/alpha")
+    for at in (kyiv(16, 14), kyiv(20, 9, 15), kyiv(20, 9, 40), kyiv(20, 22, 30), kyiv(21, 23, 59), kyiv(22, 0, 10)):
+        s.prompt(at)
+        s.assistant(at + MIN, output=10)  # responses are not prompts
+    agent = s.subagent()
+    agent.task_prompt(kyiv(18, 3))  # a subagent's task is not a prompt either
+    agent.assistant(kyiv(18, 3, 1), output=5)
+    sync(store, fake_claude.root)
+    import_history(store, fake_claude.root)
+
+    tv = view(store, "2026-11-14", tz=KYIV)
+
+    # Mon 14:00; Fri 09:15 and 09:40; Fri 22:30; Sat 23:59; Sun 00:10 (still Saturday in UTC)
+    assert tv.punch == every_cell({(0, 14): 1, (4, 9): 2, (4, 22): 1, (5, 23): 1, (6, 0): 1})
+    assert (tv.busiest_hour, tv.late_share, tv.weekend_share) == (9, 2 / 6, 2 / 6)
+    assert (tv.punch_from, tv.heatmap[nov(14)], tv.total) == (nov(16), 1.0, 7.0)  # the calendar has the history too
+
+    utc = view(store, "2026-11-14")
+    assert utc.punch == every_cell({(0, 12): 1, (4, 7): 2, (4, 20): 1, (5, 21): 1, (5, 22): 1})
+    assert (utc.busiest_hour, utc.late_share, utc.weekend_share) == (7, 1 / 6, 2 / 6)
+
+    before = view(store, "2026-11-14", "2026-11-15", tz=KYIV)  # days the transcripts do not cover
+    assert (before.punch, before.punch_from, before.busiest_hour, before.late_share, before.weekend_share) == (
+        {}, None, None, None, None)  # no hours to count, which is not zero prompts at every hour
+    assert before.active_days == 1
+
+
+def test_streaks_and_most_active_day(fake_claude, store):
+    for day in (30, 31):
+        fake_claude.history(datetime(2026, 10, day, 9, tzinfo=UTC), "fix the test", "/work/alpha")  # history only
+    s = fake_claude.session("/work/alpha")
+    prompts = {nov(1): 1, nov(2): 1, nov(3): 2, nov(10): 3, nov(11): 1, nov(21): 1, nov(22): 3}
+    for day, count in prompts.items():
+        for n in range(count):
+            at = datetime.combine(day, time(9 + n), tzinfo=UTC)
+            s.prompt(at)
+            s.assistant(at + MIN, output=50_000 if day == nov(2) else 10)  # Nov 2 costs the most
+    sync(store, fake_claude.root)
+    import_history(store, fake_claude.root)
+
+    tv = view(store, "2026-10-01")  # Oct 1 to today, Nov 22
+
+    assert (tv.active_days, tv.days_with_data) == (9, 24)  # the data begins with the history on Oct 30
+    assert (tv.current_streak, tv.longest_streak) == (2, 5)  # Nov 21–22; Oct 30 – Nov 3 counts the history days
+    assert tv.most_active_day == (nov(10), 3.0)  # Nov 22 has as many prompts: the first such day wins
+    by_cost = view(store, "2026-10-01", metric="cost")
+    assert by_cost.most_active_day is not None and by_cost.most_active_day[0] == nov(2)
+    # Days and streaks count prompts, whatever the calendar shows.
+    assert (by_cost.active_days, by_cost.current_streak, by_cost.longest_streak) == (9, 2, 5)
+    # A day without a prompt yet does not end the streak until it is over.
+    assert view(store, "2026-10-01", now=NOW + timedelta(days=1)).current_streak == 2
+    assert view(store, "2026-10-01", now=NOW + timedelta(days=2)).current_streak == 0
+
+    idle = view(store, "2026-11-04", "2026-11-09")  # the transcripts cover these days, but nothing happened
+    assert (idle.empty, idle.active_days, idle.days_with_data, idle.total, idle.most_active_day) == (
+        False, 0, 6, 0.0, None)  # zeros to draw, not a period without data
+    quiet = view(store, "2025-01-01", "2025-12-31", year=2025)  # before any data
+    assert (quiet.active_days, quiet.days_with_data, quiet.current_streak, quiet.longest_streak) == (0, 0, 0, 0)
+    assert (quiet.most_active_day, quiet.total, quiet.empty) == (None, None, True)
+
+
+def test_year_boundary_and_dst(fake_claude, store):
+    s = fake_claude.session("/work/alpha")
+    for at in (
+        datetime(2025, 12, 31, 21, 30, tzinfo=UTC),  # 23:30 on Wednesday, Dec 31 in Kyiv
+        datetime(2025, 12, 31, 22, 30, tzinfo=UTC),  # 00:30 on Thursday, Jan 1 in Kyiv, still Dec 31 in UTC
+        datetime(2026, 3, 29, 0, 30, tzinfo=UTC),  # 02:30 on Sunday, Mar 29, before the clocks go forward
+        datetime(2026, 3, 29, 1, 30, tzinfo=UTC),  # 04:30: the hour from 03:00 never happens that night
+        datetime(2026, 10, 25, 0, 30, tzinfo=UTC),  # 03:30 on Sunday, Oct 25, summer time
+        datetime(2026, 10, 25, 1, 30, tzinfo=UTC),  # 03:30 again: the clocks went back an hour at 04:00
+    ):
+        s.prompt(at)
+        s.assistant(at + MIN, output=10)
+    sync(store, fake_claude.root)
+
+    old = view(store, "2025-01-01", "2025-12-31", tz=KYIV, year=2025)
+    new = view(store, "2026-01-01", "2026-12-31", tz=KYIV, year=2026)
+
+    assert (len(old.heatmap), min(old.heatmap), max(old.heatmap)) == (365, date(2025, 1, 1), date(2025, 12, 31))
+    assert (old.heatmap[date(2025, 12, 30)], old.heatmap[date(2025, 12, 31)], old.total) == (None, 1.0, 1.0)
+    assert old.punch == every_cell({(2, 23): 1})
+    assert (len(new.heatmap), new.heatmap[date(2026, 1, 1)], new.total) == (326, 1.0, 5.0)
+    assert (new.heatmap[date(2026, 3, 29)], new.heatmap[date(2026, 10, 25)]) == (2.0, 2.0)
+    assert new.punch == every_cell({(3, 0): 1, (6, 2): 1, (6, 3): 2, (6, 4): 1})
+    # A streak over New Year is cut where the years meet; the last day of a past year is its 'today'.
+    assert (old.current_streak, old.longest_streak, new.current_streak, new.longest_streak) == (1, 1, 0, 1)
+
+    utc = view(store, "2025-01-01", "2025-12-31", year=2025)
+    assert (utc.heatmap[date(2025, 12, 31)], utc.punch[2, 21], utc.punch[2, 22]) == (2.0, 1, 1)
+
+
+# The command
+
+
+@pytest.fixture
+def run_time(monkeypatch, capsys):
+    """run(*flags) → (exit code, stdout, stderr) of `ccstat time` at 80 columns without colour, in UTC, at noon
+    UTC on Sunday, Nov 22, 2026."""
+    monkeypatch.setenv("CCSTAT_NOW", NOW.isoformat())
+
+    def run(*flags: str) -> tuple[int, str, str]:
+        code = main(["time", "--tz", "UTC", "--color", "never", "--width", "80", *flags])
+        out, err = capsys.readouterr()
+        return code, out, err
+
+    return run
+
+
+def test_time_with_no_data_says_so(tmp_path, run_time, golden):
+    code, screen, err = run_time()  # no Claude Code folder at all
+
+    assert (code, err) == (0, "")
+    assert screen.splitlines()[:2] == ["Time · last 12 months (Nov 23, 2025 – Nov 22, 2026)",
+                                       "No Claude Code data for this period."]
+    golden("time_empty_80", screen)
+    (tmp_path / "claude" / "projects").mkdir(parents=True)  # a folder without transcripts
+    assert run_time() == (0, screen, "")
+    FakeClaude(tmp_path / "claude").session("/work/alpha").api_error(NOW - timedelta(hours=1))  # <synthetic> only
+    assert run_time() == (0, screen, "")
+
+    code, out, err = run_time("--json")
+    doc = json.loads(out)
+    assert (code, err, doc["empty"], doc["total"], doc["active_days"], doc["most_active_day"]) == (
+        0, "", True, None, 0, None)
+    assert (len(doc["heatmap"]), set(doc["heatmap"].values()), doc["punch"]) == (365, {None}, {})
+
+
+def test_time_json_and_csv_carry_the_numbers_of_the_screen(fake_claude, run_time):
+    s = fake_claude.session("/work/alpha")
+    for at in (T, T + MIN, T + timedelta(days=1), datetime(2026, 11, 21, 22, 30, tzinfo=UTC)):  # Fri, Fri, Sat, Sat
+        s.prompt(at)
+        s.assistant(at + 2 * MIN, output=10)
+
+    screen = run_time()[1]
+    doc = json.loads(run_time("--json")[1])
+
+    assert (doc["schema_version"], doc["metric"], doc["year"]) == (1, "prompts", None)
+    assert doc["label"] == "last 12 months (Nov 23, 2025 – Nov 22, 2026)"
+    assert sum(v for v in doc["heatmap"].values() if v is not None) == doc["total"] == 4.0
+    assert (doc["heatmap"]["2026-11-19"], doc["heatmap"]["2026-11-20"], doc["heatmap"]["2026-11-22"]) == (None, 2, 0)
+    assert sum(doc["punch"].values()) == 4 and (doc["punch"]["4,10"], doc["punch"]["5,22"]) == (2, 1)
+    assert (doc["active_days"], doc["days_with_data"], doc["current_streak"], doc["longest_streak"]) == (2, 3, 2, 2)
+    assert (doc["most_active_day"], doc["busiest_hour"], doc["late_share"], doc["weekend_share"]) == (
+        ["2026-11-20", 2.0], 10, 0.25, 0.5)
+    for shown in ("Prompts per day · 4 in all", "2 of 3", "2 days", "longest 2 days", "Fri, Nov 20", "2 prompts",
+                  "busiest hour 10:00 · 25% after 22:00 · 50% on weekends"):
+        assert shown in screen
+
+    rows = run_time("--csv")[1].splitlines()
+    assert (rows[0], rows[1], len(rows)) == ("day,prompts", "2025-11-23,", 366)  # blank: a day without data
+    assert rows[-3:] == ["2026-11-20,2.0", "2026-11-21,2.0", "2026-11-22,0.0"]
+
+
+def test_time_takes_a_year_a_period_and_a_metric(fake_claude, run_time):
+    s = fake_claude.session("/work/alpha")
+    for at in (datetime(2025, 6, 2, 9, tzinfo=UTC), T):
+        s.prompt(at)
+        s.assistant(at + MIN, output=10)
+    s.assistant(T + 2 * MIN, model="claude-future-9", output=5)  # a model without a price
+
+    def doc(*flags: str) -> dict:
+        code, out, err = run_time("--json", *flags)
+        assert (code, err) == (0, "")
+        return json.loads(out)
+
+    past = doc("--year", "2025")
+    assert (past["label"], past["year"], len(past["heatmap"]), past["total"]) == ("2025", 2025, 365, 1.0)
+    week = doc("--period", "7d")
+    assert (week["label"], len(week["heatmap"]), week["year"]) == ("last 7 days (Nov 16 – Nov 22)", 7, None)
+    cost = doc("--metric", "cost")  # the last 12 months: June 2025 is before them
+    assert (cost["metric"], cost["partial"], cost["total"]) == ("cost", True, pytest.approx(opus(output=10)))
+    screen = run_time("--metric", "cost")[1]
+    assert "cost = API-equivalent at list price" in screen and "Cost per day · $0.00+ in all" in screen
+
+    assert run_time("--year", "2025", "--since", "2025-03-01") == (
+        1, "", "ccstat: --year cannot be combined with --since\n")
+    assert run_time("--year", "2027") == (1, "", "ccstat: --year needs a year from 1 to 2026, got 2027\n")
+
+
+# The screen
+
+
+@pytest.fixture(scope="module")
+def demo(tmp_path_factory) -> dict[str, TimeView]:
+    """The demo's 120 days through Dec 2, 2026, synced and loaded as `ccstat time` does it, in UTC: the time view
+    of the last 12 months by prompts and by cost."""
+    root = tmp_path_factory.mktemp("demo")
+    make_demo(root / "claude", today=date(2026, 12, 2))
+    env = {"CLAUDE_CONFIG_DIR": str(root / "claude"), "CCSTAT_DATA_DIR": str(root / "data"),
+           "XDG_CACHE_HOME": str(root / "cache"), "CCSTAT_NOW": "2026-12-02T12:00:00+00:00"}
+    ctx = AppContext.from_args(argparse.Namespace(tz="UTC"), env)
+    store = load_store(ctx)
+    try:
+        ds = load_dataset(ctx, ctx.args, store, year_period(ctx, store), with_previous=False)
+        return {metric: build_time(ds, metric=metric) for metric in ("prompts", "cost")}
+    finally:
+        store.close()
+
+
+def screen(tv: TimeView, width: int) -> str:
+    console = make_console(color="never", width=width, record=True, file=io.StringIO(), env={})
+    console.print(render_time(tv, get_theme("dark"), width=width))
+    return console.export_text()
+
+
+@pytest.mark.parametrize("width", [60, 80, 100, 120])
+def test_time_screen_renders_at_60_80_100_120_columns(demo, golden, width):
+    text = screen(demo["prompts"], width)
+
+    golden(f"time_{width}", text)
+    assert max(cell_len(line) for line in text.splitlines()) <= width
+
+
+def test_time_screen_of_cost_formats_dollars(demo, golden):
+    text = screen(demo["cost"], 80)
+
+    golden("time_cost_80", text)
+    assert max(cell_len(line) for line in text.splitlines()) <= 80
+
+
+def test_time_screen_with_little_data_keeps_no_data_apart_from_zero(fake_claude, store, golden):
+    fake_claude.history(datetime(2026, 11, 10, 9, tzinfo=UTC), "fix the test", "/work/alpha")  # history from Nov 10
+    s = fake_claude.session("/work/alpha")
+    s.prompt(T)  # the transcripts begin on Nov 20
+    s.assistant(T + MIN, output=10)
+    sync(store, fake_claude.root)
+    import_history(store, fake_claude.root)
+
+    text = screen(view(store, "2025-11-23"), 60)
+    golden("time_little_data_60", text)
+    assert max(cell_len(line) for line in text.splitlines()) <= 60
+
+    history_only = screen(view(store, "2026-11-10", "2026-11-12", metric="cost"), 80)  # days without the hours
+    for shown in ("1 of 3", "│ —", "│ no data", "Cost per day · no data", "no data: no transcript covers these days"):
+        assert shown in history_only
+    idle = screen(view(store, "2026-11-21", "2026-11-22"), 80)  # covered days without a prompt: zeros
+    for shown in ("0 of 2", "longest 0 days", "0 prompts", "Prompts per day · 0 in all", "no prompts on these days"):
+        assert shown in idle
+    assert "Sat  · · ·" in idle  # the punch card draws the zeros
