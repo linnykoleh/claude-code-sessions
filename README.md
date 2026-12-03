@@ -146,7 +146,8 @@ The first run reads all your transcripts, a few seconds for a few GB; after that
 
 `--theme auto`, the default, picks the dark or the light theme by your terminal's background: by `COLORFGBG` when
 the terminal sets it, else by the colour the terminal answers when asked (OSC 11, waiting 100 ms at most, and only
-when the output is a terminal). With no answer it takes the dark theme; `--theme light` or `--theme dark` decides.
+when the output is a terminal in colour: not with `--color never`, nor with `NO_COLOR` unless `--color always`). With
+no answer it takes the dark theme; `--theme light` or `--theme dark` decides.
 Over SSH (`SSH_CONNECTION` or `SSH_TTY` set) it does not ask, because the answer could arrive after the 100 ms and
 land on your prompt, so there it takes the dark theme unless `COLORFGBG` or `--theme` says otherwise. Text keeps your
 terminal's own colour, so only the marks change with the theme.

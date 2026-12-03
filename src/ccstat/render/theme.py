@@ -99,7 +99,8 @@ def get_theme(name: str = "auto", env: Mapping[str, str] = os.environ, *,
     """'dark', 'light' or 'auto'. Auto reads COLORFGBG ('fg;bg', or 'fg;default;bg' from rxvt): a background of
     7 or 15 (white) is light and any other number dark. When it gives no number, or is not set, the terminal is
     asked for its background colour (OSC 11, render.console.ask_background); with no answer either, it is dark.
-    `ask` stands in for the terminal, for tests: it takes `env` and returns the terminal's reply or None."""
+    `ask` asks in its place: it takes `env` and returns the terminal's reply or None, as commands._common.theme_for's
+    does only when the command's console draws colour, and as a test's does without a terminal."""
     if name == "auto":
         name = _colorfgbg(env) or parse_osc11((ask or _ask_terminal)(env)) or "dark"
     try:

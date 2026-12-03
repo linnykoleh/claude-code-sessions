@@ -136,6 +136,26 @@ def test_theme_for_follows_the_flag_then_the_terminal(context):
     assert theme() is DARK
 
 
+def test_theme_for_asks_the_terminal_only_when_the_console_draws_colour(context, monkeypatch):
+    """--theme auto asks the terminal for its background only for a console that draws colour: --color never on a
+    terminal sends no question, and --color always, which wins over NO_COLOR, asks."""
+    asked = []
+
+    def ask_background(env, **_):
+        asked.append(dict(env))
+        return "\x1b]11;rgb:ffff/ffff/ffff\x07"  # a white background
+
+    monkeypatch.setattr("ccstat.render.console.ask_background", ask_background)
+
+    def theme(env=None, **flags):
+        ctx, args = context(env={"TERM": "xterm-256color", **(env or {})}, **flags)
+        return theme_for(ctx, args)
+
+    assert theme(color="never") is DARK and not asked
+    assert theme(color="always", env={"NO_COLOR": "1"}) is LIGHT and len(asked) == 1
+    assert theme() is DARK and len(asked) == 1  # auto into a captured stdout, a pipe: no colour, no question
+
+
 def test_show_prints_on_the_console_of_the_context(context, capsys):
     ctx, _ = context(color="never", width=40)
 

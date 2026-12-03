@@ -14,7 +14,7 @@ All of this is read from `env` and handed to rich as its public arguments, so a 
 environment. rich still measures a terminal itself when neither `--width` nor COLUMNS gives the width.
 
 `--theme auto` may also ask the terminal for its background colour (OSC 11, ask_background), for 100 ms at most,
-and only when the output is a terminal, NO_COLOR is not set and the session is not over SSH."""
+and only when the console draws colour on a terminal and the session is not over SSH."""
 
 from __future__ import annotations
 
@@ -79,16 +79,18 @@ def ask_background(env: Mapping[str, str] = os.environ, *, file: IO[str] | None 
     theme.parse_osc11 to read; None when nothing came back in `timeout` seconds, or when ccstat does not ask:
 
     - the output (`file`, stdout when None) is not a terminal, as in a pipe, so no one sees the colours;
-    - NO_COLOR is set or TERM is dumb: no colour, and no escape codes either;
+    - TERM is dumb: such a terminal answers no question;
     - the session is over SSH (SSH_CONNECTION or SSH_TTY set): the reply may come after the wait, when the terminal
       echoes input again, and show on the screen or on the shell's next prompt;
     - ccstat runs in the background, where touching its terminal would stop it;
     - the terminal (`tty`: the controlling one) cannot be opened or set, as on a system without termios.
 
-    The terminal neither echoes the answer nor waits for Enter while ccstat reads it, and its modes are put back
-    after. The wait ends at the DA1 reply, so a terminal that does not know OSC 11 costs no more than a round trip.
+    Whether there is colour at all is the console's to say (--color, NO_COLOR, a pipe): the commands ask through
+    commands._common.theme_for, which asks only when their console draws colour. The terminal neither echoes the
+    answer nor waits for Enter while ccstat reads it, and its modes are put back after. The wait ends at the DA1
+    reply, so a terminal that does not know OSC 11 costs no more than a round trip.
     """
-    if env.get("NO_COLOR", "") != "" or env.get("TERM", "").strip().lower() in DUMB_TERMS:
+    if env.get("TERM", "").strip().lower() in DUMB_TERMS:
         return None
     if any(env.get(name, "") != "" for name in SSH_VARIABLES):
         return None

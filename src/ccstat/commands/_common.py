@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
@@ -173,10 +173,16 @@ def empty_hint(args: argparse.Namespace) -> str | None:
 
 
 def theme_for(ctx: AppContext, args: argparse.Namespace) -> Theme:
-    """The colours --theme names; for auto, the ones that suit the terminal's background."""
+    """The colours --theme names; for auto, the ones that suit the terminal's background. The terminal is asked for it
+    (render.console.ask_background) only when the command's console draws colour: never with --color never, NO_COLOR
+    under --color auto, a pipe or a dumb terminal, and with --color always even under NO_COLOR."""
+    from ..render import console
     from ..render.theme import get_theme
 
-    return get_theme(getattr(args, "theme", None) or "auto", ctx.env)
+    def ask(env: Mapping[str, str]) -> str | None:
+        return None if ctx.console().color_system is None else console.ask_background(env)
+
+    return get_theme(getattr(args, "theme", None) or "auto", ctx.env, ask=ask)
 
 
 def show(ctx: AppContext, renderable: RenderableType) -> None:

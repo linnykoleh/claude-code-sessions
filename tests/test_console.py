@@ -103,6 +103,14 @@ def test_ask_background_reads_the_reply_and_puts_the_terminal_back(terminal):
     assert t.modes() == before == termios.ECHO | termios.ICANON
 
 
+def test_whether_there_is_colour_is_the_consoles_to_say(terminal):
+    """NO_COLOR alone does not stop the question: --color always wins over it, and theme_for asks only when the
+    console draws colour, which it does not under NO_COLOR with --color auto."""
+    t = terminal(WHITE + DA1)
+    reply = ask_background({"TERM": "xterm", "NO_COLOR": "1"}, file=FakeTTY(), tty=t.path, timeout=5)
+    assert t.received == QUERY and parse_osc11(reply) == "light"
+
+
 def test_a_terminal_without_osc11_ends_the_wait_with_its_da1_reply(terminal):
     t = terminal(DA1)
     started = time.monotonic()
@@ -123,7 +131,6 @@ def test_a_silent_terminal_is_given_up_after_100_ms(terminal):
 def test_ask_background_asks_only_a_terminal_that_shows_colour_from_the_foreground(terminal, monkeypatch):
     t = terminal(WHITE + DA1)
     for env, file in (({"TERM": "xterm"}, io.StringIO()),  # the output is a pipe or a file
-                      ({"TERM": "xterm", "NO_COLOR": "1"}, FakeTTY()),  # no colour: no theme to choose
                       ({"TERM": "dumb"}, FakeTTY()), ({"TERM": "unknown"}, FakeTTY()),
                       # over SSH the reply may come after the wait and land on the shell's prompt
                       ({"TERM": "xterm", "SSH_TTY": "/dev/ttys004"}, FakeTTY()),
