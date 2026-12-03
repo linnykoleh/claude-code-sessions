@@ -1,6 +1,7 @@
-"""Records the animated demo of docs/stat.md from made-up data: types ccs stat commands at a shell prompt in tmux,
-captures each screen with its colours, and saves the frames as an animated SVG and, when ffmpeg and Chrome (or Chromium)
-are installed, as a GIF of the same frames and timing, for places that do not play an animated SVG:
+"""Records the animated demo of docs/stat.md from made-up data: types `ccs stat` at a shell prompt in tmux, goes
+through the tabs of its window with the keys a person presses, captures each page with its colours, and saves the
+frames as an animated SVG and, when ffmpeg and Chrome (or Chromium) are installed, as a GIF of the same frames and
+timing, for places that do not play an animated SVG:
 
     uv run python demo/stat/record_gif.py               # writes demo/stat/ccs-stat.svg and demo/stat/ccs-stat.gif
     uv run python demo/stat/record_gif.py --out /tmp/x  # somewhere else
@@ -9,9 +10,10 @@ It needs tmux, and for the GIF ffmpeg 5.1 or later and Chrome. The data is the s
 make_demo's 120 days to Dec 2, 2026 and a month of status-line snapshots, seen at 23:30 UTC on Dec 2, 2026, in a
 terminal of 110 columns with 24-bit colour and a dark background. The shell starts with an empty environment and a
 '$ ' prompt, so nothing of the computer it runs on reaches the frames, and the ccs stat it runs is this checkout's.
-Each step clears the screen, types a command, waits for the prompt to come back and captures the screen (tmux
-capture-pane -e). The SVG shows the frames one after another with a CSS animation, which GitHub plays in a README;
-block characters are drawn as rectangles, so a bar has no seams whatever the font, with a thin gap between rows.
+It types the command and opens the window; each step presses its keys, waits for the page it opens and captures the
+screen (tmux capture-pane -e); then q closes the window. The SVG shows the frames one after another with a CSS
+animation, which GitHub plays in a README; block characters are drawn as rectangles, so a bar has no seams whatever
+the font, with a thin gap between rows.
 For the GIF, headless Chrome draws each frame to a PNG and ffmpeg joins them with one palette. Record both again
 whenever a screen in them changes: they show the same frames."""
 
@@ -36,23 +38,28 @@ from render_svg import NOW, make_data  # demo/ is the script's folder, so it is 
 
 HERE = Path(__file__).resolve().parent
 SRC = HERE.parents[1] / "src"
-COLS, ROWS = 110, 45  # ccs stat code, the tallest screen below, takes 42 rows; its command and the prompt 2 more
-# (command typed at the prompt, seconds its screen shows); the last one is typed again at the end, before the loop
-# starts over with the first screen, which is also what a viewer that does not play the animation shows
+COLS, ROWS = 110, 45  # the Code tab, the tallest page below, takes 42 rows; the tabs and the footer 3 more
+COMMAND = "ccs stat"  # typed at the prompt: its window opens on the Overview tab
+# (keys pressed in the window, what the page then starts with, seconds it shows). The command's typing is shown at the
+# end, before the loop starts over with the first page, which is also what a viewer that does not play the animation
+# shows.
 STEPS = [
-    ("ccs stat", 6.0),  # the main screen: tiles, cost per day, a year of activity, projects, models, the verdict
-    ("ccs stat habits --compact", 5.0),  # strengths and opportunities
-    ("ccs stat code", 4.5),  # lines added and removed per day
-    ("ccs stat context", 4.5),  # peak context, long turns, cache
-    ("ccs stat time", 4.5),  # a calendar of the year, prompts by weekday and hour
-    ("ccs stat models", 4.0),  # cost by model, kind of agent and effort
+    ((), "ccs stat · ", 6.0),  # Overview: tiles, cost per day, a year of activity, projects, models, the verdict
+    (("2",), "Habits · ", 5.0),  # strengths and opportunities
+    (("3",), "Projects · ", 4.0),  # what each project cost
+    (("Enter",), "Project · ", 4.5),  # the costliest one, opened with Enter
+    (("Escape", "4"), "Models · ", 4.0),  # back to the tabs: cost by model, kind of agent and effort
+    (("5",), "Time · ", 4.5),  # a calendar of the year, prompts by weekday and hour
+    (("6",), "Code · ", 4.0),  # lines added and removed per day
 ]
 TYPING = 0.35  # seconds each frame of a command being typed shows, a word more each time
 WAIT = 30.0  # seconds at most for a command to finish
 CELL_W, CELL_H, FONT = 8.4, 18, 14
 GAP = 2  # pixels left blank on top of a cell's block or background, so that rows read apart, as lines of text do
 PAD, BAR = 16, 30  # around the screen; the bar with the three dots on top
-BG, FG = "#292929", "#c5c8c6"  # rich's SVG theme, as in the screenshots that render_svg.py draws
+# The background that the window's dark theme paints, so that the window needs no rectangles of its own background
+# (they would show the gaps between rows on its empty lines); the text colour of rich's SVG theme.
+BG, FG = "#121212", "#c5c8c6"
 FONTS = "Menlo, Monaco, 'DejaVu Sans Mono', Consolas, monospace"
 ANSI16 = ["#000000", "#cd3131", "#0dbc79", "#e5e510", "#2472c8", "#bc3fbc", "#11a8cd", "#e5e5e5",
           "#666666", "#f14c4c", "#23d18b", "#f5f543", "#3b8eea", "#d670d6", "#29b8db", "#ffffff"]
@@ -128,15 +135,21 @@ def record(root: Path) -> list[tuple[list[list[Cell]], float]]:
         subprocess.run([*tmux, "set-option", "-g", "status", "off"], check=True)  # the pane takes every row
         pane = Pane(tmux)
         pane.wait_for(lambda shown: shown == ["$"], "prompt")
+        pane.keys(COMMAND, literal=True)  # its typing is shown at the end, before the loop starts over
+        pane.wait_for(lambda shown: shown == [f"$ {COMMAND}"], f"'$ {COMMAND}'")
+        pane.keys("Enter")
         frames = []
-        for i, (command, seconds) in enumerate(STEPS):
-            pane.clear()
-            if i:  # the first command's typing is shown at the end, before the loop starts over
-                frames.extend(pane.type(command))
-            pane.run(command)
+        for keys, starts, seconds in STEPS:
+            for key in keys:  # one at a time: Escape and a key sent at once reach the window as Alt and that key
+                pane.keys(key)
+                time.sleep(0.3)
+            pane.wait_for(lambda shown, starts=starts: any(line.startswith(starts) for line in shown[:3]),
+                          f"the page '{starts}'")
             frames.append((pane.capture(), seconds))
+        pane.keys("q")
+        pane.wait_for(lambda shown: bool(shown) and shown[-1].rstrip() == "$", "the prompt after the window")
         pane.clear()
-        frames.extend(pane.type(STEPS[0][0]))
+        frames.extend(pane.type(COMMAND))
         return frames
     finally:
         subprocess.run([*tmux, "kill-server"], check=False)
@@ -183,16 +196,9 @@ class Pane:
             frames.append((self.capture(), TYPING * (2 if k == len(words) - 1 else 1)))
         return frames
 
-    def run(self, command: str) -> None:
-        """Runs the command at the prompt, typed already or not, and waits for the prompt after its output."""
-        if self.text() != [f"$ {command}"]:
-            self.keys(command, literal=True)
-            self.wait_for(lambda shown: shown == [f"$ {command}"], f"'$ {command}'")
-        self.keys("Enter")
-        self.wait_for(lambda shown: len(shown) >= 3 and shown[-1].rstrip() == "$", f"end of {command}")
-
     def capture(self) -> list[list[Cell]]:
-        out = subprocess.run([*self.tmux, "capture-pane", "-e", "-p", "-t", "demo"], check=True,
+        """The screen with its colours; -N keeps the spaces at the ends of the lines, which the window paints."""
+        out = subprocess.run([*self.tmux, "capture-pane", "-e", "-N", "-p", "-t", "demo"], check=True,
                              capture_output=True, text=True).stdout
         return parse(out)
 
