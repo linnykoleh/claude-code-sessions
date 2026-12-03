@@ -186,6 +186,7 @@ With fzf 0.74.5 or later, the list refreshes itself about three times a second w
 ```bash
 ccs stat               # everything in one window, a tab for each screen
 ccs stat --period 7d   # the same for the last 7 days (also 90d, ytd, all, or --since and --until)
+ccs stat html          # everything on one HTML page with charts, opened in your browser
 ```
 
 | Key | Action |

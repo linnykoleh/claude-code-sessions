@@ -66,7 +66,7 @@ overview, as it does with `--json` or `--csv` in a terminal. A command prints on
 | `ccs stat project NAME` | one project, found by its name or part of it, as Enter opens it |
 | `ccs stat daily`, `weekly`, `monthly` | a table of each day, week or month with its tokens by kind and its cost: the last 30 days, 12 weeks or 12 months |
 | `ccs stat verify` | each session's cost and lines against what Claude Code recorded itself, the spread of the ratios with the sessions far below it flagged, and a check against [ccusage](https://github.com/ccusage/ccusage) when it is installed |
-| `ccs stat html` | the screens on one HTML page, with charts that show each value on hover ([HTML report](#html-report)) |
+| `ccs stat html` | the screens on one HTML page, with charts that show each value on hover, opened in your browser ([HTML report](#html-report)) |
 | `ccs stat narrate` | a few paragraphs on the period, written by Claude through your Claude Code from aggregates alone ([/insights and narrate](#insights-and-narrate)) |
 | `ccs stat prices` | the price table behind every dollar figure; `ccs stat prices update` fetches newer prices ([Newer prices](#newer-prices)) |
 | `ccs stat record` | keeps a snapshot of the status line's JSON, read from stdin ([Limits history](#limits-history)) |
@@ -196,22 +196,22 @@ A project opened from it with Enter, here payments-api.
 
 ## HTML report
 
-`ccs stat html` writes the screens on one HTML page: the overview, time, projects, sessions, code, tools, context,
-habits and limits, with charts. Hover a column, a cell or a bar for its value; under each chart, a folded table named
+`ccs stat html` writes the screens on one HTML page and opens it in your default browser at once: the overview,
+time, projects, code, tools, context, habits and limits, with charts. Hover a column, a cell or a bar for its value; under each chart, a folded table named
 Numbers holds the values it draws. The numbers are those of each command's `--json`, and the page takes the same
 flags: `--period`, `--since`, `--until`, `--project`, `--model`, `--tz` and `--anonymize`. Its time section covers
 the last 12 months, as `ccs stat time` does, unless a period flag says otherwise.
 
 ```bash
-ccs stat html                              # write the page and print where it went
-ccs stat html --open                       # and open it in your browser
-ccs stat html -o report.html --anonymize   # a page to share, with project-a, project-b… for the names and titles
+ccs stat html                              # write the page and open it in your browser
+ccs stat html --no-open                    # only write it, and print where it went
+ccs stat html -o report.html --anonymize   # a page to share, with project-a, project-b… for the names
 ```
 
 The page goes to `ccstat-report.html` in ccs stat's cache folder (`$XDG_CACHE_HOME/ccstat`, else `~/.cache/ccstat`),
 away from your projects and their git repositories, unless `-o` names another file, or an existing folder to write
-`ccstat-report.html` in. It follows your browser's light or dark scheme; `--theme light` or `--theme dark` keeps it in
-one.
+`ccstat-report.html` in. When no browser can be found, it says so and the page stays where it went. It follows your
+browser's light or dark scheme; `--theme light` or `--theme dark` keeps it in one.
 
 It is one file with no script, font, image or link out, and its Content-Security-Policy blocks every request, so
 opening it sends nothing anywhere. It does show your project names: for a page you share, `--anonymize` puts

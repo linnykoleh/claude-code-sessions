@@ -2,7 +2,8 @@
 Content-Security-Policy that admits its one style sheet by its hash), escapes every text that comes from the
 archive, shows the numbers of each command's --json, draws a day without data apart from a day of zero, gives every
 mark of a chart a tooltip and every chart a table of its numbers, follows the theme palettes in a light and a dark
-scheme, and is written where -o says (by default to ccs stat's cache folder), then opened with --open."""
+scheme, and is written where -o says (by default to ccs stat's cache folder), then opened in the browser unless
+--no-open says otherwise."""
 
 from __future__ import annotations
 
@@ -577,13 +578,12 @@ def test_the_page_follows_the_theme_palettes_in_both_colour_schemes(demo, fake_c
 # The command
 
 
-def test_the_page_goes_to_the_cache_folder_by_default_and_open_hands_it_to_the_browser(fake_claude, run,
-                                                                                     monkeypatch):
+def test_the_page_goes_to_the_cache_folder_by_default_and_opens_in_the_browser(fake_claude, run, monkeypatch):
     opened = []
     monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url) or True)
     fake_claude.session("/work/alpha", "s1").prompt(at(12, 1, 9))
 
-    code, out, err = run("html", "--open")
+    code, out, err = run("html")
 
     path = paths.cache_dir() / "ccstat-report.html"
     assert (code, out, err) == (0, f"Wrote {path}\n", "")
@@ -591,11 +591,11 @@ def test_the_page_goes_to_the_cache_folder_by_default_and_open_hands_it_to_the_b
     assert opened == [path.as_uri()]
 
 
-def test_output_takes_a_file_or_a_folder_and_without_open_no_browser_starts(demo, run, tmp_path, monkeypatch):
+def test_output_takes_a_file_or_a_folder_and_no_open_starts_no_browser(demo, run, tmp_path, monkeypatch):
     monkeypatch.setattr("webbrowser.open", lambda url: pytest.fail(f"opened {url}"))
 
     assert demo.printed == f"Wrote {demo.path}\n"
-    code, out, err = run("html", "-o", str(tmp_path))
+    code, out, err = run("html", "-o", str(tmp_path), "--no-open")
     assert (code, out, err) == (0, f"Wrote {tmp_path / 'ccstat-report.html'}\n", "")
 
 
@@ -615,7 +615,7 @@ def test_the_page_is_the_persons_alone(fake_claude, run, tmp_path):
 def test_a_browser_that_cannot_be_found_is_said_and_the_page_stays(fake_claude, run, monkeypatch, tmp_path):
     monkeypatch.setattr("webbrowser.open", lambda url: False)
 
-    code, out, err = run("html", "-o", str(tmp_path / "page.html"), "--open")
+    code, out, err = run("html", "-o", str(tmp_path / "page.html"))
 
     assert (code, out) == (0, f"Wrote {tmp_path / 'page.html'}\n")
     assert err == "ccs stat: found no browser to open the page in\n" and (tmp_path / "page.html").exists()

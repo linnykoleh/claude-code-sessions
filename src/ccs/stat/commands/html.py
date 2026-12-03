@@ -1,4 +1,5 @@
-"""`ccs stat html`: the screens on one HTML page, written to a file and, with --open, opened in the browser.
+"""`ccs stat html`: the screens on one HTML page, written to a file and opened in your default browser at once;
+--no-open only writes it.
 
 The page holds the overview, time, projects, code, tools, context, habits and limits of the period the flags
 pick, each built as its own command builds it and with the same flags, so its numbers are those of each command's
@@ -34,7 +35,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("-o", "--output", metavar="FILE",
                         help=f"write the page to FILE, or to {FILE} in the folder FILE names "
                              f"(default: {FILE} in ccs stat's cache folder)")
-    parser.add_argument("--open", action="store_true", help="open the page in your browser")
+    parser.add_argument("--no-open", action="store_true", help="write the page without opening it in your browser")
 
 
 def run(ctx: AppContext, args: argparse.Namespace) -> int:
@@ -86,7 +87,7 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
     with open(path, "w", encoding="utf-8", opener=paths.private_opener) as out:  # it holds names and titles
         out.write(page)
     print(f"Wrote {path}")
-    if getattr(args, "open", False) and not webbrowser.open(path.as_uri()):
+    if not getattr(args, "no_open", False) and not webbrowser.open(path.as_uri()):
         print("ccs stat: found no browser to open the page in", file=sys.stderr)
     return 0
 

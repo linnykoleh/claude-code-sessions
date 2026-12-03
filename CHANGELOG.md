@@ -12,6 +12,8 @@ The statistics of your Claude Code usage, until now a separate tool named ccstat
   `ccs stat COMMAND` prints one screen, as ccstat's commands did: `habits`, `projects`, `project`, `code`, `context`,
   `tools`, `models`, `daily`, `weekly`, `monthly`, `time`, `limits`, `verify`, `html`, `narrate`, `prices`, `record`,
   `sync`, `claude-command` and `update`. `ccs` alone still opens the session list, and `ccs --help` names `ccs stat`.
+- **`ccs stat html`** opens the page in your default browser as soon as it is written; `--no-open` only writes it
+  (ccstat's `--open` is gone).
 - **No sessions in `ccs stat`**: `ccs` shows each session, so ccstat's `sessions` and `session` commands are gone, the
   window has no tab of them and a project's sessions open nothing, and the HTML page has no table of sessions, so it
   holds no session's title or id. A project in detail still lists its costliest sessions.
