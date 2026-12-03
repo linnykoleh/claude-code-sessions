@@ -7,12 +7,14 @@ The releases of ccs up to 0.5.0 are described in their commits (`git log`); this
 The statistics of your Claude Code usage, until now a separate tool named ccstat, are part of ccs.
 
 - **`ccs stat`** opens one window with a tab for each screen, which was `ccstat tui`: Overview, Habits, Projects,
-  Models (new), Time, Code, Tools, Context and Limits, by left and right or 1 to 9; Enter opens a project. Sessions
-  have no tab and open from no project: `ccs` shows each session. In a pipe, inside Claude Code (`/ccstat`) and with
-  `--json` or `--csv`, `ccs stat` prints the overview, and `ccs stat COMMAND` prints one screen, as ccstat's commands
-  did: `habits`, `projects`, `project`, `sessions`, `session`, `code`, `context`, `tools`, `models`, `daily`,
-  `weekly`, `monthly`, `time`, `limits`, `verify`, `html`, `narrate`, `prices`, `record`, `sync`, `claude-command`
-  and `update`. `ccs` alone still opens the session list, and `ccs --help` names `ccs stat`.
+  Models (new), Time, Code, Tools, Context and Limits, by left and right or 1 to 9; Enter opens a project. In a
+  pipe, inside Claude Code (`/ccstat`) and with `--json` or `--csv`, `ccs stat` prints the overview, and
+  `ccs stat COMMAND` prints one screen, as ccstat's commands did: `habits`, `projects`, `project`, `code`, `context`,
+  `tools`, `models`, `daily`, `weekly`, `monthly`, `time`, `limits`, `verify`, `html`, `narrate`, `prices`, `record`,
+  `sync`, `claude-command` and `update`. `ccs` alone still opens the session list, and `ccs --help` names `ccs stat`.
+- **No sessions in `ccs stat`**: `ccs` shows each session, so ccstat's `sessions` and `session` commands are gone, the
+  window has no tab of them and a project's sessions open nothing, and the HTML page has no table of sessions, so it
+  holds no session's title or id. A project in detail still lists its costliest sessions.
 - **One package**, `claude-code-sessions-cli`, of one version: it needs Python 3.11 or later (3.9 before), rich and
   Textual, so the window needs no extra. `ccs stat update` installs ccs from this repository (`CCS_REPO`, no longer
   `CCSTAT_REPO`), and `/ccstat` in Claude Code runs `python -m ccs stat`.

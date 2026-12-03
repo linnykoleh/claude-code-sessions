@@ -1,8 +1,7 @@
 """What the command modules share, and the window of `ccs stat` with them: the synced archive, the period and the
-Dataset that the flags select, the year of the calendar views, the period of the time view, the facts of one session,
-the theme, the rows a table shows, the titles of the projects, models and sessions tables, what the overview's title
-says the filters keep, what an empty table suggests trying, the period as --json gives it, and printing a screen, JSON
-or CSV.
+Dataset that the flags select, the year of the calendar views, the period of the time view, the theme, the rows a
+table shows, the titles of the projects and models tables, what the overview's title says the filters keep, what an
+empty table suggests trying, the period as --json gives it, and printing a screen, JSON or CSV.
 
 The leading '_' keeps this module out of the command list. Like the commands, it imports rich, the metrics and the
 archive only inside its functions, so `ccs stat --help` stays fast."""
@@ -21,14 +20,12 @@ if TYPE_CHECKING:
 
     from ..context import AppContext
     from ..ingest.store import Store
-    from ..metrics.dataset import Dataset, Session
+    from ..metrics.dataset import Dataset
     from ..metrics.period import Period
     from ..render.theme import Theme
 
 COMPACT_TOP = 18  # the rows of a table that leave room for its title, header and caption on a 24-row terminal
 PERIOD_FLAGS = ("period", "since", "until")  # the flags that pick a period
-# Each order --sort gives the sessions table, as its title says it.
-SORT_NAMES = {"cost": "cost", "ctx": "peak context", "time": "time", "started": "start"}
 
 
 def load_store(ctx: AppContext) -> Store:
@@ -87,38 +84,6 @@ def time_period(ctx: AppContext, args: argparse.Namespace, store: Store) -> Peri
     return period_for(ctx, args, store) if given else year_period(ctx, store, year)
 
 
-def load_session(ctx: AppContext, args: argparse.Namespace, store: Store,
-                 session_id: str) -> tuple[Dataset, str | None]:
-    """The facts that the view of one session is built from, and what its screen suggests trying when no session has
-    the id `session_id` or one that begins with it. The session is looked for in the whole archive, or in the period
-    of --period, --since and --until, where its id must be the only one to match; then only the days it was open on
-    are read. The suggestion leaves out --period all when the whole archive was searched."""
-    from ..metrics.dataset import data_start
-    from ..metrics.detail import find_session
-    from ..metrics.period import parse_period
-
-    period = parse_period(period=getattr(args, "period", None), since=getattr(args, "since", None),
-                          until=getattr(args, "until", None), now=ctx.now, tz=ctx.tz,
-                          data_start=data_start(store, ctx.tz), default="all")
-    ds = load_dataset(ctx, args, store, period, with_previous=False)
-    session = find_session(ds, session_id)
-    if session is not None:
-        ds = load_dataset(ctx, args, store, open_on(session, period, ctx), with_previous=False)
-    searched = argparse.Namespace(**{**vars(args), "period": getattr(args, "period", None) or "all"})
-    return ds, empty_hint(searched)
-
-
-def open_on(session: Session, period: Period, ctx: AppContext) -> Period:
-    """The days of `period` that `session` was open on, from the day of its first record to that of its last."""
-    from ..metrics.period import parse_period, safe_local_day
-
-    days = period.days()
-    first = max(safe_local_day(session.first_ts, ctx.tz) or days[0], days[0])
-    last = min(safe_local_day(session.last_ts, ctx.tz) or days[-1], days[-1])
-    return parse_period(period=None, since=first.isoformat(), until=last.isoformat(), now=ctx.now, tz=ctx.tz,
-                        data_start=None)
-
-
 def period_summary(period: Period) -> dict[str, Any]:
     """The period as --json gives it: its label, first day and last day."""
     days = period.days()
@@ -143,13 +108,6 @@ def projects_title(ds: Dataset) -> str:
 def models_title(ds: Dataset) -> str:
     """The title of the models tables: their period."""
     return f"Models · {ds.period.label}"
-
-
-def sessions_title(ds: Dataset, top: int, sort: str) -> str:
-    """The title of the sessions table: its period and its order, 'top N by …' when the period holds more sessions
-    than the N rows shown. It counts the sessions of the period: make it before the archive is closed."""
-    ranking = f"top {top} by" if len(ds.active_session_ids()) > top else "by"
-    return f"Sessions · {ds.period.label} · {ranking} {SORT_NAMES[sort]}"
 
 
 def overview_scope(args: argparse.Namespace) -> str:

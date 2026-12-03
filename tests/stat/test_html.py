@@ -47,7 +47,7 @@ from ccs.stat.render.widgets import BADGES, WEEKDAYS
 
 NOW = datetime(2026, 12, 2, 23, 30, tzinfo=UTC)  # late enough that the demo's last sessions have ended
 CLEARED = ("NO_COLOR", "FORCE_COLOR", "CCSTAT_NOW", "CCSTAT_MUTE", "CCSTAT_DEBUG", "CCSTAT_OFFLINE", "COLORFGBG")
-COMMANDS = ("overview", "time", "projects", "sessions", "code", "tools", "context", "habits", "limits")
+COMMANDS = ("overview", "time", "projects", "code", "tools", "context", "habits", "limits")
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 # what may fetch something: elements, and the attributes that hold a URL
 FETCHING = {"script", "link", "img", "iframe", "frame", "object", "embed", "applet", "base", "form", "audio", "video",
@@ -382,16 +382,6 @@ def test_html_numbers_equal_json(demo):
     assert page.rows("projects-weeks") == [{"Project": row["label"], **{
         fmt_day(start): fmt_usd(usd) for start, usd in zip(starts, row["weekly"], strict=True)}}
         for row in docs["projects"]["projects"]]
-    sessions = docs["sessions"]["sessions"]
-    assert len(sessions) == 20 and page.text("sessions").startswith("Sessions · top 20 by cost")
-    assert page.rows("sessions-table") == [{
-        "Start": start(row["started"]), "Project": row["project"], "Title": row["title"] or "(untitled)",
-        "Model": row["model"].removeprefix("claude-"), "Time": fmt_duration(row["duration"]),
-        "Prompts": fmt_int(row["prompts"]), "Cost": fmt_usd(row["cost"]["usd"], partial=row["cost"]["partial"]),
-        "Ctx": fmt_pct(row["ctx_peak"]), "+Lines": signed("+", row["lines_added"]),
-        f"{MINUS}Lines": signed(MINUS, row["lines_removed"]), "Agents": fmt_pct(row["delegated_share"]),
-        "ID": row["session_id"][:8]} for row in sessions]
-
     code = docs["code"]
     assert page.text("code-lines").startswith(
         f"Lines · +{fmt_tokens(code['lines_added'])} {MINUS}{fmt_tokens(code['lines_removed'])} · "
@@ -482,14 +472,14 @@ def test_project_and_model_filters_reach_every_section(demo):
     assert page.rows("code-days") == lines_per_day(docs["filtered code"])
 
 
-def test_anonymize_hides_project_names_titles_and_paths(demo):
+def test_anonymize_hides_project_names_and_no_page_shows_a_path_or_a_sessions_title(demo):
     document = demo.anonymized.document
 
-    for name in ("payments-api", "web-shop", "ml-pipeline", "Fix flaky checkout test", "Add retry to webhook sender"):
+    for name in ("payments-api", "web-shop", "ml-pipeline"):
         assert name in demo.page.document and name not in document, name
-    assert "/Users/demo" not in demo.page.document + document  # a project's path is never shown, only its name
+    for hidden in ("/Users/demo", "Fix flaky checkout test", "Add retry to webhook sender"):
+        assert hidden not in demo.page.document + document, hidden  # a project's name alone; no session is shown
     assert {row["Project"] for row in demo.anonymized.rows("projects-table")} >= {"project-a", "project-b"}
-    assert demo.anonymized.rows("sessions-table")[0]["Title"] == "session-a"
 
 
 # Escaping
@@ -522,9 +512,7 @@ def test_html_escapes_project_names(fake_claude: FakeClaude, run, tmp_path):
     assert {tag for tag, _ in page.elements}.isdisjoint({"img", "script", "i", "u", "em", "b"})
     assert not any(name.startswith("on") for _, attributes in page.elements for name in attributes)
     assert page.rows("projects-table")[0]["Project"] == HOSTILE  # shown as text, whole
-    assert page.rows("sessions-table")[0]["Title"] == title
     assert page.rows("mcp-table")[0]["Server"] == "<i>srv</i>"
-    assert "<em>&x" in [row["Model"] for row in page.rows("sessions-table")]
     assert page.rows("agents-table") == [{"Subagent type": '<b class="x">', "Agents": "1"}]
     assert any(tip.startswith(f"{HOSTILE}:") for tip in page.tooltips)  # and so in the tooltips
     assert page.title == "ccs stat · last 30 days (Nov 3 – Dec 2) · all projects"
@@ -654,7 +642,7 @@ def test_the_prompt_history_alone_gives_each_section_its_empty_state(fake_claude
     assert page.text("time").startswith("Time · last 12 months")  # the history gives the calendar its prompts
     assert sorted(row["Prompts"] for row in page.rows("calendar") if row["Prompts"] not in (DASH, "0")) == ["1", "1"]
     for section, message in (("projects", "No projects with activity in this period."),
-                             ("sessions", "No sessions in this period."), ("code", "No code changes in this period."),
+                             ("code", "No code changes in this period."),
                              ("tools", "No tool calls in this period."),
                              ("context", "No Claude Code responses in this period."),
                              ("habits", "No Claude Code sessions in this period."),

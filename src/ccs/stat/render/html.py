@@ -1,7 +1,7 @@
 """The HTML report of `ccs stat html`: the screens of ccs stat on one page, which a browser opens from a file.
 
 What it shows. The view models of the screens, built by commands.html from one archive as each command builds its
-own: the overview, time, projects, sessions, code, tools, context, habits and limits. The numbers are theirs, so they
+own: the overview, time, projects, code, tools, context, habits and limits. The numbers are theirs, so they
 are those of each command's --json; render.fmt formats them, and the lines of numbers are the screens' own text
 helpers, so the page and the terminal say the same. The overview's section leaves out its calendar, top projects,
 limits line and verdict, which the sections of time, projects, limits and habits show whole.
@@ -48,7 +48,6 @@ from .fmt import (
     fmt_count,
     fmt_day,
     fmt_delta,
-    fmt_duration,
     fmt_int,
     fmt_metric,
     fmt_pct,
@@ -64,7 +63,6 @@ from .screens.limits import NO_PERCENTAGES, RECORD_HINT, _hits_parts, _window_pa
 from .screens.limits import _pct as _window_pct
 from .screens.overview import HOT_CONTEXT, TOKEN_SLOTS
 from .screens.projects import cost_per_session
-from .screens.sessions import ID_LENGTH, UNTITLED
 from .screens.time import NAMES, _amount, _stats
 from .screens.tools import _calls_parts, _mcp_parts
 from .table import MINUS
@@ -79,12 +77,11 @@ if TYPE_CHECKING:
     from ..metrics.overview import Kpi, Overview
     from ..metrics.period import Period
     from ..metrics.projects import ProjectRow
-    from ..metrics.sessions import SessionRow
     from ..metrics.timeview import TimeView
     from ..metrics.tools import ToolRow, ToolsView
 
-SECTIONS = (("overview", "Overview"), ("time", "Time"), ("projects", "Projects"), ("sessions", "Sessions"),
-            ("code", "Code"), ("tools", "Tools"), ("context", "Context"), ("habits", "Habits"), ("limits", "Limits"))
+SECTIONS = (("overview", "Overview"), ("time", "Time"), ("projects", "Projects"), ("code", "Code"), ("tools", "Tools"),
+            ("context", "Context"), ("habits", "Habits"), ("limits", "Limits"))
 THEMES = ("auto", "dark", "light")
 BLOCKS = 10  # the newest 5-hour blocks the limits show, as the screen does
 CODE_PROJECTS = 5  # the projects with the most lines changed, as the screen shows them
@@ -111,8 +108,6 @@ class Report:
     overview: Overview
     time: TimeView
     projects: list[ProjectRow]  # every project of the period, by cost
-    sessions: list[SessionRow]  # the costliest sessions of the period
-    sessions_held: int  # the sessions of the period, of which `sessions` are the costliest
     code: CodeView
     tools: ToolsView
     context: ContextView
@@ -132,8 +127,8 @@ def render_html(report: Report) -> str:
     if report.overview.empty:
         sections, nav = [_no_data(report)], ""
     else:
-        sections = [_overview(report), _time(report), _projects(report), _sessions(report), _code(report),
-                    _tools(report), _context(report), _habits(report), _limits(report)]
+        sections = [_overview(report), _time(report), _projects(report), _code(report), _tools(report),
+                    _context(report), _habits(report), _limits(report)]
         links = "".join(f'<a href="#{key}">{name}</a>' for key, name in SECTIONS)
         nav = f'<nav aria-label="Sections">{links}</nav>'
     style = _style()
@@ -223,33 +218,6 @@ def _projects(report: Report) -> str:
         *(_text_column(fmt_day(start), [fmt_usd(row.weekly[n]) for row in rows], num=True)
           for n, start in enumerate(starts))])
     return _section("projects", "Projects", report.period.label, table, _note(" · ".join(notes)), _details(weeks))
-
-
-def _sessions(report: Report) -> str:
-    """The costliest sessions of the period, as `ccs stat sessions` shows them."""
-    rows = report.sessions
-    if not rows:
-        return _section("sessions", "Sessions", report.period.label,
-                        _empty("No sessions in this period.", report.hint))
-    ranking = f"top {len(rows)} by cost" if report.sessions_held > len(rows) else "by cost"
-    untitled = f'<span class="note">{_esc(UNTITLED)}</span>'
-    table = _table("sessions-table", "Sessions", [
-        _text_column("Start", [_moment(row.started) for row in rows]),
-        _text_column("Project", [row.project for row in rows]),
-        _Column("Title", [_esc(row.title) if row.title else untitled for row in rows], wide=True),
-        _text_column("Model", [row.model.removeprefix("claude-") if row.model else DASH for row in rows]),
-        _text_column("Time", [fmt_duration(row.duration) for row in rows], num=True),
-        _text_column("Prompts", [fmt_int(row.prompts) for row in rows], num=True),
-        _text_column("Cost", [fmt_usd(row.cost.usd, partial=row.cost.partial) for row in rows], num=True),
-        _text_column("Ctx", [fmt_pct(row.ctx_peak) for row in rows], num=True),
-        *_lines_columns([row.lines_added for row in rows], [row.lines_removed for row in rows]),
-        _text_column("Agents", [fmt_pct(row.delegated_share) for row in rows], num=True),
-        _Column("ID", [f'<code title="{_esc(row.session_id)}">{_esc(row.session_id[:ID_LENGTH])}</code>'
-                       for row in rows]),
-    ])
-    notes = ("ctx: the peak context as a share of the window · agents: the share of the cost that subagents and "
-             "workflows spent · ccs stat session <ID> shows one in detail")
-    return _section("sessions", f"Sessions · {ranking}", report.period.label, table, _note(notes))
 
 
 def _code(report: Report) -> str:

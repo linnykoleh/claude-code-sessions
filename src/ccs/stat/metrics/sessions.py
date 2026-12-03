@@ -1,6 +1,6 @@
 """Session rows: for each session with at least one response or prompt in the period its start, project, title, main
 model, duration, prompts, cost, peak context, lines added and removed, and the share of its cost that subagents and
-workflows spent. `ccs stat sessions` draws the top of these rows.
+workflows spent. A project in detail (`ccs stat project`) lists its sessions from these rows.
 
 Everything counts the facts of the period only, as the project rows do: a session that began before the period
 starts, for these rows, at its first response or prompt in it, and its duration runs from there to its last one.
@@ -12,7 +12,7 @@ session-a, session-b… in order of cost, and project names with the labels `ccs
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime
 from itertools import chain
@@ -25,8 +25,6 @@ from .projects import NO_PROJECT, anonymized_label, cost_rank
 if TYPE_CHECKING:
     from .dataset import Dataset, Msg
 
-SORTS = ("cost", "ctx", "time", "started")
-DEFAULT_TOP = 20
 _ts = attrgetter("ts")
 
 
@@ -48,15 +46,9 @@ class SessionRow:
     delegated_share: float | None
 
 
-def build_sessions(ds: Dataset, *, sort: str = "cost", top: int = DEFAULT_TOP,
-                   anonymize: bool = False) -> list[SessionRow]:
-    """The first `top` sessions by `sort`: cost (highest first), ctx (peak context, highest first, unknown last),
-    time (duration, longest first) or started (newest first). Ties go to the higher cost, then the session id, so
+def build_sessions(ds: Dataset, *, anonymize: bool = False) -> list[SessionRow]:
+    """Every session of the period, the costliest first; at the same cost the one that started later, then by id, so
     the order never changes between runs."""
-    if sort not in SORTS:
-        raise ValueError(f"unknown sort {sort!r}: use {', '.join(SORTS[:-1])} or {SORTS[-1]}")
-    if top < 1:
-        raise ValueError(f"--top needs a number from 1, got {top}")
     msgs, prompts, edits = _by_session(ds.msgs), _by_session(ds.prompts), _by_session(ds.edits)
     fills = session_peak_fill(ds.msgs)
     rows: dict[str, SessionRow] = {}
@@ -82,25 +74,16 @@ def build_sessions(ds: Dataset, *, sort: str = "cost", top: int = DEFAULT_TOP,
             lines_removed=sum(e.removed for e in changes),
             delegated_share=None if cost.partial or not cost.usd else delegated / cost.usd,
         )
-    ordered = sorted(rows.values(), key=_KEYS["cost"])
+    ordered = sorted(rows.values(), key=_cost_first)
     if anonymize:
         hidden = _hidden_projects(ds)
         ordered = [replace(row, title=f"session-{anonymized_label(n).removeprefix('project-')}",
                            project=hidden[paths[row.session_id]]) for n, row in enumerate(ordered)]
-    ordered.sort(key=_KEYS[sort])
-    return ordered[:top]
+    return ordered
 
 
 def _cost_first(row: SessionRow) -> tuple[float, float, str]:
     return -row.cost.usd, -row.started.timestamp(), row.session_id
-
-
-_KEYS: dict[str, Callable[[SessionRow], tuple[Any, ...]]] = {
-    "cost": _cost_first,
-    "ctx": lambda r: (r.ctx_peak is None, -(r.ctx_peak or 0.0), *_cost_first(r)),
-    "time": lambda r: (-r.duration, *_cost_first(r)),
-    "started": lambda r: (-r.started.timestamp(), *_cost_first(r)),
-}
 
 
 def _by_session(facts: Iterable[Any]) -> dict[str, list[Any]]:

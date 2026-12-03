@@ -1,13 +1,13 @@
 """`ccs stat project <name>`: one project over the last 30 days, or the period the flags pick. Its cost with its share
 of all projects and the change against the previous period, sessions, tokens, code and context; its cost of each day;
-its costliest sessions with their ids, for `ccs stat session`; the models' shares of its cost; its tool calls; and the
-verdict of the habit checks on the project alone, with the results to act on first.
+its costliest sessions with their ids; the models' shares of its cost; its tool calls; and the verdict of the habit
+checks on the project alone, with the results to act on first.
 
 The name is the project's label as `ccs stat projects` shows it, whole or in part, whatever the case; a name that
 several labels hold is an error that names them, and one that none holds gets a message. --json prints the whole
-view, the numbers of the other commands' tables for this project; --csv prints its sessions as `ccs stat sessions`
-does; --compact fits the screen in 24 rows; --anonymize hides the project's name and folder and the sessions'
-titles; --no-advice leaves out the verdict."""
+view, the numbers of the other commands' tables for this project; --csv prints the rows of its sessions; --compact
+fits the screen in 24 rows; --anonymize hides the project's name and folder and the sessions' titles; --no-advice
+leaves out the verdict."""
 
 from __future__ import annotations
 

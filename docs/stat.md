@@ -64,7 +64,6 @@ overview, as it does with `--json` or `--csv` in a terminal. A command prints on
 |---|---|
 | `ccs stat overview`, `habits`, `projects`, `models`, `time`, `code`, `tools`, `context`, `limits` | the screen of that tab |
 | `ccs stat project NAME` | one project, found by its name or part of it, as Enter opens it |
-| `ccs stat sessions`, `ccs stat session ID` | the costliest sessions, or one session found by the first characters of its id |
 | `ccs stat daily`, `weekly`, `monthly` | a table of each day, week or month with its tokens by kind and its cost: the last 30 days, 12 weeks or 12 months |
 | `ccs stat verify` | each session's cost and lines against what Claude Code recorded itself, the spread of the ratios with the sessions far below it flagged, and a check against [ccusage](https://github.com/ccusage/ccusage) when it is installed |
 | `ccs stat html` | the screens on one HTML page, with charts that show each value on hover ([HTML report](#html-report)) |
@@ -91,7 +90,7 @@ The window and every command take these flags:
 | `--refresh` | read every transcript again |
 
 `ccs stat` and `ccs stat time` take `--metric prompts|sessions|cost|tokens|hours|lines` for the calendar, and
-`ccs stat time` takes `--year 2026`. `ccs stat projects` and `ccs stat sessions` take `--sort` and `--top N`,
+`ccs stat time` takes `--year 2026`. `ccs stat projects` takes `--sort` and `--top N`,
 `ccs stat verify` takes `--top N` and `--no-ccusage`, and `ccs stat daily`, `weekly` and `monthly` take `--breakdown`
 for each model's cost under each row. `ccs stat habits --insights` adds how Claude Code's `/insights` judged the
 sessions ([/insights and narrate](#insights-and-narrate)). `--no-advice` leaves the verdict out of the overview and of a
@@ -215,13 +214,13 @@ away from your projects and their git repositories, unless `-o` names another fi
 one.
 
 It is one file with no script, font, image or link out, and its Content-Security-Policy blocks every request, so
-opening it sends nothing anywhere. It does show your project names, session titles and session ids: for a page you
-share, `--anonymize` puts project-a, project-b… and session-a… in place of the names and titles.
+opening it sends nothing anywhere. It does show your project names: for a page you share, `--anonymize` puts
+project-a, project-b… in their place.
 
 ## /ccstat in Claude Code
 
 `ccs stat claude-command install` adds `/ccstat` to Claude Code. In a session, `/ccstat` shows the main screen and
-`/ccstat COMMAND [flags]` any other, such as `/ccstat projects --period 7d` or `/ccstat session 3f2a`. What it prints
+`/ccstat COMMAND [flags]` any other, such as `/ccstat projects --period 7d` or `/ccstat habits`. What it prints
 is shown to you alone and never sent to the model, so it costs no tokens. Claude cannot read it either: to have Claude
 reason about your numbers, ask it to run `ccs stat` itself. Like the output of `/cost`, it stays in the session's
 transcript.
@@ -430,8 +429,8 @@ when Claude Code sends `rate_limits`, which its docs say it does for Pro, Max an
   - `ccs stat narrate` sends Claude, through your own Claude Code, the aggregates that `ccs stat narrate --dry-run`
     prints, with your projects as P1, P2… and no name, path, title, prompt or file
     ([/insights and narrate](#insights-and-narrate)).
-- The page that `ccs stat html` writes loads nothing, so opening it sends nothing, but it holds your project names and
-  session titles unless you make it with `--anonymize`, and session ids either way.
+- The page that `ccs stat html` writes loads nothing, so opening it sends nothing, but it holds your project names
+  unless you make it with `--anonymize`.
 - `--anonymize` replaces project names, paths and session titles, on the screens, on the HTML page and in `--json`
   and `--csv`.
 

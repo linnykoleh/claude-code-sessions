@@ -1,6 +1,6 @@
 """`ccs stat html`: the screens on one HTML page, written to a file and, with --open, opened in the browser.
 
-The page holds the overview, time, projects, sessions, code, tools, context, habits and limits of the period the flags
+The page holds the overview, time, projects, code, tools, context, habits and limits of the period the flags
 pick, each built as its own command builds it and with the same flags, so its numbers are those of each command's
 --json; the time section covers what `ccs stat time` covers, the last 12 months unless --period, --since or --until
 says otherwise. Its charts are drawn in the page itself, which loads nothing, so the data never leaves the machine
@@ -48,7 +48,6 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
     from ..metrics.limits import build_limits
     from ..metrics.overview import build_overview
     from ..metrics.projects import build_projects
-    from ..metrics.sessions import build_sessions
     from ..metrics.timeview import build_time
     from ..metrics.tools import build_tools
     from ..render.html import Report, render_html
@@ -70,8 +69,6 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
             overview=build_overview(ds, year, anonymize=anonymize, scope=_scope(args), no_advice=True),
             time=build_time(ds if period_given else year),
             projects=build_projects(ds, anonymize=anonymize),
-            sessions=build_sessions(ds, anonymize=anonymize),
-            sessions_held=len(ds.active_session_ids()),
             code=build_code(ds, anonymize=anonymize),
             tools=build_tools(ds),
             context=build_context(ds, anonymize=anonymize),

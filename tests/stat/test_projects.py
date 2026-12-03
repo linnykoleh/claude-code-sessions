@@ -456,7 +456,7 @@ def screens_imported(path):
 def test_no_screen_imports_another_screen():
     folder = Path(screens.__file__).parent
     names = {path.stem for path in folder.glob("*.py")} - {"__init__"}
-    assert {"overview", "projects", "sessions"} <= names
+    assert {"overview", "projects", "detail"} <= names
 
     imported = {name: screens_imported(folder / f"{name}.py") & (names - {name}) for name in sorted(names)}
     assert {name: found for name, found in imported.items() if found} == {}  # shared helpers live in render.table

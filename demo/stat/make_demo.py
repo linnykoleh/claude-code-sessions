@@ -13,9 +13,9 @@ Each session ends with a cost-state record: Claude Code's own totals. With `pric
 line and the screens of docs/stat.md use, they are what Claude Code would keep: the list-price cost of the responses of
 the session and its agents, divided by the share of it the transcripts hold (Claude Code also bills calls that never
 reach them: 0.90 to 1.00 for most sessions, down to 0.60 for a few), and the lines their edits added and removed,
-counted as Claude Code counts them. Without it the totals are made up from the context and a random number, as the
-golden files of `ccs stat session` (tests/golden/detail_session_*) still show; it can become the default when those
-are drawn again. Either way the rest of the files is the same.
+counted as Claude Code counts them. Without it the totals are made up from the context and a random number, which
+the golden files of the tests were drawn with; it can become the default when those are drawn again. Either way the
+rest of the files is the same.
 """
 
 from __future__ import annotations

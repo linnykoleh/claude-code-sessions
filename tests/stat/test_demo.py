@@ -1,7 +1,6 @@
 """demo/stat/make_demo.py, the made-up data behind the screens of docs/stat.md and the golden tests: session ids that
 scripts/privacy_check.py takes for placeholders, and, with priced_cost_state, cost-state records that hold what
-Claude Code would keep, so that `ccs stat verify` and `ccs stat session` show on the demo what they show on real
-data."""
+Claude Code would keep, so that `ccs stat verify` shows on the demo what it shows on real data."""
 
 from __future__ import annotations
 

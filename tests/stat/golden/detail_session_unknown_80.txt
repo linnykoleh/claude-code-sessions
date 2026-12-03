@@ -1,3 +1,0 @@
-Session · all time (Oct 1 – Dec 2)
-No session id begins with 'zz'.
-ccs stat project <name> lists a project's sessions with their ids.

@@ -87,8 +87,8 @@ def build_projects(ds: Dataset, *, sort: str = "cost", top: int | None = None,
 def cost_rank(cost: float, label: str, path: str | None) -> tuple[float, str, str]:
     """The sort key of a project's rank in the period: its cost, highest first, then its label whatever the case,
     then its path. --anonymize names the projects after this rank (project-a the first), and every table that hides
-    a project's name ranks with this key, so a project has the same name in `ccs stat projects` and
-    `ccs stat sessions`."""
+    a project's name ranks with this key, so a project has the same name in `ccs stat projects` and in every other
+    table."""
     return -cost, label.casefold(), path or ""
 
 

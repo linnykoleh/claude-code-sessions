@@ -1,63 +1,51 @@
-"""The screens of `ccs stat project` and `ccs stat session`: one project, or one session, in detail.
+"""The screen of `ccs stat project`, and of Enter on a project in the window: one project in detail.
 
-A project: the title (the project, the period and what the dollars are) and its folder; a line each for its cost
-(its share of all projects, the change against the previous period and the cost per active day), sessions, tokens,
-code and context; its cost of each day; its costliest sessions with the ids that `ccs stat session` takes; the models'
-shares of its cost; its tool calls; and the verdict of the habit checks on the project alone, with the results to act
-on first.
-
-A session: the title (its title and what the dollars are) and its id, project, branches and version of Claude Code;
-a line each for its time, cost, tokens, context, code and its cost against Claude Code's own (cost-state); its cost
-of each hour, with the first and last hour under the columns; its main thread, subagents and workflows apart, each
-with a bar of its share of the cost; the split of its cost by kind of token; and its tool calls, with the most called
-tools.
+The title (the project, the period and what the dollars are) and its folder; a line each for its cost (its share of
+all projects, the change against the previous period and the cost per active day), sessions, tokens, code and
+context; its cost of each day; its costliest sessions with their ids; the models' shares of its cost; its tool calls;
+and the verdict of the habit checks on the project alone, with the results to act on first.
 
 Nothing wraps. A line of figures that does not fit goes on to another line at a ' · ', under the figures; with
---compact, which fits a 24-row terminal, the parts that do not fit are left out instead, the charts are a row
-shorter and the tables keep fewer rows. A chart keeps the newest days or hours that fit and says so; a table drops
-columns by priority, and the project's sessions keep their ids to the last."""
+--compact, which fits a 24-row terminal, the parts that do not fit are left out instead, the chart is a row shorter
+and the tables keep fewer rows. The chart keeps the newest days that fit and says so; a table drops columns by
+priority, and the project's sessions keep their ids to the last."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import date, datetime
+from datetime import date
 from operator import itemgetter
 from typing import TYPE_CHECKING
 
 from rich.cells import cell_len
 from rich.console import Group, RenderableType
 from rich.constrain import Constrain
-from rich.table import Table
 from rich.text import Text
 
 from ...text import clean
 from ..fmt import DASH, fmt_count, fmt_day, fmt_delta, fmt_duration, fmt_int, fmt_pct, fmt_share, fmt_tokens, fmt_usd
 from ..table import MINUS, Column, empty_screen, fit_columns, layout_table, lines_columns
 from ..verdict import dimension_marks, results_table
-from ..widgets import Bar, ColumnChart
+from ..widgets import ColumnChart
 
 if TYPE_CHECKING:
     from ...metrics.checks import Verdict
     from ...metrics.code import CodeView
-    from ...metrics.detail import ProjectDetail, SessionDetail, ThreadRow
+    from ...metrics.detail import ProjectDetail
     from ...metrics.sessions import SessionRow
     from ...metrics.tools import ToolsView
     from ..theme import Theme
 
 CAPTION = "cost = API-equivalent at list price"
-LABEL = 12  # the labels in front of the lines of figures: 'Cost', 'Sessions', 'Cost-state'…
+LABEL = 12  # the labels in front of the lines of figures: 'Cost', 'Sessions', 'Tokens'…
 MIN_PART = 12  # --compact: the cells the title's last part needs to stay, cut short ('last 30 days')
-CHART_ROWS = {False: 4, True: 3}  # the cost of each day or hour, by --compact
+CHART_ROWS = {False: 4, True: 3}  # the cost of each day, by --compact
 SESSIONS = {False: 8, True: 3}  # the project's sessions listed, by --compact
 RESULTS = {False: 3, True: 2}  # the verdict's results listed, by --compact
-TOOLS = 6  # the session's most called tools, without --compact
 MOST_CALLED = 3  # the tools that the project's line of tool calls names
-BAR_WIDTH = 8
-ID_LENGTH = 8  # as `ccs stat sessions` shows the ids
+ID_LENGTH = 8  # the first characters of a session's id
 UNTITLED = "(untitled)"
-THREADS = {"main": "main thread", "subagent": "subagents", "workflow": "workflows"}
 NO_PROJECT_HINT = "ccs stat projects --period all lists every project."
-NO_SESSION_HINT = "ccs stat project <name> lists a project's sessions with their ids."
 
 
 def render_project_detail(view: ProjectDetail, theme: Theme, *, width: int, compact: bool = False,
@@ -94,47 +82,6 @@ def render_project_detail(view: ProjectDetail, theme: Theme, *, width: int, comp
         *_figures("Models", models, width, wrap=wrap),
         *_figures("Tools", [*_calls(view.tools), *_most_called(view.tools, MOST_CALLED)], width, wrap=wrap),
         *_verdict(view.verdict, theme, width, wrap=wrap, rows=RESULTS[compact]),
-    )
-
-
-def render_session_detail(view: SessionDetail, theme: Theme, *, width: int, compact: bool = False,
-                          hint: str | None = None) -> RenderableType:
-    """The screen for a terminal `width` columns wide, in 24 rows at most when `compact`; when no session's id
-    begins as asked, or the session has neither a response nor a prompt in the period, a message that says so and
-    what to try (`hint`)."""
-    if view.session_id is None:
-        return empty_screen(f"Session · {view.label}", f"No session id begins with {view.query!r}.", NO_SESSION_HINT,
-                            theme)
-    row = view.row
-    if view.empty or row is None:
-        return empty_screen(f"Session {clean(view.session_id)} · {view.label}",
-                            "No response or prompt of this session in this period.", hint, theme)
-    wrap = not compact
-    tokens = view.tokens
-    facts = [view.session_id, row.project, *([f"branch {', '.join(view.branches)}"] if view.branches else []),
-             *([] if view.version is None else [f"Claude Code {view.version}"])]
-    delegated = any(thread.turns for thread in view.threads if thread.kind != "main")
-    cost = [Text(fmt_usd(row.cost.usd, partial=row.cost.partial), style="bold"),
-            *([f"{fmt_pct(row.delegated_share)} by agents"] if delegated and row.delegated_share is not None else [])]
-    composition = [fmt_tokens(tokens.total), f"input {fmt_tokens(tokens.input)}", f"output {fmt_tokens(tokens.output)}",
-                   f"cache write {fmt_tokens(tokens.cache_write)}", f"cache read {fmt_tokens(tokens.read)}"]
-    mix = [f"{kind} {fmt_share(share)}" for kind, share in view.spend_mix if share > 0]  # as the overview's line
-    return Group(
-        *_title(["Session", row.title or UNTITLED], theme, width, compact),
-        *_flowed([Text(fact, style=theme.muted) for fact in facts], width, wrap=wrap),
-        *_figures("Time", _time(row), width, wrap=wrap),
-        *_figures("Cost", cost, width, wrap=wrap),
-        *_figures("Tokens", composition, width, wrap=wrap),
-        *_figures("Context", _context(view, row), width, wrap=wrap),
-        *_figures("Code", _code(view.code, theme), width, wrap=wrap),
-        *_figures("Cost-state", _ledger(view, theme), width, wrap=wrap),
-        *_hours_chart(view.hourly_cost, row.cost.partial, theme, width, CHART_ROWS[compact]),
-        _threads(view.threads, theme, width),
-        *([] if compact or not view.tools.agent_types else _figures(
-            "Subagents", [f"{name} {fmt_int(count)}" for name, count in view.tools.agent_types], width, wrap=wrap)),
-        *(_figures("Spend by", mix, width, wrap=wrap) if mix else []),
-        *_figures("Tools", [*_calls(view.tools), *(_most_called(view.tools) if compact else [])], width, wrap=wrap),
-        *([] if compact else _tools_table(view.tools, theme, width)),
     )
 
 
@@ -229,49 +176,6 @@ def _most_called(tools: ToolsView, top: int | None = None) -> list[str]:
     return [f"{row.name} {fmt_int(row.calls)}" for row in tools.tools[:top]]
 
 
-def _time(row: SessionRow) -> list[str]:
-    """'Dec 2 17:50 – 23:09 · 5h19 · 13 prompts · opus-5-5': from its first response or prompt in the period to its
-    last, the day of the end only when it is another."""
-    start = row.started
-    end = datetime.fromtimestamp(start.timestamp() + row.duration, start.tzinfo)
-    until = f"{end:%H:%M}" if end.date() == start.date() else f"{fmt_day(end.date())} {end:%H:%M}"
-    return [f"{fmt_day(start.date())} {start:%H:%M} – {until}", fmt_duration(row.duration),
-            fmt_count(row.prompts, "prompt"), *([] if row.model is None else [row.model.removeprefix("claude-")])]
-
-
-def _context(view: SessionDetail, row: SessionRow) -> list[str]:
-    """'peak 46% of window · 57 turns · median 148K · 2 compactions: auto at 612K, manual at 640K'."""
-    context = view.context
-    if not context.turns:
-        return ["no turns in this period"]
-    compactions = context.compactions
-    text = fmt_count(len(compactions), "compaction") if compactions else "no compactions"
-    if 0 < len(compactions) <= 3:
-        text += ": " + ", ".join(trigger if tokens is None else f"{trigger} at {fmt_tokens(tokens)}"
-                                 for _, trigger, tokens in compactions)
-    return [f"peak {fmt_pct(row.ctx_peak)} of window", fmt_count(context.turns, "turn"),
-            f"median {fmt_tokens(context.median_context)}", text]
-
-
-def _ledger(view: SessionDetail, theme: Theme) -> list[str | Text]:
-    """'Claude Code $7.80 · ccs stat $7.44 · ratio 0.95 · lines the same': the session's cost and lines as ccs stat
-    counts them against Claude Code's last cost-state; why there is no comparison when there is none."""
-    ledger = view.ledger
-    if ledger is None:
-        return [f"not compared: {view.ledger_note}"]
-    parts: list[str | Text] = [f"Claude Code {fmt_usd(ledger.ledger)}",
-                               f"ccs stat {fmt_usd(ledger.ours.usd, partial=ledger.ours.partial)}",
-                               f"ratio {DASH if ledger.ratio is None else f'{ledger.ratio:.2f}'}"]
-    if ledger.lines_ledger is not None:
-        if ledger.lines_ledger == ledger.lines_ours:
-            parts.append("lines the same")
-        else:
-            added, removed = ledger.lines_ledger
-            parts.append(Text.assemble("Claude Code's lines ", (f"+{fmt_int(added)}", theme.added), " ",
-                                       (f"{MINUS}{fmt_int(removed)}", theme.removed)))
-    return parts
-
-
 # The charts
 
 
@@ -296,42 +200,9 @@ def _days_chart(daily: Sequence[tuple[date, float | None]], partial: bool, theme
     return [_heading("Cost per day", notes, theme, width), Constrain(chart, width)]
 
 
-def _hours_chart(hourly: Sequence[tuple[datetime, float]], partial: bool, theme: Theme, width: int,
-                 rows: int) -> list[RenderableType]:
-    """'Cost per hour · peak $2.10 at Dec 2 18:00', a column per hour on a scale up to the peak, and the first and
-    last hour drawn under the columns. The chart keeps the newest hours that fit, and the heading says so.
-    `partial`: a model without a price was used, so the peak is a lower bound."""
-    if not hourly:
-        return [_heading("Cost per hour", ["no responses"], theme, width)]
-    chart = ColumnChart(hourly, height=rows, theme=theme, value_fmt=lambda usd: fmt_usd(usd, whole=True),
-                        cap_percentile=100.0)  # a handful of hours: the peak is the scale, no column is cut
-    drawn = hourly[len(hourly) - chart.kept(width):]
-    hour, peak = max(drawn, key=itemgetter(1))
-    notes = [f"peak {fmt_usd(peak, partial=partial)} at {fmt_day(hour.date())} {hour:%H:%M}" if peak > 0
-             else _nothing(partial)]
-    if len(drawn) < len(hourly):
-        notes.append(f"the newest {fmt_count(len(drawn), 'hour')}")
-    return [_heading("Cost per hour", notes, theme, width), Constrain(chart, width),
-            _hour_axis(drawn, chart.label_width + 2, theme)]
-
-
 def _nothing(partial: bool) -> str:
-    """What a chart without a cost above zero says: that nothing was spent, or that its model has no price."""
+    """What the chart says without a cost above zero: that nothing was spent, or that its model has no price."""
     return "no price for its model" if partial else "nothing spent"
-
-
-def _hour_axis(drawn: Sequence[tuple[datetime, float]], indent: int, theme: Theme) -> Text:
-    """The first hour drawn under the first column and the last under the last; when the columns are too few for
-    both, the two as a range from the first column ('17:00 – 23:00'), and a single hour alone. A span over midnight
-    names the days."""
-    first, last = drawn[0][0], drawn[-1][0]
-    days = first.date() != last.date()
-    left, right = (f"{fmt_day(hour.date())} {hour:%H:%M}" if days else f"{hour:%H:%M}" for hour in (first, last))
-    if len(drawn) == 1:
-        return _muted(" " * indent + left, theme)
-    if len(drawn) >= len(left) + 1 + len(right):
-        return _muted(" " * indent + left + right.rjust(len(drawn) - len(left)), theme)
-    return _muted(f"{' ' * indent}{left} – {right}", theme)
 
 
 # The tables
@@ -356,43 +227,6 @@ def _sessions(rows: Sequence[SessionRow], theme: Theme, width: int, top: int) ->
         Column.of("ID", [r.session_id[:ID_LENGTH] for r in shown]),
     ]
     return [_heading("Sessions", notes, theme, width), layout_table(fit_columns(columns, width), width, theme)]
-
-
-def _threads(threads: Sequence[ThreadRow], theme: Theme, width: int) -> Table:
-    """The main thread and each kind of agent that answered: its agents, turns, tokens, cost and share of the cost
-    with a bar of it. When the width is short, the bar goes first, then the tokens, the turns and the agents."""
-    shown = [thread for thread in threads if thread.turns or thread.kind == "main"]
-    columns = [
-        Column.of("Thread", [_thread(thread) for thread in shown]),
-        Column.of("Agents", [DASH if t.kind == "main" else fmt_int(t.agents) for t in shown], right=True, drop=4),
-        Column.of("Turns", [fmt_int(t.turns) for t in shown], right=True, drop=3),
-        Column.of("Tokens", [fmt_tokens(t.tokens) for t in shown], right=True, drop=2),
-        Column.of("Cost", [fmt_usd(t.cost.usd, partial=t.cost.partial) for t in shown], right=True),
-        Column.of("Share", [fmt_share(t.share) for t in shown], right=True),
-        Column("", [Bar(t.share or 0.0, 1.0, BAR_WIDTH, style=theme.accent) for t in shown], BAR_WIDTH, drop=1),
-    ]
-    return layout_table(fit_columns(columns, width), width, theme)
-
-
-def _thread(thread: ThreadRow) -> str:
-    name = THREADS.get(thread.kind, thread.kind)
-    return f"{name} · {fmt_count(thread.runs, 'run')}" if thread.runs else name
-
-
-def _tools_table(tools: ToolsView, theme: Theme, width: int) -> list[Table]:
-    """The most called tools, TOOLS at most: their calls, errors, error rate and denials. When the width is short,
-    the denials go first, then the errors."""
-    rows = tools.tools[:TOOLS]
-    if not rows:
-        return []
-    columns = [
-        Column.of("Tool", [row.name for row in rows], narrowest=10),
-        Column.of("Calls", [fmt_int(row.calls) for row in rows], right=True),
-        Column.of("Errors", [fmt_int(row.errors) for row in rows], right=True, drop=2),
-        Column.of("Error rate", [fmt_pct(row.error_rate, 1) for row in rows], right=True),
-        Column.of("Denied", [fmt_int(row.denials) for row in rows], right=True, drop=1),
-    ]
-    return [layout_table(fit_columns(columns, width), width, theme)]
 
 
 # The verdict
