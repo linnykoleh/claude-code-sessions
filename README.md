@@ -2,7 +2,7 @@
 
 `ccs` lists every [Claude Code](https://docs.anthropic.com/en/docs/claude-code) session you have run, across all your projects, newest first. Search it, preview what you asked, and press Enter to jump back into a session in the right folder.
 
-`ccs stat` shows how you use Claude Code over time: what it costs by project, session, model and day, how full the context gets, how close you run to your plan's limits, and which habits cost you the most ([Usage statistics](#usage-statistics-ccs-stat)).
+`ccs stat` shows how you use Claude Code over time, in one window with a tab for each screen: what it costs by project, model and day, how full the context gets, how close you run to your plan's limits, and which habits cost you the most ([Usage statistics](#usage-statistics-ccs-stat)).
 
 ![ccs: statistics on top, sessions of all projects below with cost, time and context fill, the selected session's lines added and removed, context and cache bars and prompts on the right; then search, renaming and sorting by a column](demo/ccs.svg)
 
@@ -22,7 +22,7 @@ installs what is missing and then the `ccs` command itself:
 | [uv](https://docs.astral.sh/uv/) | installs and runs `ccs` in its own environment | `mise use -g uv`, else Homebrew, else uv's own installer into `~/.local/bin` |
 | [fzf](https://github.com/junegunn/fzf) | the interactive list; 0.74.5 or later keeps it [live](#live-list), so an older one is replaced | `mise use -g fzf`, else Homebrew, else its GitHub release into `~/.local/bin` |
 | Python | runs `ccs` (3.11 or later) | downloaded by uv for `ccs` alone; a Python already on the computer is not used |
-| `ccs` | this tool, with [rich](https://github.com/Textualize/rich) to draw `ccs stat` | `uv tool install` |
+| `ccs` | this tool, with [rich](https://github.com/Textualize/rich) and [Textual](https://github.com/Textualize/textual) for the window of `ccs stat` | `uv tool install` |
 
 When `~/.local/bin` is not on your PATH yet, the script adds it in your shell's profile (`uv tool update-shell`)
 and asks you to open a new terminal.
@@ -57,7 +57,7 @@ curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-sessions/mai
 # or, in a clone: git pull && ./install.sh
 ```
 
-The script prints the version change, for example `Upgraded ccs 0.4.0 -> 0.5.0`. `ccs --version` shows the version you have. `ccs stat tui` needs the `tui` extra, which an upgrade leaves out: [Interactive window](docs/stat.md#interactive-window) has its install line.
+The script prints the version change, for example `Upgraded ccs 0.4.0 -> 0.5.0`. `ccs --version` shows the version you have.
 
 ## Why not `claude --resume`?
 
@@ -179,20 +179,23 @@ With fzf 0.74.5 or later, the list refreshes itself about three times a second w
 
 ## Usage statistics: `ccs stat`
 
-`ccs stat` reads the same transcripts and shows how you use Claude Code over time: what it costs by project, session, model and day, how full the context gets, how many lines Claude changed, how close you run to your plan's limits, and which habits cost you the most. It keeps an archive of the numbers (never the text) that outlives Claude Code's cleanup of old sessions, and judges your habits by rules, without spending a token.
+`ccs stat` reads the same transcripts and shows how you use Claude Code over time: what it costs by project, model and day, how full the context gets, how many lines Claude changed, how close you run to your plan's limits, and which habits cost you the most. It keeps an archive of the numbers (never the text) that outlives Claude Code's cleanup of old sessions, and judges your habits by rules, without spending a token.
 
-![ccs stat in a terminal: the main screen with the cost, sessions, tokens, code, context and active days of the last 30 days, the cost per day, a year of activity, the top projects, models, limits and the verdict of the habit checks; then ccs stat habits, ccs stat code, ccs stat context, ccs stat time and ccs stat models](demo/stat/ccs-stat.svg)
+![ccs stat in a terminal: one window with a tab for each screen. The Overview tab with the cost, sessions, tokens, code, context and active days of the last 30 days, the cost per day, a year of activity, the top projects, models, limits and the verdict of the habit checks; then the Habits tab with strengths and opportunities, the Projects tab and a project opened from it, and the Models, Time and Code tabs](demo/stat/ccs-stat.svg)
 
 ```bash
-ccs stat                       # the last 30 days at a glance, and a year of activity
-ccs stat habits                # which habits cost you the most, and what to do
-ccs stat projects              # a table of projects
-ccs stat sessions --sort ctx   # the sessions that filled the context most
-ccs stat html --open           # every screen on one HTML page, in your browser
-ccs stat --help                # every command
+ccs stat               # everything in one window, a tab for each screen
+ccs stat --period 7d   # the same for the last 7 days (also 90d, ytd, all, or --since and --until)
 ```
 
-Every command and screen, the HTML page, the interactive window, `/ccstat` inside Claude Code and how each number is computed: [docs/stat.md](docs/stat.md).
+| Key | Action |
+|---|---|
+| ← → or 1–9 | the tabs: Overview, Habits, Projects, Models, Time, Code, Tools, Context, Limits |
+| ↑ ↓ | move over the projects; the other tabs scroll |
+| Enter | open the project under the cursor; Esc goes back |
+| q | quit |
+
+Sessions have no tab: `ccs` shows each session. In a pipe and inside Claude Code (`/ccstat`), `ccs stat` prints the overview, and `ccs stat --json` gives its numbers to a script. What each tab shows, the screens one by one, the HTML page, `/ccstat` and how each number is computed: [docs/stat.md](docs/stat.md).
 
 ## How it works
 

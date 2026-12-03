@@ -6,13 +6,16 @@ The releases of ccs up to 0.5.0 are described in their commits (`git log`); this
 
 The statistics of your Claude Code usage, until now a separate tool named ccstat, are part of ccs.
 
-- **`ccs stat`**: every command and screen of ccstat 0.3.0, as `ccs stat COMMAND`: the overview, `habits`, `projects`,
-  `project`, `sessions`, `session`, `code`, `context`, `tools`, `models`, `daily`, `weekly`, `monthly`, `time`,
-  `limits`, `verify`, `html`, `tui`, `narrate`, `prices`, `record`, `sync`, `claude-command` and `update`. `ccs` alone
-  still opens the session list, and `ccs --help` names `ccs stat`.
-- **One package**, `claude-code-sessions-cli`, of one version: it needs Python 3.11 or later (3.9 before) and rich;
-  `ccs stat tui` needs its `tui` extra, Textual. `ccs stat update` installs ccs from this repository (`CCS_REPO`, no
-  longer `CCSTAT_REPO`), and `/ccstat` in Claude Code runs `python -m ccs stat`.
+- **`ccs stat`** opens one window with a tab for each screen, which was `ccstat tui`: Overview, Habits, Projects,
+  Models (new), Time, Code, Tools, Context and Limits, by left and right or 1 to 9; Enter opens a project. Sessions
+  have no tab and open from no project: `ccs` shows each session. In a pipe, inside Claude Code (`/ccstat`) and with
+  `--json` or `--csv`, `ccs stat` prints the overview, and `ccs stat COMMAND` prints one screen, as ccstat's commands
+  did: `habits`, `projects`, `project`, `sessions`, `session`, `code`, `context`, `tools`, `models`, `daily`,
+  `weekly`, `monthly`, `time`, `limits`, `verify`, `html`, `narrate`, `prices`, `record`, `sync`, `claude-command`
+  and `update`. `ccs` alone still opens the session list, and `ccs --help` names `ccs stat`.
+- **One package**, `claude-code-sessions-cli`, of one version: it needs Python 3.11 or later (3.9 before), rich and
+  Textual, so the window needs no extra. `ccs stat update` installs ccs from this repository (`CCS_REPO`, no longer
+  `CCSTAT_REPO`), and `/ccstat` in Claude Code runs `python -m ccs stat`.
 - **What stays**: the archive of the statistics in `~/.local/share/ccstat`, their cache in `~/.cache/ccstat`, the
   `CCSTAT_*` variables and `/ccstat` in Claude Code, so an archive that ccstat kept is read as it is.
 - **One installer**: `install.sh --uninstall` also removes the statistics' cache, and `--uninstall --purge` their

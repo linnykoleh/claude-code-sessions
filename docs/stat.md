@@ -4,10 +4,11 @@
 costs by project, session, model and day, how full the context gets, how many lines Claude changed, how close you run
 to your plan's limits, and which habits cost you the most. It reads Claude Code's own files on your computer, keeps an
 archive of the numbers (never the text) that outlives Claude Code's cleanup of old sessions, and judges your habits by
-rules, without spending a token. The same screens open in an interactive window, on one HTML page and inside Claude
-Code as `/ccstat`. It comes with [ccs](../README.md): install ccs and run `ccs stat`.
+rules, without spending a token. `ccs stat` shows it all in one window, a tab for each screen; the same screens print
+into a pipe, go on one HTML page and show inside Claude Code as `/ccstat`. It comes with [ccs](../README.md): install
+ccs and run `ccs stat`.
 
-![ccs stat in a terminal: the main screen with the cost, sessions, tokens, code, context and active days of the last 30 days, the cost per day, a year of activity, the top projects, models, limits and the verdict of the habit checks; then ccs stat habits with strengths and opportunities, ccs stat code with lines added and removed per day, ccs stat context, ccs stat time with a calendar of the year, and ccs stat models](../demo/stat/ccs-stat.svg)
+![ccs stat in a terminal: one window with a tab for each screen. The Overview tab with the cost, sessions, tokens, code, context and active days of the last 30 days, the cost per day, a year of activity, the top projects, models, limits and the verdict of the habit checks; then the Habits tab with strengths and opportunities, the Projects tab and a project opened from it, and the Models, Time and Code tabs](../demo/stat/ccs-stat.svg)
 
 ## Install and upgrade
 
@@ -16,49 +17,57 @@ more than the session list does. `ccs stat update` installs the latest ccs over 
 the install command does (`Upgraded ccs 0.5.0 -> 0.6.0`); [Upgrade](../README.md#upgrade) lists the other ways.
 `ccs stat --version` shows the version you have.
 
-`ccs stat tui`, the interactive window, also needs [Textual](https://github.com/Textualize/textual), which the other
-commands do not: [Interactive window](#interactive-window) shows how to install ccs with it. `ccs stat update` and the
-install script install ccs without the `tui` extra, so run that line again afterwards. If you added
-[`/ccstat`](#ccstat-in-claude-code) to Claude Code, `ccs stat claude-command` says whether it needs
-`ccs stat claude-command install` again.
+If you added [`/ccstat`](#ccstat-in-claude-code) to Claude Code, `ccs stat claude-command` says after an upgrade
+whether it needs `ccs stat claude-command install` again.
 
 ## Usage
 
 ```bash
-ccs stat                             # the last 30 days at a glance, and a year of activity
-ccs stat --period 90d --project api  # 90 days of the projects whose path contains "api"
-ccs stat habits                      # which habits cost you the most, and what to do
-ccs stat projects                    # a table of projects
-ccs stat project payments            # one project in detail
-ccs stat sessions --sort ctx         # the sessions that filled the context most
-ccs stat session 3f2a                # one session in detail, by the first characters of its id
-ccs stat code                        # lines added and removed per day
-ccs stat weekly --breakdown          # tokens and cost per week, and each model's cost
-ccs stat time --metric cost          # a calendar of the year by cost
-ccs stat limits                      # the 5-hour and weekly windows
-ccs stat html --open                 # every screen on one HTML page, in your browser
-ccs stat tui                         # the screens in one interactive window
-ccs stat sessions --json             # the same numbers, for a script
+ccs stat                             # everything in one window, a tab for each screen
+ccs stat --period 90d --project api  # the same for 90 days of the projects whose path contains "api"
+ccs stat --json                      # the overview's numbers, for a script
 ```
 
-| Command | Shows |
+In a terminal, `ccs stat` opens one window with a tab for each screen:
+
+| Tab | Shows |
 |---|---|
-| `ccs stat` | the main screen: tiles with trends against the previous period (cost, sessions and prompts, tokens, code, context, active days), cost per day, a calendar of the last 12 months, the top projects, models, spend by kind of token, the limits and the [verdict](#the-verdict) |
-| `ccs stat habits` | the [habit checks](#the-verdict) in four dimensions: the verdict, up to three strengths and three opportunities with what to do and the share of your usage each is about, the trend against the previous period, and every check in detail with its docs page |
-| `ccs stat projects` | each project: cost and share, sessions, cost per session, context, lines added and removed, files changed, cost in each of the last 12 weeks |
-| `ccs stat project NAME` | one project in detail, found by its name or part of it: cost, sessions, tokens, code and context, its cost per day, its costliest sessions, models, tools and the habit checks on it alone |
-| `ccs stat sessions` | the top 20 sessions by cost: start, project, title, model, time, prompts, cost, peak context, lines, and the share that subagents and workflows spent |
-| `ccs stat session ID` | one session in detail, found by the first characters of its id: cost per hour, tokens by kind, the main thread, subagents and workflows apart, tools, edits, compactions, and its cost against Claude Code's own |
-| `ccs stat code` | lines added and removed per day as bars on both sides of one axis, by project and by kind of agent, files created and edited, commits, pushes, pull requests, web pages fetched and the cost per 100 lines |
-| `ccs stat context` | the sessions' peak context in bins of their model's window, turns over 200K and 400K, compactions, each project's base context, cache hits of the main thread and the agents, and the cache rebuilt after breaks with its cost |
-| `ccs stat tools` | tool calls with their errors and denials, MCP servers, skills, subagent types, and workflow runs with their agents, tokens and cost |
-| `ccs stat models` | each model's cost, share and tokens, and its cost by kind of agent (main thread, subagents, workflows) and by effort |
+| Overview | tiles with trends against the previous period (cost, sessions and prompts, tokens, code, context, active days), cost per day, a calendar of the last 12 months, the top projects, models, spend by kind of token, the limits and the [verdict](#the-verdict) |
+| Habits | the [habit checks](#the-verdict) in four dimensions: the verdict, up to three strengths and three opportunities with what to do and the share of your usage each is about, the trend against the previous period, and every check in detail with its docs page |
+| Projects | each project: cost and share, sessions, cost per session, context, lines added and removed, files changed, cost in each of the last 12 weeks. Enter opens the project under the cursor: its cost, sessions, tokens, code and context, its cost per day, its costliest sessions, models, tools and the habit checks on it alone |
+| Models | each model's cost, share and tokens, and its cost by kind of agent (main thread, subagents, workflows) and by effort |
+| Time | a calendar of the last 12 months, prompts by weekday and hour, active days, streaks, the most active day, and the time Claude worked beside your active time |
+| Code | lines added and removed per day as bars on both sides of one axis, by project and by kind of agent, files created and edited, commits, pushes, pull requests, web pages fetched and the cost per 100 lines |
+| Tools | tool calls with their errors and denials, MCP servers, skills, subagent types, and workflow runs with their agents, tokens and cost |
+| Context | the sessions' peak context in bins of their model's window, turns over 200K and 400K, compactions, each project's base context, cache hits of the main thread and the agents, and the cache rebuilt after breaks with its cost |
+| Limits | how full the 5-hour and weekly windows ran each day, the requests refused because a window was full, and the 5-hour blocks with tokens, cost and burn rate |
+
+| Key | Does |
+|---|---|
+| left, right, or 1 to 9 | change the tab |
+| up, down, or k, j | move the cursor over the projects; on the other pages, scroll |
+| Enter | open the project under the cursor |
+| Esc | go back |
+| PgUp, PgDn, Home, End | scroll |
+| q | quit |
+
+Sessions have no tab, and a project's sessions open nothing: `ccs`, the session list, shows each session with its
+conversation. Each tab is drawn for the width of the window, and again when the window changes; with `--theme light`
+the window is light.
+
+### Printing a screen
+
+In a pipe, and inside Claude Code as [`/ccstat`](#ccstat-in-claude-code), there is no window: `ccs stat` prints the
+overview, as it does with `--json` or `--csv` in a terminal. A command prints one screen, for a script or for `/ccstat`:
+
+| Command | Prints |
+|---|---|
+| `ccs stat overview`, `habits`, `projects`, `models`, `time`, `code`, `tools`, `context`, `limits` | the screen of that tab |
+| `ccs stat project NAME` | one project, found by its name or part of it, as Enter opens it |
+| `ccs stat sessions`, `ccs stat session ID` | the costliest sessions, or one session found by the first characters of its id |
 | `ccs stat daily`, `weekly`, `monthly` | a table of each day, week or month with its tokens by kind and its cost: the last 30 days, 12 weeks or 12 months |
-| `ccs stat time` | a calendar of the last 12 months, prompts by weekday and hour, active days, streaks, the most active day, and the time Claude worked beside your active time |
-| `ccs stat limits` | how full the 5-hour and weekly windows ran each day, the requests refused because a window was full, and the 5-hour blocks with tokens, cost and burn rate |
 | `ccs stat verify` | each session's cost and lines against what Claude Code recorded itself, the spread of the ratios with the sessions far below it flagged, and a check against [ccusage](https://github.com/ccusage/ccusage) when it is installed |
 | `ccs stat html` | the screens on one HTML page, with charts that show each value on hover ([HTML report](#html-report)) |
-| `ccs stat tui` | the screens in one interactive window, where Enter opens a project or a session ([Interactive window](#interactive-window)) |
 | `ccs stat narrate` | a few paragraphs on the period, written by Claude through your Claude Code from aggregates alone ([/insights and narrate](#insights-and-narrate)) |
 | `ccs stat prices` | the price table behind every dollar figure; `ccs stat prices update` fetches newer prices ([Newer prices](#newer-prices)) |
 | `ccs stat record` | keeps a snapshot of the status line's JSON, read from stdin ([Limits history](#limits-history)) |
@@ -66,7 +75,7 @@ ccs stat sessions --json             # the same numbers, for a script
 | `ccs stat claude-command` | adds `/ccstat` to Claude Code (`install`), takes it away (`uninstall`) or says whether it is there (`status`) ([/ccstat in Claude Code](#ccstat-in-claude-code)) |
 | `ccs stat update` | installs the latest ccs, with its statistics ([Install and upgrade](#install-and-upgrade)) |
 
-Every command takes these flags:
+The window and every command take these flags:
 
 | Flag | Meaning |
 |---|---|
@@ -74,20 +83,20 @@ Every command takes these flags:
 | `--since`, `--until YYYY-MM-DD` | the first and the last day, both included |
 | `--project NAME` | only the projects named NAME or whose path contains it |
 | `--model MODEL` | only a model id or a family: `opus`, `sonnet`, `haiku`… |
-| `--json`, `--csv` | the screen's numbers as JSON, or its table as CSV (every screen but the main one and `prices`); `html` and `tui` take neither |
+| `--json`, `--csv` | print the screen's numbers as JSON, or its table as CSV (every screen but the overview and `prices`); `html` takes neither |
 | `--compact` | fit a terminal of 24 rows |
 | `--anonymize` | show project-a, project-b… and session-a… in place of project names, paths and titles, for screenshots and pages you share |
 | `--tz ZONE` | count days in this time zone, such as `Europe/Kyiv`, not the system's |
-| `--color auto\|always\|never`, `--theme auto\|dark\|light`, `--width N` | how it is drawn ([Colours](#colours)) |
+| `--theme auto\|dark\|light`, and for a printed screen `--color auto\|always\|never` and `--width N` | how it is drawn ([Colours](#colours)) |
 | `--refresh` | read every transcript again |
 
-`ccs stat`, `ccs stat time` and `ccs stat tui` take `--metric prompts|sessions|cost|tokens|hours|lines` for the calendar,
-and `ccs stat time` takes `--year 2026`. `ccs stat projects` and `ccs stat sessions` take `--sort` and `--top N`,
-`ccs stat verify` takes `--top N` and `--no-ccusage`, and `ccs stat daily`, `weekly` and `monthly` take `--breakdown` for
-each model's cost under each row. `ccs stat habits --insights` adds how Claude Code's `/insights` judged the sessions
-([/insights and narrate](#insights-and-narrate)). `--no-advice` leaves the verdict out of the main screen and of
-`ccs stat project`, and the strengths, opportunities and advice out of `ccs stat habits`, and out of their tabs in
-`ccs stat tui`. `ccs stat COMMAND --help` lists everything.
+`ccs stat` and `ccs stat time` take `--metric prompts|sessions|cost|tokens|hours|lines` for the calendar, and
+`ccs stat time` takes `--year 2026`. `ccs stat projects` and `ccs stat sessions` take `--sort` and `--top N`,
+`ccs stat verify` takes `--top N` and `--no-ccusage`, and `ccs stat daily`, `weekly` and `monthly` take `--breakdown`
+for each model's cost under each row. `ccs stat habits --insights` adds how Claude Code's `/insights` judged the
+sessions ([/insights and narrate](#insights-and-narrate)). `--no-advice` leaves the verdict out of the overview and of a
+project, and the strengths, opportunities and advice out of the habits, in the window as on a printed screen.
+`ccs stat COMMAND --help` lists everything.
 
 The first run reads all your transcripts, a few seconds for a few GB; after that, only the files that changed.
 
@@ -142,65 +151,49 @@ off, list them in `CCSTAT_MUTE`, as in `CCSTAT_MUTE=A3,D1 ccs stat`.
 
 ## Screens
 
-The screens fit terminals from 60 columns up, and `--compact` fits 24 rows. These are drawn from made-up data
-([`demo/stat/render_svg.py`](../demo/stat/render_svg.py)); the animation at the top is recorded from the same data in
-a terminal ([`demo/stat/record_gif.py`](../demo/stat/record_gif.py)), also as a [GIF](../demo/stat/ccs-stat.gif).
+The screens fit terminals from 60 columns up, and `--compact` fits 24 rows. These are the tabs, drawn from made-up
+data ([`demo/stat/render_svg.py`](../demo/stat/render_svg.py)); the animation at the top is recorded from the same data
+in a terminal ([`demo/stat/record_gif.py`](../demo/stat/record_gif.py)), also as a [GIF](../demo/stat/ccs-stat.gif).
 
-`ccs stat`: the last 30 days at a glance.
+**Overview**: the last 30 days at a glance.
 
-![ccs stat: tiles with the cost, sessions, tokens, code, context and active days of the last 30 days, the cost per day, a year of activity, the top projects, models, spend by kind of token, the limits and the verdict of the habit checks](../demo/stat/overview.svg)
+![The Overview tab: tiles with the cost, sessions, tokens, code, context and active days of the last 30 days, the cost per day, a year of activity, the top projects, models, spend by kind of token, the limits and the verdict of the habit checks](../demo/stat/overview.svg)
 
-`ccs stat habits`: the verdict, strengths, opportunities and every check.
+**Habits**: the verdict, strengths, opportunities and every check.
 
-![ccs stat habits: the verdict in four dimensions, three strengths, three opportunities with what to do and the docs page, the trend against the previous period, the 15 checks in detail and two figures for information](../demo/stat/habits.svg)
+![The Habits tab: the verdict in four dimensions, three strengths, three opportunities with what to do and the docs page, the trend against the previous period, the 15 checks in detail and two figures for information](../demo/stat/habits.svg)
 
-`ccs stat projects`: what each project cost and what was done in it.
+**Projects**: what each project cost and what was done in it.
 
-![ccs stat projects: a table of projects with cost, share, sessions, cost per session, context, lines added and removed, files and a 12-week trend](../demo/stat/projects.svg)
+![The Projects tab: a table of projects with cost, share, sessions, cost per session, context, lines added and removed, files and a 12-week trend](../demo/stat/projects.svg)
 
-`ccs stat project payments`: one project in detail.
+A project opened from it with Enter, here payments-api.
 
-![ccs stat project payments: the payments-api project's cost and share, sessions, tokens, code and context, its cost per day, its costliest sessions with their ids, its models and tools, and the verdict of the habit checks on it alone](../demo/stat/project.svg)
+![A project in detail: the payments-api project's cost and share, sessions, tokens, code and context, its cost per day, its costliest sessions with their ids, its models and tools, and the verdict of the habit checks on it alone](../demo/stat/project.svg)
 
-`ccs stat sessions`: the sessions that cost the most.
+**Models**: what each model cost, by kind of agent and by effort.
 
-![ccs stat sessions: the top 20 sessions by cost with start, project, title, model, time, prompts, cost, context, lines and the share of agents](../demo/stat/sessions.svg)
+![The Models tab: each model's cost, share, tokens and split between the main thread, subagents and workflows, then each model's cost by effort](../demo/stat/models.svg)
 
-`ccs stat session ID`: one session in detail, here the first that `ccs stat sessions` lists.
+**Time**: a calendar of the year, prompts by weekday and hour, streaks.
 
-![ccs stat session: the costliest session of the month with its id, time, cost, tokens, context and code, its cost and lines against Claude Code's own record, its cost per hour, the main thread and its subagent apart, its spend by kind of token and its tool calls](../demo/stat/session.svg)
+![The Time tab: active days, streaks, the most active day and the time Claude worked; a calendar of the last 12 months, blank before the data starts; prompts by weekday and hour](../demo/stat/time.svg)
 
-`ccs stat code`: the lines Claude added and removed.
+**Code**: the lines Claude added and removed.
 
-![ccs stat code: lines added and removed per day as bars on both sides of one axis, the share of the main thread, subagents and workflows, commits, pushes and pull requests, web pages fetched, and lines by project](../demo/stat/code.svg)
+![The Code tab: lines added and removed per day as bars on both sides of one axis, the share of the main thread, subagents and workflows, commits, pushes and pull requests, web pages fetched, and lines by project](../demo/stat/code.svg)
 
-`ccs stat context`: how full the context ran and how well the cache held.
+**Tools**: tool calls, their errors, MCP servers, agents and workflows.
 
-![ccs stat context: turns, long turns, compactions, cache hits and rebuilds after breaks, the sessions' peak context in bins of 10 % of the window, and each project's base context](../demo/stat/context.svg)
+![The Tools tab: calls, errors, error rate and denials per tool and per MCP server, skills, subagent types, and workflow runs with their agents, tokens and cost](../demo/stat/tools.svg)
 
-`ccs stat tools`: tool calls, their errors, MCP servers, agents and workflows.
+**Context**: how full the context ran and how well the cache held.
 
-![ccs stat tools: calls, errors, error rate and denials per tool and per MCP server, skills, subagent types, and workflow runs with their agents, tokens and cost](../demo/stat/tools.svg)
+![The Context tab: turns, long turns, compactions, cache hits and rebuilds after breaks, the sessions' peak context in bins of 10 % of the window, and each project's base context](../demo/stat/context.svg)
 
-`ccs stat models`: what each model cost, by kind of agent and by effort.
+**Limits**: the 5-hour and weekly windows, refused requests and 5-hour blocks.
 
-![ccs stat models: each model's cost, share, tokens and split between the main thread, subagents and workflows, then each model's cost by effort](../demo/stat/models.svg)
-
-`ccs stat daily`: tokens and cost per day (`weekly` and `monthly` per week and month).
-
-![ccs stat daily: a table of the last 30 days with input, output, cache write, cache read and total tokens and the cost of each day, and the total](../demo/stat/daily.svg)
-
-`ccs stat time`: a calendar of the year, prompts by weekday and hour, streaks.
-
-![ccs stat time: active days, streaks, the most active day and the time Claude worked; a calendar of the last 12 months, blank before the data starts; prompts by weekday and hour](../demo/stat/time.svg)
-
-`ccs stat limits`: the 5-hour and weekly windows, refused requests and 5-hour blocks.
-
-![ccs stat limits: the highest use of the 5-hour and weekly windows each day, the requests refused because a window was full, and the newest 5-hour blocks with tokens, cost and burn rate](../demo/stat/limits.svg)
-
-`ccs stat verify`: each session's cost and lines against what Claude Code recorded itself.
-
-![ccs stat verify: ccs stat's cost as a share of Claude Code's own over 42 sessions, the median and spread of the ratios, the lines that match, the ratios in six bins, and the two sessions flagged below 0.85](../demo/stat/verify.svg)
+![The Limits tab: the highest use of the 5-hour and weekly windows each day, the requests refused because a window was full, and the newest 5-hour blocks with tokens, cost and burn rate](../demo/stat/limits.svg)
 
 ## HTML report
 
@@ -224,35 +217,6 @@ one.
 It is one file with no script, font, image or link out, and its Content-Security-Policy blocks every request, so
 opening it sends nothing anywhere. It does show your project names, session titles and session ids: for a page you
 share, `--anonymize` puts project-a, project-b… and session-a… in place of the names and titles.
-
-## Interactive window
-
-`ccs stat tui` opens the screens in one window of your terminal, a tab each: Overview, Projects, Sessions, Time, Code,
-Tools, Context, Habits and Limits. Each tab shows what the command of its name prints, drawn for the width of the
-window and drawn again when the window changes.
-
-| Key | Does |
-|---|---|
-| left, right, or 1 to 9 | change the tab |
-| up, down, or k, j | move the cursor on Projects, Sessions and the sessions of a project |
-| Enter | open the project under the cursor as `ccs stat project` shows it, or the session as `ccs stat session` does |
-| Esc | go back |
-| PgUp, PgDn, Home, End | scroll |
-| q | quit |
-
-It takes the common flags, and `--metric` and `--no-advice` as the main screen does; with `--theme light` the window
-is light. `--width` and `--color` do not apply, and `--json` and `--csv` belong to the other commands. It needs a
-terminal: in a pipe it says so and exits 1.
-
-The window is drawn by [Textual](https://github.com/Textualize/textual), which the other commands do not need, so it
-comes with an extra, `tui`. Install ccs with it:
-
-```bash
-uv tool install --force 'claude-code-sessions-cli[tui] @ https://github.com/linnykoleh/claude-code-sessions/archive/refs/heads/main.tar.gz'
-```
-
-Without it, `ccs stat tui` prints this line and exits 1. `ccs stat update` and the install script install ccs without
-the extra, so run the line again after an update.
 
 ## /ccstat in Claude Code
 
@@ -550,9 +514,6 @@ leaves its three files in Claude Code's folder.
 - **The colours suit the other background.** Your terminal neither sets `COLORFGBG` nor answers the question about
   its background, or you work over SSH, where `ccs stat` does not ask: pass `--theme light` (or `dark`), or set
   `COLORFGBG='0;15'` for a light background.
-- **`ccs stat tui` says it needs Textual.** Install ccs with the `tui` extra
-  ([Interactive window](#interactive-window)). `ccs stat update` installs it without the extra, so run that line again
-  after an update.
 - **`/ccstat` is missing in a session.** A session that was open before `ccs stat claude-command install` needs
   `/reload-plugins` once. `ccs stat claude-command` says whether `/ccstat` is installed and which `ccs stat` it runs.
 - **`ccs stat narrate` says `claude` is not on PATH.** narrate runs Claude Code's `claude` command, so it needs it on
@@ -575,7 +536,7 @@ uv run python scripts/check_prices.py    # prices.json against Anthropic's prici
 
 The code is in `src/ccs/stat/`: `ingest/` reads the transcripts and Claude Code's other files into the archive,
 `pricing/` holds the price table, `metrics/` computes the numbers and the checks, `render/` draws the screens and
-the HTML page, `tui/` the interactive window, and `commands/` has one module per command. Its tests are in
+the HTML page, `tui/` the window of `ccs stat`, and `commands/` has one module per command. Its tests are in
 `tests/stat/`; they build their Claude Code folders from `tests/stat/builders.py` and never read yours.
 `tests/stat/claude_command.test.ts` tests the module of `/ccstat` under `claude plugin test`: pytest runs it when
 `claude` (Claude Code 2.1.334 or later) is on PATH and skips it otherwise. ruff checks this code alone.
