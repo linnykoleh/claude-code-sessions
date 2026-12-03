@@ -35,6 +35,7 @@ from ..ingest.tools import EDIT_TOOLS
 from ..render.fmt import fmt_pct, fmt_usd
 from . import limits
 from .aggregate import Money, token_totals, total_cost
+from .context import cache_rebuilds
 
 if TYPE_CHECKING:
     from .dataset import Dataset, Msg, Tool
@@ -51,7 +52,6 @@ Rule = Mapping[str, Any]  # a check's table in checks.toml
 _SEVERITY = {"good": 0, "watch": 1, "fix": 2}
 _BOUNDS: dict[str, Callable[[float, float], bool]] = {
     "below": operator.lt, "at_most": operator.le, "above": operator.gt, "at_least": operator.ge}
-_PER_MILLION = 1_000_000
 
 
 @dataclass(frozen=True)
@@ -329,36 +329,20 @@ def _cache_hits(facts: _Facts, rule: Rule) -> _Finding:
 
 def _cache_rebuilds(facts: _Facts, rule: Rule) -> _Finding:
     """A2: what the threads paid to write their cache again after a pause longer than the TTL their request asked
-    for, as a share of the main thread's cost. A thread is a session's main thread or one of its agents, each timed
-    on its own, so a reply in one never cuts the pause of another short. A request that names no TTL keeps
-    rule['ttl'] in the main thread and rule['agent_ttl'] in an agent. A request after such a pause that read less
-    than rule['cold'] of its input from the cache rebuilt it, at its write rates less its read rate. Every thread
-    is judged, so a good result is about all of the usage."""
+    for, as a share of the main thread's cost. context.cache_rebuilds finds the rebuilds with this rule, for this
+    check and for `ccstat context` alike: each thread, a session's main thread or one of its agents, timed on its
+    own; a request that names no TTL keeps rule['ttl'] in the main thread and rule['agent_ttl'] in an agent; one
+    after such a pause that read less than rule['cold'] of its input from the cache rebuilt it, at its write rates
+    less its read rate. N/A when the main thread cost nothing. Every thread is judged, so a good result is about all
+    of the usage."""
     if not facts.enough_sessions(rule):
         return _not_enough("A2", rule)
-    main_cost = sum(m.cost for m in facts.ds.msgs if m.agent_kind == "main")
-    if main_cost <= 0:
+    rebuilt = cache_rebuilds(facts.ds.msgs, facts.ds.prices, rule)
+    if rebuilt.share is None:
         return _not_enough("A2", rule)
-    last: dict[tuple[str, str | None], float] = {}
-    rebuilt, times = 0.0, 0
-    for m in facts.ds.msgs:  # in time order
-        if m.is_extra:  # an extra iteration belongs to the request before it
-            continue
-        thread = (m.session_id, m.agent_id)  # the main thread has no agent id
-        before, last[thread] = last.get(thread), m.ts
-        prompt = m.input + m.cw5 + m.cw1h + m.read
-        ttl = m.cache_ttl or (rule["ttl"] if m.agent_kind == "main" else rule["agent_ttl"])
-        if before is None or not prompt or m.ts - before <= ttl or m.read / prompt >= rule["cold"]:
-            continue
-        times += 1
-        rates = facts.ds.prices.rates_for(m.model, speed=m.speed, prompt_tokens=prompt)
-        if rates is not None:
-            rebuilt += (m.cw5 * (rates.cache_write_5m - rates.cache_read)
-                        + m.cw1h * (rates.cache_write_1h - rates.cache_read)) / _PER_MILLION
-    found = rebuilt / main_cost
-    shown, text = _share(found)
-    return _judged("A2", rule, _status(shown, rule), text, short=facts.share(rebuilt), scope=1.0,
-                   repeats=times)
+    shown, text = _share(rebuilt.share)
+    return _judged("A2", rule, _status(shown, rule), text, short=facts.share(rebuilt.cost.usd), scope=1.0,
+                   repeats=rebuilt.times)
 
 
 _CHECKS: dict[str, Callable[[_Facts, Rule], _Finding]] = {
