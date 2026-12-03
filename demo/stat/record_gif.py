@@ -57,12 +57,12 @@ WAIT = 30.0  # seconds at most for a command to finish
 CELL_W, CELL_H, FONT = 8.4, 18, 14
 GAP = 2  # pixels left blank on top of a cell's block or background, so that rows read apart, as lines of text do
 PAD, BAR = 16, 30  # around the screen; the bar with the three dots on top
-# The background that the window's dark theme paints, so that the window needs no rectangles of its own background
-# (they would show the gaps between rows on its empty lines); the text colour of rich's SVG theme.
-BG, FG = "#121212", "#c5c8c6"
+# The terminal's background and text, and its 16 colours, as the demo of ccs (demo/record.py) draws them: the window
+# paints no background of its own and takes these, as it takes those of the terminal it runs in.
+BG, FG = "#1e1f29", "#d6d6d6"
 FONTS = "Menlo, Monaco, 'DejaVu Sans Mono', Consolas, monospace"
-ANSI16 = ["#000000", "#cd3131", "#0dbc79", "#e5e510", "#2472c8", "#bc3fbc", "#11a8cd", "#e5e5e5",
-          "#666666", "#f14c4c", "#23d18b", "#f5f543", "#3b8eea", "#d670d6", "#29b8db", "#ffffff"]
+ANSI16 = ["#1e1f29", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#d6d6d6",
+          "#5c6370", "#ff7a85", "#b5e890", "#ffd88a", "#7cc3ff", "#e39cf5", "#6fd6e3", "#ffffff"]
 SGR = re.compile(r"\x1b\[([0-9;]*)m")
 LEFT = "▏▎▍▌▋▊▉█"  # 1 to 8 eighths of a cell, filled from the left
 LOWER = "▁▂▃▄▅▆▇"  # 1 to 7 eighths of a cell, filled from the bottom

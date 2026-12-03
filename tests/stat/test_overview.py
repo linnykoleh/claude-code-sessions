@@ -490,8 +490,8 @@ def test_the_themes_change_the_colours_and_nothing_else(demo):
                for a, b in zip(row, plain_row, strict=True) if a != b}
     assert {a for a, _ in changed} == {"■"} and {b for _, b in changed} <= set("░▒▓█")
     assert "\x1b[" in dark and dark != light
-    assert "38;2;132;185;243" in light  # #84b9f3, the light calendar's lowest level
-    assert "38;2;27;100;190" in dark  # #1b64be, the dark calendar's lowest level
+    assert "38;2;153;201;255" in light  # #99c9ff, the light calendar's lowest level
+    assert "38;2;10;94;194" in dark  # #0a5ec2, the dark calendar's lowest level
 
 
 def test_the_cost_per_active_day_heads_the_daily_chart_with_its_partial_flag(archive):

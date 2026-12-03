@@ -338,7 +338,7 @@ def test_removed_lines_grow_left_of_the_axis_and_added_lines_right_on_one_scale(
 
 
 def test_a_removed_bar_ends_in_reverse_video_for_eighths_of_a_cell():
-    red = "38;2;248;81;73"  # the dark theme's removed colour
+    red = "38;2;255;69;58"  # the dark theme's removed colour, #ff453a
     shown = bar_text(bar(8, 3, 2), color="always")
 
     # Half a cell filled from the right: the left half block in reverse video, so its right half shows the colour.

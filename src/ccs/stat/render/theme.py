@@ -1,10 +1,12 @@
 """Colours: a dark and a light theme, chosen by --theme or, for 'auto', by the terminal's background: COLORFGBG when
 the terminal sets it, else the colour the terminal answers to OSC 11, and dark when neither says.
 
-The palettes passed the dataviz skill's validator (docs/research/2026-12-02-viz.md §3): one categorical set for
-both backgrounds, a blue heat ramp that flips with the background, and fixed status colours. Lines added and
-removed take GitHub's diff green and red, so they never read as a status. Text keeps the terminal's own colour
-('default'), so a wrong guess about the background never makes text unreadable; only the marks are coloured."""
+The colours are Apple's system colours, as ccs's list takes Apple's system blue for the row under the cursor: blue
+for the accent and a heat ramp of it that flips with the background, one categorical set for both backgrounds
+(blue, orange, teal, purple, pink, green), green, yellow and red for the statuses, and Apple's grays for what is
+secondary. Lines added and removed take the green and red of the appearance, the light one's darker, as Apple's
+higher-contrast variants are. Text keeps the terminal's own colour ('default'), and no screen paints a background,
+so the screens sit on the terminal's own; only the marks are coloured."""
 
 from __future__ import annotations
 
@@ -15,8 +17,11 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
-CATEGORICAL = ("#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23")
-STATUS: Mapping[str, str] = MappingProxyType({"good": "#0aac23", "watch": "#fbb315", "fix": "#dc3c3d", "na": "#8c8c8c"})
+# Apple's system blue, orange, teal, purple, pink and green: each reads on a dark and on a light background
+CATEGORICAL = ("#0a84ff", "#ff9f0a", "#30b0c7", "#bf5af2", "#ff375f", "#34c759")
+# Apple's system green, yellow, red and gray. Yellow, not orange, for watch: in 16 colours orange would become the
+# red of fix, and the four keep four colours there (render.widgets.Badge).
+STATUS: Mapping[str, str] = MappingProxyType({"good": "#34c759", "watch": "#ffcc00", "fix": "#ff3b30", "na": "#8e8e93"})
 # A terminal's reply to OSC 11: 'ESC ] 11 ; rgb:RRRR/GGGG/BBBB' ended by BEL or ST, each part of 1 to 4 hex digits
 # as X11 writes colours; some terminals give an alpha part too ('rgba:RRRR/GGGG/BBBB/AAAA').
 OSC11_REPLY = re.compile(r"\x1b\]11;rgba?:([0-9a-f]{1,4})/([0-9a-f]{1,4})/([0-9a-f]{1,4})(?:/[0-9a-f]{1,4})?"
@@ -44,8 +49,8 @@ class Theme:
     watch: str
     fix: str
     na: str
-    added: str  # lines added: GitHub's diff green, never the status green
-    removed: str  # lines removed: GitHub's diff red, never the status red
+    added: str  # lines added: the appearance's green
+    removed: str  # lines removed: the appearance's red
     family: Mapping[str, str] = field(hash=False)  # model family → colour; anything else takes family["other"]
 
 
@@ -60,35 +65,35 @@ def _families(other: str) -> Mapping[str, str]:
 DARK = Theme(
     name="dark",
     text="default",
-    muted="#9c9c9c",
-    accent="#338ced",
-    grid="#474747",
-    heat=("#383838", "#1b64be", "#338ced", "#84b9f3", "#cce3fd"),
+    muted="#98989d",  # systemGray
+    accent="#0a84ff",  # systemBlue
+    grid="#48484a",  # systemGray3
+    heat=("#3a3a3c", "#0a5ec2", "#0a84ff", "#5eb1ff", "#b8dcff"),
     categorical=CATEGORICAL,
     good=STATUS["good"],
     watch=STATUS["watch"],
     fix=STATUS["fix"],
     na=STATUS["na"],
-    added="#3fb950",
-    removed="#f85149",
-    family=_families("#9c9c9c"),
+    added="#30d158",  # systemGreen
+    removed="#ff453a",  # systemRed
+    family=_families("#98989d"),
 )
 
 LIGHT = Theme(
     name="light",
     text="default",
-    muted="#666666",
-    accent="#338ced",
-    grid="#c2c2c2",
-    heat=("#efefef", "#84b9f3", "#338ced", "#1b64be", "#0e3d7e"),
+    muted="#6e6e73",  # Apple's secondary gray on white
+    accent="#007aff",  # systemBlue
+    grid="#c7c7cc",  # systemGray4
+    heat=("#e5e5ea", "#99c9ff", "#409cff", "#007aff", "#0050a8"),
     categorical=CATEGORICAL,
     good=STATUS["good"],
     watch=STATUS["watch"],
     fix=STATUS["fix"],
     na=STATUS["na"],
-    added="#2da44e",
-    removed="#cf222e",
-    family=_families("#666666"),
+    added="#248a3d",  # systemGreen, higher contrast
+    removed="#d70015",  # systemRed, higher contrast
+    family=_families("#6e6e73"),
 )
 
 THEMES: Mapping[str, Theme] = MappingProxyType({"dark": DARK, "light": LIGHT})

@@ -73,18 +73,19 @@ def test_theme_auto_reads_colorfgbg_and_defaults_to_dark():
         get_theme("blue")
 
     dark, light = get_theme("dark"), get_theme("light")
-    assert dark.heat == ("#383838", "#1b64be", "#338ced", "#84b9f3", "#cce3fd")
-    assert light.heat == ("#efefef", "#84b9f3", "#338ced", "#1b64be", "#0e3d7e")
-    assert dark.categorical == light.categorical == ("#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23")
+    assert (dark.accent, light.accent) == ("#0a84ff", "#007aff")  # Apple's system blue, as ccs's list takes it
+    assert dark.heat == ("#3a3a3c", "#0a5ec2", "#0a84ff", "#5eb1ff", "#b8dcff")
+    assert light.heat == ("#e5e5ea", "#99c9ff", "#409cff", "#007aff", "#0050a8")
+    assert dark.categorical == light.categorical == ("#0a84ff", "#ff9f0a", "#30b0c7", "#bf5af2", "#ff375f", "#34c759")
     for theme in (dark, light):
-        assert (theme.good, theme.watch, theme.fix) == ("#0aac23", "#fbb315", "#dc3c3d")
+        assert (theme.good, theme.watch, theme.fix, theme.na) == ("#34c759", "#ffcc00", "#ff3b30", "#8e8e93")
         assert set(theme.family) == {"opus", "sonnet", "haiku", "fable", "mythos", "other"}
         assert [theme.family[f] for f in ("opus", "sonnet", "haiku")] == list(theme.categorical[:3])
 
 
-def test_lines_added_and_removed_take_diff_colours_not_status_colours():
+def test_lines_added_and_removed_take_the_appearances_green_and_red_not_status_colours():
     dark, light = get_theme("dark"), get_theme("light")
-    assert (dark.added, dark.removed) == ("#3fb950", "#f85149")
-    assert (light.added, light.removed) == ("#2da44e", "#cf222e")
+    assert (dark.added, dark.removed) == ("#30d158", "#ff453a")
+    assert (light.added, light.removed) == ("#248a3d", "#d70015")  # the higher-contrast ones, on white
     for theme in (dark, light):
         assert {theme.added, theme.removed}.isdisjoint({theme.good, theme.watch, theme.fix, theme.na})

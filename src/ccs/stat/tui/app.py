@@ -18,11 +18,13 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from typing import TYPE_CHECKING, ClassVar
 
-from rich.console import Group, RenderableType
+from rich.console import Console, ConsoleOptions, Group, RenderableType, RenderResult
+from rich.measure import Measurement
+from rich.segment import Segment
 from rich.style import Style
 from rich.table import Table
 from rich.text import Text
@@ -31,6 +33,8 @@ from textual.binding import Binding, BindingType
 from textual.containers import VerticalScroll
 from textual.geometry import Region
 from textual.screen import Screen
+from textual.theme import BUILTIN_THEMES
+from textual.theme import Theme as WindowTheme
 from textual.widgets import Footer, Static, TabbedContent, TabPane
 
 from ..commands import overview as overview_command
@@ -78,6 +82,7 @@ if TYPE_CHECKING:
 
 TABS = ("overview", "habits", "projects", "models", "time", "code", "tools", "context", "limits")
 CURSOR_KEY = "ccstat-cursor"  # marks the cursor's row, to find the line it is drawn on
+SELECTED_TEXT = "#ffffff"  # the text of the cursor's row, on the accent's band, as ccs's list draws it
 
 
 @dataclass(frozen=True)
@@ -106,9 +111,9 @@ class Pages:
 
     @property
     def cursor(self) -> Style:
-        """The cursor's row: on the colour of the grid, which suits the background as the screens' colours do, and
-        keeps the colours of the row's marks."""
-        return Style(bgcolor=self.theme.grid, meta={CURSOR_KEY: True})
+        """The cursor's row, as ccs's list and macOS draw the row under the cursor: a band of the accent, Apple's
+        system blue, with all its text white (the row's cells lose their own colours: _Plain)."""
+        return Style(bgcolor=self.theme.accent, color=SELECTED_TEXT, meta={CURSOR_KEY: True})
 
     def _dataset(self, period: Period) -> Dataset:
         """The facts of `period`, read once for every page that shows it."""
@@ -236,7 +241,11 @@ class PageView(VerticalScroll, inherit_bindings=False):
         rows = 0 if table is None else min(len(table.rows), len(page.opens))
         if rows:
             self.cursor = min(self.cursor, rows - 1)
-            table.rows[self.cursor].style = self._cursor_style  # a new table each time it is drawn: no one shares it
+            # a new table each time it is drawn, which no one shares: its cursor's row can be changed in place
+            table.rows[self.cursor].style = self._cursor_style
+            for column in table.columns:
+                if self.cursor < len(column._cells):
+                    column._cells[self.cursor] = _Plain(column._cells[self.cursor])
             self.call_after_refresh(self._show_cursor)
         offered = bool(rows) != bool(self.rows)  # Enter comes or goes (check_action)
         self.rows, self.drawn, self.drawn_width = rows, drawn, width
@@ -278,6 +287,22 @@ class PageView(VerticalScroll, inherit_bindings=False):
             self.app.bell()
         else:
             self.app.push_screen(DetailScreen(PageView(opens, self._cursor_style)))
+
+
+class _Plain:
+    """A cell of the cursor's row without colours of its own, so that the row's style, white on the accent's band,
+    is all that colours it, as fzf's `strip` does for ccs's list."""
+
+    def __init__(self, cell: RenderableType) -> None:
+        self.cell = cell
+
+    def __rich_measure__(self, console: Console, options: ConsoleOptions) -> Measurement:
+        return Measurement.get(console, options, self.cell)
+
+    def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
+        lines = console.render_lines(self.cell, options, pad=False, new_lines=True)
+        for line in lines:
+            yield from Segment.remove_color(line)
 
 
 def _first_table(renderable: RenderableType) -> Table | None:
@@ -340,8 +365,9 @@ class DetailScreen(Screen[None]):
 
 
 class CcstatApp(App[None]):
-    """The window: the tabs, with the pages opened from them on top. Textual's theme follows the screens' own, dark
-    or light, so their colours suit the background they are drawn on."""
+    """The window: the tabs, with the pages opened from them on top. It paints no background and keeps the terminal's
+    own colours (ansi_color, Textual's ANSI theme of the screens' appearance), as ccs's list does; the tabs and the
+    footer take the screens' accent, Apple's system blue."""
 
     TITLE = "ccs stat"
     ENABLE_COMMAND_PALETTE = False
@@ -349,14 +375,30 @@ class CcstatApp(App[None]):
     TabbedContent, TabbedContent > ContentSwitcher, TabPane {
         height: 1fr;
     }
+    /* the keys in the footer and the bar under the active tab in the accent, as ccs's list marks the row under its
+       cursor, where Textual's ANSI theme would take magenta and white */
+    FooterKey .footer-key--key {
+        color: $accent;
+    }
+    Underline > .underline--bar {
+        color: $accent;
+    }
     """
 
     def __init__(self, pages: Pages) -> None:
-        super().__init__()
+        super().__init__(ansi_color=True)
         self.pages = pages
 
     def get_default_screen(self) -> Screen[None]:
         return TabsScreen(self.pages)
 
     def on_mount(self) -> None:
-        self.theme = f"textual-{self.pages.theme.name}"
+        self.register_theme(window_theme(self.pages.theme))
+        self.theme = window_theme(self.pages.theme).name
+
+
+def window_theme(theme: Theme) -> WindowTheme:
+    """Textual's ANSI theme of the appearance, which leaves the background and the text to the terminal, with the
+    screens' accent for what Textual highlights: the active tab, the keys in the footer."""
+    base = BUILTIN_THEMES[f"ansi-{theme.name}"]
+    return replace(base, name=f"ccs-stat-{theme.name}", primary=theme.accent, accent=theme.accent)

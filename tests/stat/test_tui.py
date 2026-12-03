@@ -116,12 +116,21 @@ def text(view: PageView) -> str:
 
 
 def cursor_lines(view: PageView) -> list[int]:
-    """The lines of the page drawn on the colour of the dark theme's grid: the cursor's row."""
+    """The lines of the page drawn on the dark theme's accent: the cursor's row, a band of Apple's system blue."""
     console = Console(width=view.drawn_width, color_system="truecolor", file=io.StringIO())
     lines = console.render_lines(view.drawn, console.options, pad=False)
-    grid = Color.parse(DARK.grid)
-    return [y for y, line in enumerate(lines) if any(part.style is not None and part.style.bgcolor == grid
+    band = Color.parse(DARK.accent)
+    return [y for y, line in enumerate(lines) if any(part.style is not None and part.style.bgcolor == band
                                                      for part in line)]
+
+
+def cursor_colours(view: PageView) -> set[str]:
+    """The colours of the text on the cursor's row: white alone, as ccs's list draws the row under its cursor."""
+    console = Console(width=view.drawn_width, color_system="truecolor", file=io.StringIO())
+    lines = console.render_lines(view.drawn, console.options, pad=False)
+    band = Color.parse(DARK.accent)
+    return {part.style.color.name for line in lines for part in line
+            if part.text.strip() and part.style is not None and part.style.bgcolor == band and part.style.color}
 
 
 def offered(app: CcstatApp) -> list[str]:
@@ -236,7 +245,7 @@ def test_left_and_right_go_through_the_tabs_q_does_nothing_and_esc_quits(tui):
 
 
 @pytest.mark.parametrize("theme", ["dark", "light"])
-def test_the_theme_of_the_screens_picks_textuals_theme_of_the_same_background(tui, theme):
+def test_the_window_keeps_the_terminals_colours_with_the_accent_of_the_screens(tui, theme):
     app = tui("--theme", theme)
     seen = []
 
@@ -244,7 +253,8 @@ def test_the_theme_of_the_screens_picks_textuals_theme_of_the_same_background(tu
         seen.append(app.theme)
 
     drive(app, scenario)
-    assert seen == [f"textual-{theme}"] and app.pages.theme.name == theme
+    assert seen == [f"ccs-stat-{theme}"] and app.pages.theme.name == theme
+    assert app.ansi_color and app.current_theme.background == "ansi_default"  # the terminal's own background
 
 
 def broken(pages: Pages) -> None:
@@ -325,6 +335,7 @@ def test_the_cursor_row_is_highlighted_kept_in_view_and_stops_at_the_ends(demo, 
         seen.append((view.cursor, cursor_lines(view)))
         top, height = view.scroll_y, view.scrollable_content_region.height
         assert top > 0 and top <= 3 + view.cursor < top + height  # scrolled, and the row is on the screen
+        assert cursor_colours(view) == {"#ffffff"}  # its +lines, −lines and bars lose their own colours there
 
     drive(app, scenario, size=(100, 8))  # a page of 5 lines, for 6 projects under a title, a header and its rule
     assert seen == [(0, [3]), (5, [3 + 5])]  # a row is the 4th line on: under the title, the header and its rule

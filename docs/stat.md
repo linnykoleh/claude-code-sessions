@@ -104,7 +104,9 @@ when the output is a terminal in colour: not with `--color never`, nor with `NO_
 no answer it takes the dark theme; `--theme light` or `--theme dark` decides.
 Over SSH (`SSH_CONNECTION` or `SSH_TTY` set) it does not ask, because the answer could arrive after the 100 ms and
 land on your prompt, so there it takes the dark theme unless `COLORFGBG` or `--theme` says otherwise. Text keeps your
-terminal's own colour, so only the marks change with the theme.
+terminal's own colour, and nothing paints a background, the window neither: it sits on your terminal's own, as the
+list of `ccs` does. The marks take Apple's system colours (blue, orange, teal, purple, pink, green, and green, yellow
+and red for the statuses), and the row under the cursor is a band of the system blue with white text, as in `ccs`.
 
 Colours are 24-bit when `COLORTERM` is `truecolor` or `24bit`, 256 when `TERM` ends in `256color` or `kitty`, and
 else the 16 standard ones. In 16 colours the four blues of a calendar would look alike, and with no colour at all (a

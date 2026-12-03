@@ -13,6 +13,9 @@ The statistics of your Claude Code usage, until now a separate tool named ccstat
   `ccs stat COMMAND` prints one screen, as ccstat's commands did: `habits`, `projects`, `project`, `code`, `context`,
   `tools`, `models`, `daily`, `weekly`, `monthly`, `time`, `limits`, `html`, `narrate`, `prices`, `record`,
   `sync`, `claude-command` and `update`. `ccs` alone still opens the session list, and `ccs --help` names `ccs stat`.
+- **The look of `ccs`**: the window paints no background and keeps the terminal's own colours, as the list of `ccs`
+  does; the row under the cursor is a band of Apple's system blue with white text, as there, and the keys and the
+  active tab are blue too. The screens, the window and the HTML page take Apple's system colours.
 - **`ccs stat html`** opens the page in your default browser as soon as it is written; `--no-open` only writes it
   (ccstat's `--open` is gone).
 - **No sessions in `ccs stat`**: `ccs` shows each session, so ccstat's `sessions` and `session` commands are gone, the
