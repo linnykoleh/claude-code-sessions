@@ -188,6 +188,10 @@ The screens fit terminals from 60 columns up, and `--compact` fits 24 rows. Thes
 
 ![ccstat projects: a table of projects with cost, share, sessions, cost per session, context, lines added and removed, files and a 12-week trend](demo/projects.svg)
 
+`ccstat project payments`: one project in detail.
+
+![ccstat project payments: the payments-api project's cost and share, sessions, tokens, code and context, its cost per day, its costliest sessions with their ids, its models and tools, and the verdict of the habit checks on it alone](demo/project.svg)
+
 `ccstat sessions`: the sessions that cost the most.
 
 ![ccstat sessions: the top 20 sessions by cost with start, project, title, model, time, prompts, cost, context, lines and the share of agents](demo/sessions.svg)

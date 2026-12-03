@@ -37,6 +37,7 @@ SCREENS = {
     "overview": [],
     "habits": ["habits"],
     "projects": ["projects"],
+    "project": ["project", "payments"],
     "sessions": ["sessions"],
     "code": ["code"],
     "context": ["context"],
