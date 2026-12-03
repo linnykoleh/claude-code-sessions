@@ -15,6 +15,7 @@ from ccstat.render.fmt import (
     fmt_int,
     fmt_metric,
     fmt_pct,
+    fmt_share,
     fmt_tokens,
     fmt_usd,
 )
@@ -78,6 +79,11 @@ CASES = [
     (fmt_pct, (0.7123,), {"digits": 1}, "71.2%"),
     (fmt_pct, (None,), {}, "n/a"),
     (fmt_pct, (math.nan,), {}, "n/a"),
+    # a part's share of a whole: one above zero never reads as none
+    (fmt_share, (0.61,), {}, "61%"),
+    (fmt_share, (0.004,), {}, "<1%"),
+    (fmt_share, (0.0,), {}, "0%"),
+    (fmt_share, (None,), {}, "n/a"),
     # durations: hours and minutes, minutes, seconds
     (fmt_duration, (3 * 3600 + 12 * 60,), {}, "3h12"),
     (fmt_duration, (3 * 3600 + 12 * 60 + 45,), {}, "3h12"),

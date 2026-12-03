@@ -39,7 +39,7 @@ from ccstat.metrics.period import Period, parse_period
 from ccstat.metrics.tools import build_tools
 from ccstat.pricing import PriceTable
 from ccstat.render.fmt import fmt_tokens
-from ccstat.render.screens.overview import FINDING_WIDTH
+from ccstat.render.verdict import FINDING_WIDTH
 
 NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
 PERIOD = parse_period(period="28d", since=None, until=None, now=NOW, tz=UTC, data_start=None)  # Nov 5 – Dec 2

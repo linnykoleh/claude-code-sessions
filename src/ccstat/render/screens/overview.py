@@ -30,10 +30,11 @@ from rich.text import Text
 
 from ...metrics.checks import DIMENSIONS
 from ...metrics.overview import CAPTION, TREND_KEYS
-from ..fmt import DASH, fmt_count, fmt_day, fmt_delta, fmt_int, fmt_metric, fmt_pct, fmt_usd
+from ..fmt import DASH, fmt_count, fmt_day, fmt_delta, fmt_int, fmt_metric, fmt_pct, fmt_share, fmt_usd
 from ..table import Column, fit_columns, layout_table, lines_columns
 from ..theme import STATUS
-from ..widgets import BADGES, ROW_LABEL, SQUARE, ZERO, Badge, Bar, CalendarHeatmap, ColumnChart, Sparkline, Tile
+from ..verdict import results_table
+from ..widgets import BADGES, ROW_LABEL, SQUARE, ZERO, Bar, CalendarHeatmap, ColumnChart, Sparkline, Tile
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -61,9 +62,6 @@ TREND_WEEKS = 12
 HOT_CONTEXT = 0.8  # a project whose p90 peak context reaches this share of the window gets a '!'
 MIN_BARS = 12  # the cells a row of shares needs for its bars; with fewer, the shares stand alone
 GAP = "   "  # between the parts of a row of shares
-BADGE_WIDTH = 7  # '▲ WATCH'
-FINDING_WIDTH = 36  # at most, for what a check found
-MIN_ADVICE = 12  # a result's advice is left out when fewer cells are left for it
 TOKEN_SLOTS = {"input": 0, "output": 1, "cache write": 2, "cache read": 3}  # each kind's categorical colour
 PER_DAY = {"prompts": "prompts per day", "sessions": "sessions per day", "cost": "cost per day",
            "tokens": "tokens per day", "hours": "active hours per day", "lines": "lines changed per day"}
@@ -87,7 +85,7 @@ def render_overview(ov: Overview, theme: Theme, *, width: int, compact: bool = F
             (2, _spend(ov.spend_mix, theme, width)),
             (1, _fast(ov.fast, theme, width)),
             (6, _limits(ov.limits, days, theme, width)),
-            (5, [*_verdict(ov.verdict, theme, width), *_results(ov.verdict, width, rows=1)]),
+            (5, [*_verdict(ov.verdict, theme, width), *results_table(ov.verdict, width, rows=1)]),
         ], COMPACT_ROWS)
     fast = _fast(ov.fast, theme, width)
     limits = _limits(ov.limits, days, theme, width)
@@ -97,7 +95,7 @@ def render_overview(ov: Overview, theme: Theme, *, width: int, compact: bool = F
                  *_cost_chart(ov.daily_cost, ov.cost_per_active_day, theme, width, CHART_ROWS),
                  _calendar(ov, theme, width), *_projects(ov.top_projects, theme, width),
                  *_models(ov.models, theme, width), *_spend(ov.spend_mix, theme, width), *fast, *limits, *verdict,
-                 *_results(ov.verdict, width, rows=max(0, results)))
+                 *results_table(ov.verdict, width, rows=max(0, results)))
 
 
 class _Fitted:
@@ -310,7 +308,7 @@ def _shares(label: str, parts: Sequence[tuple[str, float, str]], width: int) -> 
     its share of the cells that the texts leave. With fewer than MIN_BARS cells for the bars, the shares stand alone
     ('opus-5-5 61% · fable-5-2 20%') and go on to another line when they do not fit. A part of no share is left
     out."""
-    shown = [(name, share, color, _share(share)) for name, share, color in parts if share > 0]
+    shown = [(name, share, color, fmt_share(share)) for name, share, color in parts if share > 0]
     if not shown:
         return []
     texts = sum(cell_len(name) + cell_len(share) + 2 for name, _, _, share in shown) + len(GAP) * (len(shown) - 1)
@@ -386,30 +384,6 @@ def _verdict(verdict: Verdict | None, theme: Theme, width: int) -> list[Text]:
     return _wrapped("Verdict", marks, width)
 
 
-def _results(verdict: Verdict | None, width: int, *, rows: int) -> list[Table]:
-    """The verdict's first `rows` results to act on, a row each: the badge, the dimension, what was found and, when
-    there is room, what to do."""
-    results = [] if verdict is None else verdict.top[:rows]
-    if not results:
-        return []
-    findings = [f"{result.title}: {result.value_text}" for result in results]
-    dimension = max(cell_len(result.dimension) for result in results)
-    finding = min(FINDING_WIDTH, max(cell_len(text) for text in findings))
-    advice = width - BADGE_WIDTH - dimension - finding - 3 * 2
-    table = Table.grid(padding=(0, 2, 0, 0))
-    table.add_column(width=BADGE_WIDTH, no_wrap=True)
-    table.add_column(width=dimension, no_wrap=True)
-    table.add_column(width=finding, no_wrap=True, overflow="ellipsis")
-    if advice >= MIN_ADVICE:
-        table.add_column(width=advice, no_wrap=True, overflow="ellipsis")
-    for result, text in zip(results, findings, strict=True):
-        cells: list[RenderableType] = [Badge(result.status), Text(result.dimension), Text(text)]
-        if advice >= MIN_ADVICE:
-            cells.append(Text(result.advice))
-        table.add_row(*cells)
-    return [table]
-
-
 def _empty(config_dir: Path | str | None, theme: Theme) -> RenderableType:
     """Where ccstat looked for data and what to do about finding none."""
     where = "" if config_dir is None else f" in {config_dir}"
@@ -429,8 +403,3 @@ def _pointer(line: Text, pointer: str, theme: Theme, width: int) -> Text:
         line.append(" " * room)
         line.append(pointer, style=theme.muted)
     return line
-
-
-def _share(share: float) -> str:
-    text = fmt_pct(share)
-    return "<1%" if text == "0%" else text

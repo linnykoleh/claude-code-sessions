@@ -21,7 +21,7 @@ from rich.markup import escape
 from rich.text import Text
 
 from ...metrics.models import AGENT_KINDS, ModelRow
-from ..fmt import fmt_count, fmt_pct, fmt_tokens, fmt_usd
+from ..fmt import fmt_count, fmt_pct, fmt_share, fmt_tokens, fmt_usd
 from ..table import Column, caption, empty_screen, fit_columns, heading, layout_table
 from ..widgets import Bar
 
@@ -51,7 +51,7 @@ def render_models(rows: Sequence[ModelRow], total: ModelRow, theme: Theme, *, wi
         Column.of("Model", names, narrowest=10),
         Column.of("Cost", [_bold(fmt_usd(row.cost.usd, partial=row.cost.partial), row is total) for row in every],
                   right=True),
-        Column.of("Share", [Text(_share(row.share)) for row in shown] + [Text()], right=True),
+        Column.of("Share", [Text(fmt_share(row.share)) for row in shown] + [Text()], right=True),
         Column("", [*bars, Text()], BAR_WIDTH, drop=1),
         Column.of("Tokens", [_bold(fmt_tokens(row.tokens.total), row is total) for row in every], right=True, drop=2),
         *(Column.of(AGENT_HEADERS[kind], [_part(row, row.by_agent_kind, kind, total, theme) for row in every],
@@ -78,13 +78,7 @@ def _part(row: ModelRow, split: dict[str, float], name: str, total: ModelRow, th
     share = split.get(name, 0.0)
     if share <= 0:
         return Text(fmt_pct(0.0), style=theme.muted)
-    return _bold(_share(share), row is total)
-
-
-def _share(share: float | None) -> str:
-    """'61%', '<1%' for a share that rounds to nothing, 'n/a' for none."""
-    text = fmt_pct(share)
-    return "<1%" if text == "0%" and share else text
+    return _bold(fmt_share(share), row is total)
 
 
 def _bold(text: str, bold: bool) -> Text:

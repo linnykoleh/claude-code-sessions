@@ -75,6 +75,13 @@ def fmt_pct(x: float | None, digits: int = 0) -> str:
     return f"{x * 100:.{digits}f}%"
 
 
+def fmt_share(x: float | None) -> str:
+    """A part's share of a whole, as fmt_pct writes it, but '<1%' for a share above zero that rounds to nothing:
+    0.61 → '61%', 0.004 → '<1%', 0 → '0%'; no share is 'n/a'."""
+    text = fmt_pct(x)
+    return "<1%" if text == "0%" and x else text
+
+
 def fmt_duration(seconds: float | None) -> str:
     """'3h12', '45m', '30s'. Minutes are whole minutes passed: 3 h 12 min 45 s is '3h12'."""
     if _missing(seconds):

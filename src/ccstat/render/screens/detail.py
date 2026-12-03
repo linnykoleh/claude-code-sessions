@@ -31,10 +31,11 @@ from rich.table import Table
 from rich.text import Text
 
 from ...text import clean
-from ..fmt import DASH, fmt_count, fmt_day, fmt_delta, fmt_duration, fmt_int, fmt_pct, fmt_tokens, fmt_usd
+from ..fmt import DASH, fmt_count, fmt_day, fmt_delta, fmt_duration, fmt_int, fmt_pct, fmt_share, fmt_tokens, fmt_usd
 from ..table import MINUS, Column, empty_screen, fit_columns, layout_table, lines_columns
 from ..theme import STATUS
-from ..widgets import BADGES, Badge, Bar, ColumnChart
+from ..verdict import results_table
+from ..widgets import BADGES, Bar, ColumnChart
 
 if TYPE_CHECKING:
     from ...metrics.checks import Verdict
@@ -56,9 +57,6 @@ BAR_WIDTH = 8
 ID_LENGTH = 8  # as `ccstat sessions` shows the ids
 UNTITLED = "(untitled)"
 THREADS = {"main": "main thread", "subagent": "subagents", "workflow": "workflows"}
-BADGE_WIDTH = 7  # '▲ WATCH'
-FINDING_WIDTH = 36  # at most, for what a check found
-MIN_ADVICE = 12  # a result's advice is left out when fewer cells are left for it
 NO_PROJECT_HINT = "ccstat projects --period all lists every project."
 NO_SESSION_HINT = "ccstat project <name> lists a project's sessions with their ids."
 
@@ -83,6 +81,7 @@ def render_project_detail(view: ProjectDetail, theme: Theme, *, width: int, comp
     sessions = [fmt_int(row.sessions), fmt_count(view.prompts, "prompt"), fmt_count(view.active_days, "active day")]
     context = ["p90 peak n/a" if row.ctx_p90 is None else f"p90 peak {fmt_pct(row.ctx_p90)} of window",
                *([] if view.long_turns is None else [f"{fmt_pct(view.long_turns)} of turns over 200K"])]
+    models = [f"{m.model.removeprefix('claude-')} {fmt_share(m.share)}" for m in view.models] or ["none"]
     return Group(
         *_title(["Project", view.project, view.label], theme, width, compact),
         *([] if compact or view.path is None else [_muted(view.path, theme)]),
@@ -93,8 +92,7 @@ def render_project_detail(view: ProjectDetail, theme: Theme, *, width: int, comp
         *_figures("Context", context, width, wrap=wrap),
         *_days_chart(view.daily_cost, row.cost.partial, theme, width, CHART_ROWS[compact]),
         *_sessions(view.sessions, theme, width, SESSIONS[compact]),
-        *_figures("Models", [f"{m.model.removeprefix('claude-')} {_share(m.share)}" for m in view.models] or ["none"],
-                  width, wrap=wrap),
+        *_figures("Models", models, width, wrap=wrap),
         *_figures("Tools", [*_calls(view.tools), *_most_called(view.tools, MOST_CALLED)], width, wrap=wrap),
         *_verdict(view.verdict, theme, width, wrap=wrap, rows=RESULTS[compact]),
     )
@@ -121,7 +119,7 @@ def render_session_detail(view: SessionDetail, theme: Theme, *, width: int, comp
             *([f"{fmt_pct(row.delegated_share)} by agents"] if delegated and row.delegated_share is not None else [])]
     composition = [fmt_tokens(tokens.total), f"input {fmt_tokens(tokens.input)}", f"output {fmt_tokens(tokens.output)}",
                    f"cache write {fmt_tokens(tokens.cache_write)}", f"cache read {fmt_tokens(tokens.read)}"]
-    mix = [f"{kind} {_share(share)}" for kind, share in view.spend_mix if share > 0]  # as the overview's line
+    mix = [f"{kind} {fmt_share(share)}" for kind, share in view.spend_mix if share > 0]  # as the overview's line
     return Group(
         *_title(["Session", row.title or UNTITLED], theme, width, compact),
         *_flowed([Text(fact, style=theme.muted) for fact in facts], width, wrap=wrap),
@@ -205,12 +203,6 @@ def _heading(name: str, notes: Sequence[str], theme: Theme, width: int) -> Text:
 
 def _muted(text: str, theme: Theme) -> Text:
     return Text(text, style=theme.muted, no_wrap=True, overflow="ellipsis")
-
-
-def _share(share: float | None) -> str:
-    """'61%', '<1%' for a share that rounds to nothing, 'n/a' for none."""
-    text = fmt_pct(share)
-    return "<1%" if text == "0%" and share else text
 
 
 def _code(code: CodeView, theme: Theme) -> list[str | Text]:
@@ -377,7 +369,7 @@ def _threads(threads: Sequence[ThreadRow], theme: Theme, width: int) -> Table:
         Column.of("Turns", [fmt_int(t.turns) for t in shown], right=True, drop=3),
         Column.of("Tokens", [fmt_tokens(t.tokens) for t in shown], right=True, drop=2),
         Column.of("Cost", [fmt_usd(t.cost.usd, partial=t.cost.partial) for t in shown], right=True),
-        Column.of("Share", [_share(t.share) for t in shown], right=True),
+        Column.of("Share", [fmt_share(t.share) for t in shown], right=True),
         Column("", [Bar(t.share or 0.0, 1.0, BAR_WIDTH, style=theme.accent) for t in shown], BAR_WIDTH, drop=1),
     ]
     return layout_table(fit_columns(columns, width), width, theme)
@@ -408,29 +400,10 @@ def _tools_table(tools: ToolsView, theme: Theme, width: int) -> list[Table]:
 
 
 def _verdict(verdict: Verdict | None, theme: Theme, width: int, *, wrap: bool, rows: int) -> list[RenderableType]:
-    """'Verdict     limits ✗ · quality ▲ · autonomy ✓ · spend ▲', then the first `rows` results to act on, a row
-    each: the badge, the dimension, what was found and, when there is room, what to do. Nothing without a verdict."""
+    """'Verdict     limits ✗ · quality ▲ · autonomy ✓ · spend ▲', then the first `rows` results to act on as the
+    overview draws them (render.verdict.results_table). Nothing without a verdict."""
     if verdict is None:
         return []
     marks = [Text.assemble(f"{dimension} ", (BADGES[status][0], STATUS[status]))
              for dimension, status in verdict.dims.items()]
-    lines: list[RenderableType] = [*_figures("Verdict", marks, width, wrap=wrap)]
-    results = verdict.top[:rows]
-    if not results:
-        return lines
-    findings = [f"{result.title}: {result.value_text}" for result in results]
-    dimension = max(cell_len(result.dimension) for result in results)
-    finding = min(FINDING_WIDTH, max(cell_len(text) for text in findings))
-    advice = width - BADGE_WIDTH - dimension - finding - 3 * 2
-    table = Table.grid(padding=(0, 2, 0, 0))
-    table.add_column(width=BADGE_WIDTH, no_wrap=True)
-    table.add_column(width=dimension, no_wrap=True)
-    table.add_column(width=finding, no_wrap=True, overflow="ellipsis")
-    if advice >= MIN_ADVICE:
-        table.add_column(width=advice, no_wrap=True, overflow="ellipsis")
-    for result, text in zip(results, findings, strict=True):
-        cells: list[RenderableType] = [Badge(result.status), Text(result.dimension), Text(text)]
-        if advice >= MIN_ADVICE:
-            cells.append(Text(result.advice))
-        table.add_row(*cells)
-    return [*lines, table]
+    return [*_figures("Verdict", marks, width, wrap=wrap), *results_table(verdict, width, rows=rows)]
