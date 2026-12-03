@@ -22,6 +22,7 @@ from ccstat.metrics.projects import build_projects
 from ccstat.metrics.sessions import SessionRow, build_sessions
 from ccstat.pricing import PriceTable
 from ccstat.render.console import make_console
+from ccstat.render.screens.projects import clean
 from ccstat.render.screens.sessions import render_sessions
 from ccstat.render.theme import DARK, LIGHT
 
@@ -292,6 +293,30 @@ def test_titles_and_projects_are_shown_as_written_never_as_markup():
     assert "[bold]app[/]" in text and "[red]fix[/red] [oops" in text and text.splitlines()[2].endswith("ssssssss")
 
 
+def test_control_characters_become_spaces_of_the_same_length():
+    every = "".join(chr(code) for code in (*range(0x20), *range(0x7F, 0xA0)))
+
+    assert clean(every) == " " * len(every)  # C0, DEL and C1: newline, tab and escape among them
+    assert clean("a\nb\tc\x1b[31md") == "a b c [31md"
+    assert clean("Fix the login: ünï 日本 ✓") == "Fix the login: ünï 日本 ✓"  # printable text is left as it is
+
+
+def test_control_characters_in_archive_text_never_wrap_a_row_or_reach_the_terminal():
+    """Titles and project paths come from transcripts: a newline would add a line, and an escape would send the
+    terminal a sequence."""
+    row = SessionRow("s\x1b" * 6, at(12, 2, 9), "my\napp\x1b[31m", "two\nlines \x1b[31mred\x1b[0m\there", "opus\x1b[2J",
+                     60.0, 1, Money(1.0, False), 0.5, 3, 1, 0.0)
+
+    for width in (140, 80, 60):
+        text = screen([row], width)
+
+        assert "\x1b" not in text and "\t" not in text
+        assert len(text.splitlines()) == 4  # the header, its rule, the row and the caption: the row did not wrap
+        assert max(len(line) for line in text.splitlines()) <= width  # the cells were measured as they print
+    wide = screen([row], 140)
+    assert "my app [31m" in wide and "two lines  [31mred [0m here" in wide and "opus [2J" in wide
+
+
 def test_started_is_in_the_time_zone_of_the_period(store):
     kyiv = parse_period(period="7d", since=None, until=None, now=NOW, tz=ZoneInfo("Europe/Kyiv"), data_start=None)
 
@@ -381,3 +406,17 @@ def test_compact_screen_fits_a_24_row_terminal_and_data_outputs_ignore_it(demo_c
 
     code, out, err = run_cli(capsys, monkeypatch, "sessions", "--compact", "--json")
     assert (code, err, len(json.loads(out)["sessions"])) == (0, "", 20)
+
+
+def test_a_title_with_a_newline_and_an_escape_prints_on_one_line_from_the_command(fake_claude, capsys, monkeypatch):
+    session = fake_claude.session("/work/alpha", "sx")
+    session.title("two\nlines \x1b[31mred", custom=True)
+    session.prompt(at(12, 1, 8))
+    session.assistant(at(12, 1, 8), output=1000)
+
+    code, out, err = run_cli(capsys, monkeypatch, "sessions")
+
+    assert (code, err) == (0, "")
+    assert "\x1b" not in out
+    assert len(out.splitlines()) == 1 + 2 + 1 + 1  # the title, the header and its rule, the row, the caption
+    assert "two lines  [31mred" in out

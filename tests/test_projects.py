@@ -392,3 +392,15 @@ def test_compact_screen_fits_a_24_row_terminal_and_data_outputs_ignore_it(fake_c
     assert (code, err) == (0, "") and len(out.splitlines()) == 3 + 4
     code, out, err = run_cli(capsys, monkeypatch, "projects", "--compact", "--json")
     assert (code, err, len(json.loads(out)["projects"])) == (0, "", 20)
+
+
+def test_control_characters_in_a_project_label_never_wrap_a_row_or_reach_the_terminal():
+    row = ProjectRow("app\nsecond\x1b[31m line\t", "/work/app", Money(1.0, False), 1.0, 1, 0.5, 3, 1, 1, [None, 1.0])
+
+    for width in (111, 80, 60):
+        text = screen([row], width)
+
+        assert "\x1b" not in text and "\t" not in text
+        assert len(text.splitlines()) == 4  # the header, its rule, the row and the caption: the row did not wrap
+        assert max(len(line) for line in text.splitlines()) <= width
+    assert "app second [31m line" in screen([row], 111)

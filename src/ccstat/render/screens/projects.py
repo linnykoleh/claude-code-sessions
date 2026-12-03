@@ -4,7 +4,8 @@ cost of each of the last 12 weeks as a sparkline.
 
 Rows keep to the width they are drawn in. When it is short, columns go in a fixed order (files first, then cost per
 session…) and the project name is cut with '…', so a number is never cut and nothing wraps. The helpers at the top
-(Column, fit_columns, layout_table, heading, caption, empty_screen, lines_text) serve the sessions table too."""
+(clean, Column, fit_columns, layout_table, heading, caption, empty_screen, lines_text) serve the sessions table
+too."""
 
 from __future__ import annotations
 
@@ -31,6 +32,14 @@ TREND_WEEKS = 12
 PRICE_LABEL = "API-equivalent at list price"  # every dollar figure is this, and says so
 EMPTY_HINT = "Try --period 90d or --period all."
 NOTES = [("Share", "share of all projects"), ("Trend", "trend: cost per week, blank where there is no data")]
+_CONTROLS = {code: " " for code in (*range(0x20), *range(0x7F, 0xA0))}  # C0, DEL and C1
+
+
+def clean(text: str) -> str:
+    """`text` with every control character (C0, DEL and C1: newline, tab and escape among them) replaced by a space.
+    Titles and project paths come from transcripts, so a newline in one would wrap a row and an escape would send
+    the terminal a sequence. The length stays the same, so cells measure as they print."""
+    return text.translate(_CONTROLS)
 
 
 @dataclass(frozen=True)
@@ -50,15 +59,23 @@ class Column:
     @classmethod
     def of(cls, header: str, cells: Sequence[str | Text], *, right: bool = False, drop: int = 0,
            narrowest: int | None = None, cap: int | None = None) -> Column:
-        """A column of text cells (taken as they are, never as markup); `cap` limits how wide it grows when there
-        is room."""
-        texts = [cell if isinstance(cell, Text) else Text(cell) for cell in cells]
+        """A column of text cells (taken as they are, never as markup, but with control characters as spaces: see
+        clean); `cap` limits how wide it grows when there is room."""
+        texts = [_cleaned(cell) for cell in cells]
         widest = max([cell_len(header), *(cell_len(text.plain) for text in texts)])
         return cls(header, texts, widest if cap is None else min(widest, cap), right, drop, narrowest)
 
     @property
     def least(self) -> int:
         return self.width if self.narrowest is None else min(self.width, self.narrowest)
+
+
+def _cleaned(cell: str | Text) -> Text:
+    if isinstance(cell, Text):
+        cell = cell.copy()
+        cell.plain = clean(cell.plain)  # same length: the styles stay where they were
+        return cell
+    return Text(clean(cell))
 
 
 def fit_columns(columns: Sequence[Column], width: int) -> list[Column]:
