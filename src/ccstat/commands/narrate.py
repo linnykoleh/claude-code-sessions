@@ -1,22 +1,26 @@
 """`ccstat narrate`: a few paragraphs on the period, written by Claude through Claude Code (`claude -p`) from
-aggregates alone. The payload is JSON of numbers and of ccstat's own words: the period, the totals, the shares of the
-cost by kind of agent, by model and by effort, the projects as P1, P2… in order of cost, the verdict, every check and
-the figures for information, and the counts of /insights when it judged some of the period's sessions. It names no
-project, path, title, branch, prompt, command, file, tool, MCP server, skill or agent type: a model the price table
-does not know counts as 'other', and so does an effort Claude Code does not name; a check gives its value and
-target, never its advice, which can name an MCP server or a hook. --dry-run prints the payload exactly as it would be
-sent, and sends nothing. The flags that narrow the data are named in it, never their values.
+aggregates alone. The payload is JSON of numbers and of ccstat's own words: the period, the totals (lines and files
+as `ccstat code` counts them), the shares of the cost by kind of agent, by model and by effort as `ccstat models`
+splits it, the projects as P1, P2… in order of cost, the verdict, every check and the figures for information, and
+the counts of /insights when it judged some of the period's sessions. It names no project, path, title, branch,
+prompt, command, file, tool, MCP server, skill or agent type: a model the price table does not know counts as
+'other', and so does an effort that is neither one of Claude Code's levels nor 'unknown' (a response that says
+none); a check gives its value and target, never its advice, which can name an MCP server or a hook. --dry-run
+prints the payload exactly as it would be sent, and sends nothing. The flags that narrow the data are named in it,
+never their values.
 
 Without --dry-run, ccstat runs Claude Code's `claude` from PATH, in <cache>/narrate so that no project's CLAUDE.md or
 settings apply, with the payload on stdin and only flags that `claude --help` lists (Claude Code 2.1.334): -p,
---no-session-persistence (the call is not saved among the sessions, so ccstat never counts it), --tools "" (no
-tool), --strict-mcp-config (no MCP server), --disable-slash-commands (no skill), --model sonnet, --effort low,
---max-budget-usd 0.10, --output-format json, and --system-prompt with the text of narrate_prompt.txt, which ships
-beside this module (not --system-prompt-file or --max-turns, which `claude --help` does not list; without tools the
-answer takes one turn). The call uses the person's own Claude Code login and plan, as /insights does. The answer is
-kept in <cache>/narrate/<key>.json, the key being the sha256 of the flags and the payload, so the same numbers are
-never sent twice; a call that fails is not kept. The answer is printed as text with its control characters made
-harmless (ccstat.text.clean), never as markup.
+--safe-mode (none of the person's customizations: their CLAUDE.md and auto-memory stay out of the request, and their
+plugins, hooks, MCP servers and skills neither load nor run; admin-managed (policy) settings and the hooks of managed
+plugins still apply, as to every call of Claude Code), --no-session-persistence (the call is not saved among the
+sessions, so ccstat never counts it), --tools "" (no tool), --strict-mcp-config (no MCP server),
+--disable-slash-commands (no skill), --model sonnet, --effort low, --max-budget-usd 0.10, --output-format json, and
+--system-prompt with the text of narrate_prompt.txt, which ships beside this module (not --system-prompt-file or
+--max-turns, which `claude --help` does not list; without tools the answer takes one turn). The call uses the
+person's own Claude Code login and plan, as /insights does. The answer is kept in <cache>/narrate/<key>.json, the key
+being the sha256 of the flags and the payload, so the same numbers are never sent twice; a call that fails is not
+kept. The answer is printed as text with its control characters made harmless (ccstat.text.clean), never as markup.
 
 A period without a response or a prompt is not sent, and the screen says so. A missing `claude`, a failed call or an
 answer that is not Claude Code's JSON is one line on stderr and exit code 1."""
@@ -34,7 +38,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from ..context import AppContext
-    from ..metrics.dataset import Dataset, Msg
+    from ..metrics.dataset import Dataset
 
 NAME = "narrate"
 HELP = "Claude's read of the period (claude -p) from aggregates alone; --dry-run prints what is sent"
@@ -43,12 +47,12 @@ NEEDS_DATA = True
 
 CLAUDE = "claude"
 PROMPT_FILE = "narrate_prompt.txt"  # the system prompt, beside this module
-FLAGS = ("-p", "--no-session-persistence", "--tools", "", "--strict-mcp-config", "--disable-slash-commands",
-         "--model", "sonnet", "--effort", "low", "--max-budget-usd", "0.10", "--output-format", "json")
+FLAGS = ("-p", "--safe-mode", "--no-session-persistence", "--tools", "", "--strict-mcp-config",
+         "--disable-slash-commands", "--model", "sonnet", "--effort", "low", "--max-budget-usd", "0.10",
+         "--output-format", "json")
 TIMEOUT = 180  # seconds for claude -p to answer
 SCHEMA_VERSION = 1  # of the payload
 TOP_PROJECTS = 10
-EFFORTS = ("low", "medium", "high", "xhigh", "max")  # the efforts Claude Code names; any other is 'other'
 FILTERS = ("project", "model")  # the flags that narrow the data, named in the payload without their values
 EMPTY = "No Claude Code sessions in this period."
 NO_CLAUDE = ("narrate runs Claude Code's `claude`, which is not on PATH; ccstat narrate --dry-run shows what it "
@@ -106,15 +110,18 @@ def build_payload(ds: Dataset, *, config_dir: Path, filtered_by: Sequence[str] =
     the module's docstring). `filtered_by` names the flags that narrow `ds`. Reads the tables it needs and the 12 weeks
     of the projects, and /insights' facets in `config_dir`: build it before the archive is closed."""
     from ..ingest.insights import build_insights, read_facets
-    from ..metrics.aggregate import token_totals, total_cost
     from ..metrics.checks import build_habits, cost_per_active_day
+    from ..metrics.code import build_code
+    from ..metrics.models import build_models, models_total
     from ..metrics.projects import build_projects
     from ..metrics.timeview import build_time
 
     days = ds.period.days()
     sessions = ds.active_session_ids()
-    cost, tokens, per_day = total_cost(ds.msgs), token_totals(ds.msgs), cost_per_active_day(ds)
+    total, per_day = models_total(ds), cost_per_active_day(ds)
+    cost, tokens = total.cost, total.tokens
     time = build_time(ds)
+    code = build_code(ds)
     habits = build_habits(ds, config_dir=config_dir)
     projects = build_projects(ds)
     insights = build_insights(read_facets(config_dir), sessions)
@@ -134,14 +141,15 @@ def build_payload(ds: Dataset, *, config_dir: Path, filtered_by: Sequence[str] =
             "tokens": {"input": tokens.input, "output": tokens.output, "cache_read": tokens.read,
                        "cache_write": tokens.cache_write},
             "cache_read_share": _share(tokens.cache_share),
-            "lines_added": sum(e.added for e in ds.edits),
-            "lines_removed": sum(e.removed for e in ds.edits),
-            "files_changed": len({e.file_path for e in ds.edits if e.file_path}),
+            "lines_added": code.lines_added,
+            "lines_removed": code.lines_removed,
+            "files_changed": code.files_created + code.files_edited,
         },
         "previous_period": _previous(ds),
-        "cost_by_agent": _cost_by(ds.msgs, lambda m: m.agent_kind),
-        "cost_by_model": _cost_by(ds.msgs, lambda m: "other" if m.family == "other" else m.model),
-        "cost_by_effort": _cost_by(ds.msgs, _effort),
+        "cost_by_agent": _shares(total.by_agent_kind.items()),  # main, subagent, workflow: ccstat's own words
+        "cost_by_model": _shares(("other" if row.family == "other" else row.model, row.share)  # not in the table
+                                 for row in build_models(ds)),
+        "cost_by_effort": _shares((_effort(effort), share) for effort, share in total.by_effort.items()),
         "projects": [{"project": f"P{n}", "cost_share": _share(row.share), "sessions": row.sessions,
                       "lines_added": row.lines_added, "lines_removed": row.lines_removed, "files_changed": row.files}
                      for n, row in enumerate(projects[:TOP_PROJECTS], 1)],  # in the order of their cost
@@ -356,24 +364,23 @@ def _previous(ds: Dataset) -> dict[str, Any] | None:
             "sessions": len(previous.active_session_ids())}
 
 
-def _cost_by(msgs: Iterable[Msg], key: Callable[[Msg], str]) -> dict[str, float]:
-    """The shares of the cost by `key`, the largest first; a share that rounds to nothing is left out."""
-    sums: dict[str, float] = {}
-    for m in msgs:
-        name = key(m)
-        sums[name] = sums.get(name, 0.0) + m.cost
-    total = sum(sums.values())
-    if total <= 0:
-        return {}
-    shares = sorted(((name, round(usd / total, 3)) for name, usd in sums.items()), key=lambda s: (-s[1], s[0]))
-    return {name: share for name, share in shares if share > 0}
+def _shares(named: Iterable[tuple[str, float | None]]) -> dict[str, float | None]:
+    """The shares of `ccstat models` (metrics.models) under the names the payload gives them, in the order they come,
+    rounded. The shares of one name add up; a share that is unknown (None: no price) adds nothing, so a name's share
+    is None only when all of its shares are."""
+    merged: dict[str, float | None] = {}
+    for name, share in named:
+        known = merged.get(name)
+        merged[name] = share if known is None else known + (share or 0.0)
+    return {name: _share(share) for name, share in merged.items()}
 
 
-def _effort(m: Msg) -> str:
-    """The effort of a response as the payload names it: one of EFFORTS, 'unstated', or 'other'."""
-    if m.effort is None:
-        return "unstated"
-    return m.effort if m.effort in EFFORTS else "other"
+def _effort(effort: str) -> str:
+    """An effort of `ccstat models` as the payload names it: one of Claude Code's levels or UNKNOWN_EFFORT (a response
+    that says none) as it is, and any other text of a transcript 'other'."""
+    from ..metrics.models import EFFORTS, UNKNOWN_EFFORT
+
+    return effort if effort in EFFORTS or effort == UNKNOWN_EFFORT else "other"
 
 
 def _usd(usd: float) -> float:

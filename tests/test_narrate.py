@@ -21,8 +21,9 @@ from ccstat.cli import main
 
 NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
 ANSWER = "P1 carried most of the period."
-SAFE_FLAGS = ["-p", "--no-session-persistence", "--tools", "", "--strict-mcp-config", "--disable-slash-commands",
-              "--model", "sonnet", "--effort", "low", "--max-budget-usd", "0.10", "--output-format", "json"]
+SAFE_FLAGS = ["-p", "--safe-mode", "--no-session-persistence", "--tools", "", "--strict-mcp-config",
+              "--disable-slash-commands", "--model", "sonnet", "--effort", "low", "--max-budget-usd", "0.10",
+              "--output-format", "json"]
 FAKE_CLAUDE = '''\
 """A fake `claude`: records its arguments, its stdin and its folder, then answers as reply.json says."""
 import json, os, sys
@@ -161,13 +162,42 @@ def test_payload_has_no_names_paths_or_text(fake_claude, claude, run, capsys):
     assert payload["projects_total"] == 2
     assert (payload["totals"]["sessions"], payload["totals"]["prompts"]) == (12, 12)
     assert payload["totals"]["cost_is_lower_bound"] is True  # the agents' model has no price
-    assert set(payload["cost_by_effort"]) == {"max", "other"}
-    assert list(payload["cost_by_model"]) == ["claude-opus-5-5"]
+    assert set(payload["cost_by_effort"]) == {"max", "high", "other"}  # the made-up effort is 'other'
+    assert payload["cost_by_model"] == {"claude-opus-5-5": 1.0, "other": None}  # and so is the agents' model
     assert payload["insights"]["judged"] == 2 and payload["insights"]["friction"] == {"wrong_approach": 2, "other": 4}
     assert {check["id"] for check in payload["checks"]} >= {"L1", "A3", "D1", "D2", "A0"}
     assert set(payload) == {"schema_version", "period", "filtered_by", "totals", "previous_period", "cost_by_agent",
                             "cost_by_model", "cost_by_effort", "projects", "projects_total", "verdict", "trend",
                             "checks", "info", "insights"}
+
+
+def test_the_payload_splits_the_cost_as_ccstat_models_does_and_counts_the_code_as_ccstat_code_does(
+        fake_claude, claude, run, capsys):
+    secret_week(fake_claude)
+    s = fake_claude.session("/Users/someone/secret-project-alpha", "session-12")
+    s.prompt(NOW - timedelta(days=2), "my secret prompt")
+    s.assistant(NOW - timedelta(days=2), output=3_000, effort=None)  # a response that says no effort
+    main(["models", "--json", "--tz", "UTC", "--period", "7d"])
+    models = json.loads(capsys.readouterr().out)
+    main(["code", "--json", "--tz", "UTC", "--period", "7d"])
+    code = json.loads(capsys.readouterr().out)
+    total, by_effort = models["total"], models["total"]["by_effort"]
+
+    payload = json.loads(run("--dry-run")[1])
+
+    assert payload["cost_by_agent"] == {kind: round(share, 3) for kind, share in total["by_agent_kind"].items()}
+    assert list(payload["cost_by_agent"]) == ["main", "subagent"]  # the agents' model has no price: a share of 0
+    assert list(by_effort) == ["max", "high", "secret-effort", "unknown"]
+    assert payload["cost_by_effort"] == {"max": round(by_effort["max"], 3), "high": 0.0,
+                                         "other": round(by_effort["secret-effort"], 3),
+                                         "unknown": round(by_effort["unknown"], 3)}
+    assert list(payload["cost_by_effort"]) == ["max", "high", "other", "unknown"]  # in the order of ccstat models
+    assert [(row["model"], row["family"], row["share"]) for row in models["models"]] == [
+        ("claude-opus-5-5", "opus", 1.0), ("claude-secret-model-9", "other", None)]
+    assert payload["cost_by_model"] == {"claude-opus-5-5": 1.0, "other": None}  # no price: no share to give
+    assert code["lines_added"] > 0 and code["files_created"] + code["files_edited"] > 0
+    assert [payload["totals"][key] for key in ("lines_added", "lines_removed", "files_changed")] == [
+        code["lines_added"], code["lines_removed"], code["files_created"] + code["files_edited"]]
 
 
 def test_the_payload_says_which_filters_narrow_it_but_not_their_values(fake_claude, claude, run):
