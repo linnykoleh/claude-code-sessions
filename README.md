@@ -108,13 +108,13 @@ is something that was said.
 - `"retry policy"` in quotes is one phrase.
 - The preview shows the messages that match, newest first, with the words highlighted, under a line that says how
   many there are (`Found      7 messages, newest first`); when only the title, project, branch or date matches, it
-  shows the conversation.
+  shows the conversation. The words are highlighted in the title at the top of the preview too.
 
 `ccs -s WORDS` opens the list with the words typed in, and `ccs -s WORDS --list` prints the matching sessions.
 
 The first search reads the text of all sessions (a few seconds); after that only changed sessions are read again.
 
-`--list` is handy in scripts:
+`--list` is handy in scripts. Its rows end with the TITLE column, which the open list leaves to the preview:
 
 ```bash
 ccs --list | grep payments-api                    # all sessions of one project
@@ -157,22 +157,21 @@ The line above the column titles counts the listed sessions by status.
 | Column | Meaning |
 |---|---|
 | LAST ACTIVITY | time of the last message, local time |
-| PROJECT | the folder the session ran in. The column is as wide as the names of nearly all your sessions (up to 28 characters), so a project with a rare long name is cut with `…` instead of pushing COST away from all the others. In a narrow terminal it gives way to TITLE, down to 12 characters |
+| PROJECT | the folder the session ran in. The column is as wide as the names of nearly all your sessions (up to 28 characters), so a project with a rare long name is cut with `…` instead of pushing COST away from all the others. COST, TIME and CTX have room between them; a narrow terminal closes it up first, then cuts PROJECT further, down to 12 characters, so that the row still fits |
 | COST | what the tokens would cost at Anthropic API list prices, subagents included. On a subscription this is not what you pay; it shows how much work went into the session |
 | TIME | from the first to the last message |
 | CTX | how full the context window was at the last answer: green below 50 %, yellow up to 80 %, red from 80 %, when Claude Code is about to compact. The window comes from LiteLLM's table (1M for current models); a session that already held more than 200K counts as 1M |
 | (status) | `◐` (green, turning) Claude is working in it right now; `◉` (pink) it needs you: a permission prompt, a question or a dialog waits for your answer; `○` (blue) it is open and waits for your next prompt; `!` (red) it was closed before Claude finished its turn: you pressed Esc, declined a tool, or your last prompt got no answer. Blank: closed after Claude answered |
-| TITLE | the name you gave it with `/rename`, else Claude's title, else your first prompt. It comes last, so a narrow window cuts only the title |
 
-In its top right corner, the preview shows how many lines Claude added (green `+`) and removed (red `-`) in the session with Edit and Write, subagents included, counted the way `git diff --stat` counts them. Changes made through Bash (`sed`, `git checkout`) and your own edits are not in the transcript, so they do not count.
+The list has no title column: the title is the preview's first line, `Title`, in full, a long one on as many lines as it needs. It is the name you gave the session with `/rename`, else Claude's title, else your first prompt; only a first prompt can be long enough to be cut there, at 200 characters.
 
-Under the title, the preview names the session's folder, branch and session ID, then shows two bars: Context, how full the context window is (tokens and model), and Cache, how much of the input Claude read from the prompt cache over the whole session, subagents included. Cached input costs a tenth, so green is good there.
+Under the title, the preview names the session's folder, branch and session ID, then Changes: how many lines Claude added (green `+`) and removed (red `-`) in the session with Edit and Write, subagents included, counted the way `git diff --stat` counts them. Changes made through Bash (`sed`, `git checkout`) and your own edits are not in the transcript, so they do not count. Two bars follow: Context, how full the context window is (tokens and model), and Cache, how much of the input Claude read from the prompt cache over the whole session, subagents included. Cached input costs a tenth, so green is good there.
 
 Below them is the conversation, newest first, so you see where the session stopped; the line above it, `Prompts    64, newest first`, says how many prompts the session has. Each of your prompts comes with Claude's last reply to it, which mostly says what Claude did or found; a reply is cut at 200 characters and loses its Markdown, a prompt at 300. A line like `── 2h break ──` marks where you were away for 30 minutes or more. A long session shows its newest 40 exchanges, then how many are left out, and last the very first one: what the session set out to do. Text that Claude Code puts in the transcript itself, such as a skill's instructions or the summary `/compact` leaves, is not shown as your prompt.
 
 ### Live list
 
-With fzf 0.74.5 or later, the list refreshes itself about three times a second while it is open: the status marks and the count above the column titles follow what each Claude Code is doing, and `◐` turns while Claude works. The rows stay where they are, so the cursor stays on its session: a session started since the list opened, or one that has come to match your search, shows up with the next key you press. A transcript that keeps growing is read again at most every two seconds, so the cost, time and context of a working session follow a little behind. Each refresh runs `ccs` once, about 45 ms of CPU, so an open list takes roughly a tenth of one core. With an older fzf, the statuses are those of the moment the list opened, and they change only when you type.
+With fzf 0.74.5 or later, the list refreshes itself about three times a second while it is open: the status marks and the count above the column titles follow what each Claude Code is doing, and `◐` turns while Claude works. The rows stay where they are, so the cursor stays on its session: a session started since the list opened, or one that has come to match your search, shows up with the next key you press. A transcript that keeps growing is read again at most every two seconds, so the cost, time and context of a working session, and the Changes and Cache lines of its preview, follow a little behind. Each refresh runs `ccs` once, about 45 ms of CPU, so an open list takes roughly a tenth of one core. With an older fzf, the statuses are those of the moment the list opened, and they change only when you type.
 
 ## How it works
 

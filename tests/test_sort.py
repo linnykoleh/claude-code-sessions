@@ -71,11 +71,10 @@ def test_every_sortable_title_has_a_triangle_and_the_sorted_one_is_solid():
     def titles(sort):
         return [f.strip() for f in cli.header_row(cli.Columns(), sort).split("\t")]
     # hollow: which way a first click sorts; solid: the column the list is sorted by, and which way
-    assert titles(Sort()) == ["LAST ACTIVITY ▼", "PROJECT △", "COST ▽", "TIME ▽", "CTX ▽", "", "TITLE"]
-    assert titles(Sort("PROJECT", False)) == ["LAST ACTIVITY ▽", "PROJECT ▲", "COST ▽", "TIME ▽", "CTX ▽", "",
-                                              "TITLE"]
+    assert titles(Sort()) == ["LAST ACTIVITY ▼", "PROJECT △", "COST ▽", "TIME ▽", "CTX ▽", ""]
+    assert titles(Sort("PROJECT", False)) == ["LAST ACTIVITY ▽", "PROJECT ▲", "COST ▽", "TIME ▽", "CTX ▽", ""]
     assert titles(Sort("PROJECT", True))[1] == "PROJECT ▼"
-    assert titles(Sort("CTX", False)) == ["LAST ACTIVITY ▽", "PROJECT △", "COST ▽", "TIME ▽", "CTX ▲", "", "TITLE"]
+    assert titles(Sort("CTX", False)) == ["LAST ACTIVITY ▽", "PROJECT △", "COST ▽", "TIME ▽", "CTX ▲", ""]
     assert not set("▲▼△▽") & set(cli.header_row())  # --list and an older fzf: no triangles
 
 
@@ -86,6 +85,11 @@ def test_titles_stay_over_their_columns_with_the_solid_triangle_anywhere():
     for column in cli.SORTABLE:
         for descending in (True, False):
             header = cli.header_row(cols, Sort(column, descending)).split("\t")
-            assert [len(f) for f in header[:-1]] == [len(f) for f in line[:-1]], (column, descending)
-    # TIME and CTX keep room for the triangle, so each title fits over its column
-    assert [len(line[3]), len(line[4])] == [len("TIME ▼"), len("CTX ▼")]
+            assert [len(f) for f in header] == [len(f) for f in line], (column, descending)
+
+
+def test_cost_time_and_ctx_stand_apart():
+    """The list has room since its TITLE column went to the preview: three cells or more between these titles."""
+    header = cli.header_row(cli.Columns(), Sort()).expandtabs(1)
+    for left, right in (("COST ▽", "TIME"), ("TIME ▽", "CTX")):
+        assert header.index(right) - (header.index(left) + len(left)) >= 3, (left, right, header)

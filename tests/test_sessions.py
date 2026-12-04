@@ -227,11 +227,11 @@ def test_live_status_tells_working_needs_you_and_idle_apart(tmp_path):
         "a": "busy", "b": "waiting", "c": "idle", "d": "idle", "e": "idle"}
 
 
-def test_row_puts_title_last():
+def test_row_ends_with_the_status_and_leaves_the_title_to_the_preview():
     """The status column has tests of its own, in test_status.py."""
     s = Session(id="a", file="f", cwd="/code/payments-api", title="Fix it", first_ts=1e9, last_ts=1e9 + 3 * 3600)
     fields = row(s, PRICES, {}).split("\t")
-    assert [f.strip() for f in fields[2:]] == ["$0.00", "3h", "", "", "Fix it"]  # no context known: CTX is blank
+    assert [f.strip() for f in fields[2:]] == ["$0.00", "3h", "", ""]  # no context known: CTX is blank
 
 
 

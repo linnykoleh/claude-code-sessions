@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional, Tuple
 
 from ccs import __version__
-from ccs.index import load_sessions
+from ccs.index import indexed, load_sessions
 from ccs.launch import ask_tty, resume_command, where
 from ccs.search import highlight, query_words, search, snippets
 from ccs.pricing import context_window, load_prices
@@ -34,18 +34,22 @@ PROJECTS_DIR = CLAUDE_DIR / "projects"
 LIVE_DIR = CLAUDE_DIR / "sessions"
 CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "cc-sessions"
 
-BOLD, DIM, RESET = "\033[1m", "\033[2m", "\033[0m"
-TIME_WIDTH, TITLE_WIDTH = 19, 60  # the date is 16 wide; 3 more keep it apart from PROJECT
+DIM, RESET = "\033[2m", "\033[0m"
+# The date is 16 wide; 3 more keep it apart from PROJECT. TITLE, the last column of --list, is cut at TITLE_WIDTH;
+# the open list has no TITLE column: its preview shows the whole title.
+TIME_WIDTH, TITLE_WIDTH = 19, 60
 # PROJECT fits the names of PROJECT_SHARE of the sessions, within these bounds, so a few sessions of a project with a
-# long name do not push COST away for all the others; a narrow terminal takes it down to PROJECT_MIN so that TITLE
-# keeps TITLE_MIN. COST is as wide as the largest cost, or as its title with the triangle when that is wider, with
+# long name do not push COST away for all the others; a narrow terminal takes it down to PROJECT_MIN so that the row
+# still fits. COST is as wide as the largest cost, or as its title with the triangle when that is wider, with
 # COST_GAP in front of it.
-PROJECT_MIN, PROJECT_MAX, TITLE_MIN, COST_GAP = 12, 28, 20, 0
+PROJECT_MIN, PROJECT_MAX, COST_GAP = 12, 28, 0
 PROJECT_SHARE = 0.95
 UP, DOWN = "▲", "▼"  # after the title of the column the list is sorted by: ascending, descending
 HOLLOW_UP, HOLLOW_DOWN = "△", "▽"  # after every other sortable title: the way a first click sorts by it
-# TIME and CTX keep room for the triangle after their titles, as COST does, so each title fits over its column
+# TIME and CTX keep room for the triangle after their titles, as COST does, so each title fits over its column;
+# while the list has room, COLUMN_GAP cells more in front of each set COST, TIME and CTX apart (see columns)
 TIME_CELLS, CTX_CELLS = len(f"TIME {DOWN}"), len(f"CTX {DOWN}")
+COLUMN_GAP = 2
 HIT = "\033[1;33m"  # search words in the preview
 GREEN, YELLOW, RED = "\033[32m", "\033[33m", "\033[31m"
 BRIGHT_GREEN, LIGHT_BLUE, PINK = "\033[38;5;41m", "\033[38;5;75m", "\033[1;38;5;213m"
@@ -61,6 +65,8 @@ LIVE_FZF = (0, 74, 5)
 STATUS_MARKS = {WORKING: SPINNER[0], NEEDS_YOU: "◉", WAITING: "○", STOPPED: "!", CLOSED: " "}
 STATUS_COLORS = {WORKING: BRIGHT_GREEN, NEEDS_YOU: PINK, WAITING: LIGHT_BLUE, STOPPED: RED, CLOSED: ""}
 BAR_WIDTH, EIGHTHS = 20, " ▏▎▍▌▋▊▉"
+CAPTION_CELLS = 11  # the dim name in front of a preview line ("Session ID" and a space), so the values line up
+TITLE_CELLS = 200  # of the title atop the preview: any name fits; a first prompt standing in for one ends in …
 PROMPT_CELLS = 300  # of each prompt in the preview; longer ones end in …
 REPLY_CELLS = 200  # of each reply of Claude in the conversation: its first sentences say what it did
 # Markdown in Claude's replies, which reads as noise once the reply is on one line: code fences, bold, headings,
@@ -68,8 +74,8 @@ REPLY_CELLS = 200  # of each reply of Claude in the conversation: its first sent
 MARKDOWN = re.compile(r"```[\w+-]*|\*\*|^#{1,6} +|^\|?[ :|-]*-{3,}[ :|-]*\|?$|^\| *| *\|$", re.MULTILINE)
 PREVIEW_TURNS = 40  # the newest exchanges in the preview; past them, how many are left out and the very first one
 BREAK_SECONDS = 30 * 60  # a pause this long before your next prompt gets a line of its own in the preview
-# fzf fields: the 7 visible columns, then hidden ones the bindings use
-FILE_FIELD, CWD_FIELD, ID_FIELD = 8, 9, 10
+# fzf fields: the 6 visible columns, then hidden ones the bindings use
+FILE_FIELD, CWD_FIELD, ID_FIELD = 7, 8, 9
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -123,9 +129,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     query = search_query(args.search)
     if args.list:
         cols = columns(sessions, prices)
-        print(header_row(cols))
+        print(f"{header_row(cols)}\tTITLE")  # no preview here to show the title, so it ends each row
         for s in search(sessions, query or "", CACHE_DIR):
-            print(row(s, prices, live, cols))
+            print(f"{row(s, prices, live, cols)}\t{cut(s.title or '(untitled)', TITLE_WIDTH)}")
         return 0
     return pick(sessions, prices, live, query)
 
@@ -252,7 +258,7 @@ def clicked(current: Sort, word: str) -> Optional[Sort]:
     """The sort after a click on `word`, the field of the titles line under the click (see title_at): a column's
     title, maybe with its triangle, solid or hollow, and spaces around it. A click on another column's title sorts
     by it the usual way (SORTABLE), a click on the sorted column's title the other way; None for anything else, such
-    as TITLE."""
+    as the blank title over the status marks."""
     name = word.strip().rstrip(UP + DOWN + HOLLOW_UP + HOLLOW_DOWN).rstrip()
     if name not in SORTABLE:
         return None
@@ -280,24 +286,30 @@ def sort_sessions(sessions: List[Session], prices, sort: Sort) -> List[Session]:
 class Columns(NamedTuple):
     project: int = PROJECT_MIN
     cost: int = len("$1,234.56")
+    time: int = COLUMN_GAP + TIME_CELLS
+    ctx: int = COLUMN_GAP + CTX_CELLS
 
 
-# What a row takes besides PROJECT, COST and TITLE: the date, the tabs (one cell each with --tabstop=1), TIME, CTX
-# and the status mark.
+# What a row takes besides PROJECT, COST and the gaps in front of TIME and CTX: the date, TIME, CTX, the status mark
+# and the tabs, one cell each with --tabstop=1, the one after the status mark too: fzf shows the tab in front of the
+# hidden fields.
 ROW_FRAME = TIME_WIDTH + 1 + 1 + COST_GAP + 1 + TIME_CELLS + 1 + CTX_CELLS + 1 + 1 + 1
 
 
 def columns(sessions: List[Session], prices, width: Optional[int] = None) -> Columns:
     """PROJECT as wide as the names of nearly all sessions and COST as the largest cost, but never narrower than its
-    title with the triangle. A name is cut when it is longer than that, beyond PROJECT_MAX, or when a list `width` cells
-    wide would leave TITLE less than TITLE_MIN."""
+    title with the triangle; COLUMN_GAP cells in front of TIME and of CTX. A list `width` cells wide that has no room
+    for all that closes the gaps first, then cuts PROJECT, down to PROJECT_MIN, so that the row still fits. A name is
+    also cut when it is longer than nearly all, beyond PROJECT_MAX."""
     cost = max([len(f"COST {DOWN}")] + [len(cost_text(s, prices)) for s in sessions])
     names = sorted(len(s.project) for s in sessions)
     most = names[max(0, math.ceil(len(names) * PROJECT_SHARE) - 1)] if names else 0
     project = min(max(len("PROJECT"), most), PROJECT_MAX)
+    gap = COLUMN_GAP
     if width is not None:
-        project = min(project, width - ROW_FRAME - cost - TITLE_MIN)
-    return Columns(max(project, PROJECT_MIN), cost)
+        gap = max(0, min(gap, (width - ROW_FRAME - cost - project) // 2))
+        project = min(project, width - ROW_FRAME - cost - 2 * gap)
+    return Columns(max(project, PROJECT_MIN), cost, gap + TIME_CELLS, gap + CTX_CELLS)
 
 
 def list_width(env) -> int:
@@ -325,8 +337,8 @@ def header_row(cols: Columns = Columns(), sort: Optional[Sort] = None) -> str:
         return f"{name} {HOLLOW_DOWN if SORTABLE[name] else HOLLOW_UP}"
 
     return "\t".join([pad(title("LAST ACTIVITY"), TIME_WIDTH), pad(title("PROJECT"), cols.project),
-                      title("COST").rjust(COST_GAP + cols.cost), title("TIME").rjust(TIME_CELLS),
-                      title("CTX").rjust(CTX_CELLS), " ", "TITLE"])
+                      title("COST").rjust(COST_GAP + cols.cost), title("TIME").rjust(cols.time),
+                      title("CTX").rjust(cols.ctx), " "])
 
 
 def cost_text(s: Session, prices) -> str:
@@ -340,10 +352,9 @@ def row(s: Session, prices, live: Dict[str, Live], cols: Columns = Columns(), co
         pad(fmt_time(s.last_ts), TIME_WIDTH),
         pad(s.project, cols.project),
         cost_text(s, prices).rjust(COST_GAP + cols.cost),
-        fmt_duration(span(s)).rjust(TIME_CELLS),
-        ctx_cell(s, prices, color),
+        fmt_duration(span(s)).rjust(cols.time),
+        ctx_cell(s, prices, color, cols.ctx),
         status_mark(status(s, live), frame, color),
-        cut(s.title or "(untitled)", TITLE_WIDTH),
     ])
 
 
@@ -354,11 +365,11 @@ def context_share(s: Session, prices) -> Optional[float]:
     return min(s.context / context_window(s.model, prices, s.context), 1.0)
 
 
-def ctx_cell(s: Session, prices, color: bool) -> str:
+def ctx_cell(s: Session, prices, color: bool, width: int) -> str:
     share = context_share(s, prices)
     if share is None:
-        return " " * CTX_CELLS
-    text = f"{share:.0%}".rjust(CTX_CELLS)
+        return " " * width
+    text = f"{share:.0%}".rjust(width)
     return f"{fill_color(share)}{text}{RESET}" if color else text
 
 
@@ -375,15 +386,19 @@ def bar(share: float, color: str) -> str:
     return f"{color}{filled}{RESET}{DIM}{'░' * (BAR_WIDTH - len(filled))}{RESET}"
 
 
-def title_lines(s: Session, width: int) -> List[str]:
-    """The preview's title in bold, with the lines Claude added (green) and removed (red) in the top right corner.
-    A title that does not fit next to them goes on in the line below."""
-    added, removed = f"+{s.lines_added:,}", f"-{s.lines_removed:,}"
-    corner = len(added) + 1 + len(removed)
-    first, rest = split_at_width(s.title or "(untitled)", width - corner - 1)  # at least one space before the corner
-    gap = " " * (width - cells(first) - corner)
-    lines = [f"{BOLD}{first}{RESET}{gap}{GREEN}{added}{RESET} {RED}{removed}{RESET}"]
-    return lines + [f"{BOLD}{rest}{RESET}"] if rest else lines
+def title_lines(s: Session, width: int, words: Optional[List[str]] = None) -> List[str]:
+    """The preview's first line: the session's whole title under the caption Title, in the colours of the folder and
+    branch under it, as the list has no TITLE column. A long title goes on under its first word, with the `words`
+    searched for highlighted; a first prompt that stands in for a missing title can be pages long, and ends in …
+    past TITLE_CELLS."""
+    if not s.title:
+        return [f"{caption('Title')}{DIM}(untitled){RESET}"]
+    return message_lines("Title".ljust(CAPTION_CELLS), clip(s.title, TITLE_CELLS), width, words)
+
+
+def changes_line(s: Session) -> str:
+    """How many lines Claude added (green) and removed (red) in the session."""
+    return f"{caption('Changes')}{GREEN}+{s.lines_added:,}{RESET} {RED}-{s.lines_removed:,}{RESET} lines"
 
 
 def preview_width() -> int:
@@ -434,7 +449,7 @@ def cells(text: str) -> int:
 
 def caption(name: str) -> str:
     """A dim name in front of a preview line, padded so the values line up."""
-    return f"{DIM}{name:<11}{RESET}"
+    return f"{DIM}{name.ljust(CAPTION_CELLS)}{RESET}"
 
 
 def usage_lines(s: Session, prices) -> List[str]:
@@ -607,7 +622,7 @@ def fzf_command(fzf: str, header: str, state: Path, query: Optional[str], live_l
         f"--with-nth=1..{FILE_FIELD - 1}",
         "--tabstop=1",  # columns are padded already; a tab adds one space, not up to eight
         "--prompt=sessions> ", f"--header={header}",
-        "--preview-window=right,50%,wrap,noinfo",  # no scroll position over the lines added and removed
+        "--preview-window=right,50%,wrap,noinfo",  # no scroll position over the top line: the scrollbar shows it
         # fzf's own filter sees only the row; ccs also looks at what was said, so it does the searching
         "--disabled",
     ]
@@ -704,22 +719,24 @@ def pick(sessions: List[Session], prices, live: Dict[str, Live], query: Optional
 
 
 def print_preview(path: Path, words: Optional[List[str]] = None) -> None:
-    """The session's title with the lines Claude changed, its folder, branch and id, then the conversation, newest
-    first; while you search, the messages that have the words, if any do, newest first too."""
-    s = parse_session(path) if path.exists() else None
+    """The session's whole title, its folder, branch and id and the lines Claude changed, then the conversation,
+    newest first; while you search, the words highlighted in the title and the messages that have them, if any do,
+    newest first too."""
+    s = preview_session(path) if path.exists() else None
     if s is None:
         print(f"{path} not found")
         return
-    for line in title_lines(s, preview_width()):
+    width = preview_width()
+    for line in title_lines(s, width, words):
         print(line)
     print(f"{caption('Folder')}{s.cwd}")
     if s.branch:
         print(f"{caption('Branch')}{s.branch}")
     print(f"{caption('Session ID')}{s.id}")
+    print(changes_line(s))
     for line in usage_lines(s, load_prices(CACHE_DIR, download=False)):  # the list itself fetches the table
         print(line)
     print()
-    width = preview_width()
     hits = snippets(path, words) if words else []
     if hits:
         print(f"{caption('Found')}{plural(len(hits), 'message')}, newest first")
@@ -734,6 +751,19 @@ def print_preview(path: Path, words: Optional[List[str]] = None) -> None:
         print(f"{caption('Prompts')}{len(exchanges)}, newest first")
     for line in conversation_lines(exchanges, width):
         print(line)
+
+
+def preview_session(path: Path) -> Session:
+    """The session as its transcript has it now, but for the lines Claude changed and the tokens: counting those reads
+    the transcripts of all its subagents too, a second for a long session with a hundred of them, so they come from
+    the list's index, which reads a changed session again within seconds (see load_sessions). A session the index
+    does not have yet is read whole."""
+    known = indexed(path, CACHE_DIR)
+    if known is None:
+        return parse_session(path)
+    s = parse_session(path, with_usage=False)
+    s.lines_added, s.lines_removed, s.usage = known.lines_added, known.lines_removed, known.usage
+    return s
 
 
 def plural(n: int, noun: str) -> str:

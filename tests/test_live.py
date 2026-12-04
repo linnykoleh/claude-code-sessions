@@ -386,7 +386,8 @@ def test_a_click_anywhere_else_in_the_header_changes_nothing(ccs_dirs, monkeypat
     three_projects(ccs_dirs / "projects")
     state = sorted_state(ccs_dirs / "state", ["a", "b", "c"])
     titles = (state / "titles").read_text()
-    for line, cell in [(TITLES_LINE, cell_of(state, "TITLE")), (TITLES_LINE, cell_of(state, "PROJECT") - 1),
+    for line, cell in [(TITLES_LINE, len(titles)),  # the blank title over the status marks
+                       (TITLES_LINE, cell_of(state, "PROJECT") - 1),
                        (TITLES_LINE, len(titles) + 5),
                        (1, cell_of(state, "COST")),                 # the stats table, which says COST too
                        (TITLES_LINE - 2, cell_of(state, "PROJECT"))]:  # the legend

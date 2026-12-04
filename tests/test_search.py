@@ -131,6 +131,14 @@ def test_ccs_s_list_prints_only_matching_sessions(three, projects, tmp_path, mon
     assert cli.main(["-s", "retry", "--list"]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].startswith("LAST ACTIVITY") and len(lines) == 2 and "Fix the refund worker" in lines[1]
+    assert lines[0].endswith("TITLE")  # with no preview to show it, --list keeps the title
+
+
+def test_the_list_leaves_the_title_to_the_preview(three, fzf):
+    """The preview opens with the whole title, so no row spends its width on a cut one."""
+    cli.pick(three, {}, {})
+    shown = ["\t".join(r.split("\t")[:cli.FILE_FIELD - 1]) for r in fzf["rows"]]
+    assert len(shown) == 3 and not [t for t in ("Ціни", "Refund worker", "Greeting") for r in shown if t in r]
 
 
 @pytest.fixture
@@ -164,9 +172,9 @@ def test_one_search_box_looks_everywhere(three, fzf):
     assert len(fzf["rows"]) == 3
 
 
-def test_fzf_draws_nothing_over_the_corner_of_the_preview(three, fzf):
-    """When the preview is longer than its window, fzf shows the scroll position in its top right corner,
-    over the lines added and removed; the scrollbar shows the position anyway."""
+def test_fzf_draws_nothing_over_the_top_of_the_preview(three, fzf):
+    """When the preview is longer than its window, fzf shows the scroll position in its top right corner, over
+    whatever line is on top; the scrollbar shows the position anyway."""
     cli.pick(three, {}, {})
     window = next(a for a in fzf["cmd"] if a.startswith("--preview-window="))
     assert "noinfo" in window.split("=", 1)[1].split(",")

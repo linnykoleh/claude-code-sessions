@@ -6,7 +6,7 @@ import json
 import os
 import time
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from ccs.sessions import Session, find_session_files, parse_session
 
@@ -16,7 +16,7 @@ CACHE_VERSION = 8
 def load_sessions(projects_dir: Path, cache_dir: Path, max_age: float = 0.0) -> List[Session]:
     """All sessions, newest first. A transcript that changed is read again; with max_age, only once its last
     reading is max_age seconds old, so a list redrawn several times a second does not read a busy session each time."""
-    cache_file = cache_dir / f"index-v{CACHE_VERSION}.json"  # per version: two installed versions keep their own
+    cache_file = _cache_file(cache_dir)
     cached = _read_cache(cache_file)
     entries: Dict[str, dict] = {}
     now = time.time()
@@ -37,6 +37,16 @@ def load_sessions(projects_dir: Path, cache_dir: Path, max_age: float = 0.0) -> 
     sessions = [Session.from_json(entry["session"]) for entry in entries.values()]
     sessions.sort(key=lambda s: s.last_ts or 0, reverse=True)
     return sessions
+
+
+def indexed(path: Path, cache_dir: Path) -> Optional[Session]:
+    """The session at `path` as the index read it last; None when the index does not have it."""
+    entry = _read_cache(_cache_file(cache_dir)).get(str(path))
+    return Session.from_json(entry["session"]) if entry else None
+
+
+def _cache_file(cache_dir: Path) -> Path:
+    return cache_dir / f"index-v{CACHE_VERSION}.json"  # per version: two installed versions keep their own
 
 
 def _read_cache(path: Path) -> Dict[str, dict]:

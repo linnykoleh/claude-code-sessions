@@ -117,12 +117,21 @@ def test_project_fits_the_names_of_nearly_all_sessions():
     assert cli.columns(in_project("api"), {}).project == cli.PROJECT_MIN  # short names keep the usual width
 
 
-def test_a_narrow_list_gives_title_its_room_first():
+def test_a_narrow_list_closes_the_gaps_first_then_cuts_project():
+    """COST, TIME and CTX stand apart while the list has room; a narrower one closes those gaps before it cuts PROJECT,
+    and cuts PROJECT so that the row still fits."""
     sessions = in_project("claude-code-sessions", 5)
-    wide = cli.columns(sessions, {}, width=200)
-    assert wide.project == len("claude-code-sessions")
-    narrow = cli.columns(sessions, {}, width=77)  # the list's half of a 160-column terminal
-    assert narrow.project == 77 - cli.ROW_FRAME - narrow.cost - cli.TITLE_MIN
+
+    def fit(width):
+        cols = cli.columns(sessions, {}, width=width)
+        line = cli.row(sessions[0], {}, {}, cols)
+        # the project, the cells in front of TIME besides its own, and the cells the row takes in fzf, which shows
+        # the tab in front of the hidden fields too
+        return line.split("\t")[1].strip(), cols.time - len("TIME ▼"), len(line.expandtabs(1)) + 1
+
+    assert fit(77)[:2] == ("claude-code-sessions", 2)  # the list's half of a 160-column terminal
+    assert fit(63) == ("claude-code-sessions", 0, 63)
+    assert fit(61) == ("claude-code-sessi…", 0, 61)
     assert cli.columns(sessions, {}, width=40).project == cli.PROJECT_MIN  # a tiny terminal still names the project
 
 
