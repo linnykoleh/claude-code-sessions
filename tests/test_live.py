@@ -212,9 +212,9 @@ def test_a_timer_reload_reads_cached_rows_while_typing_reads_fresh_ones(ccs_dirs
         return [line.split("\t") for line in capsys.readouterr().out.splitlines()[cli.FZF_HEADER_LINES:]]
 
     at = lambda ts: cli.fmt_time(parse_ts(ts)).ljust(cli.TIME_WIDTH)
-    assert [r[0] for r in rows("", "--tick")] == [at("2026-11-20T12:00:00Z")]
+    assert [r[1] for r in rows("", "--tick")] == [at("2026-11-20T12:00:00Z")]
     assert rows("second", "--tick") == []
-    assert [r[0] for r in rows("second")] == [at("2026-11-20T13:00:00Z")]
+    assert [r[1] for r in rows("second")] == [at("2026-11-20T13:00:00Z")]
 
 
 @pytest.fixture
@@ -296,6 +296,14 @@ def test_the_row_under_the_cursor_stands_out_across_the_whole_line(ccs_dirs, fzf
     assert "strip" in colors["fg+"].split(":")
 
 
+def test_the_live_list_starts_at_the_terminals_edge(ccs_dirs, fzf):
+    """No column for a pointer or a multi-select marker: the band shows the row under the cursor, and nothing is
+    marked, so the statistics, the legend, the titles and the status marks start at the edge (the user's wish,
+    2026-12-06). fzf drops the column only when both are empty."""
+    cli.pick([], {}, {})
+    assert "--pointer=" in fzf["cmd"] and "--marker=" in fzf["cmd"]
+
+
 @pytest.mark.parametrize("version", ["0.74.4 (brew)\n", "0.73.0\n", "0.72.1\n", "0.60.0\n", "",
                                      "fzf: not a version\n"])
 def test_an_older_fzf_gets_the_list_it_understands(ccs_dirs, fzf, version):
@@ -309,6 +317,7 @@ def test_an_older_fzf_gets_the_list_it_understands(ccs_dirs, fzf, version):
                    "--bind=load:", "--bind=focus:", "--bind=click-header:")
     assert not [a for a in cmd if a.startswith(new_options)]
     assert "▲" not in fzf["input"] and "▼" not in fzf["input"]  # no click sorts this list
+    assert not [a for a in cmd if a.startswith(("--pointer", "--marker"))]  # with no band, the pointer shows the row
 
 
 TITLES_LINE = 11  # as in the live list: 8 lines of --header, then the legend, a blank line and the titles
@@ -386,7 +395,7 @@ def test_a_click_anywhere_else_in_the_header_changes_nothing(ccs_dirs, monkeypat
     three_projects(ccs_dirs / "projects")
     state = sorted_state(ccs_dirs / "state", ["a", "b", "c"])
     titles = (state / "titles").read_text()
-    for line, cell in [(TITLES_LINE, len(titles)),  # the blank title over the status marks
+    for line, cell in [(TITLES_LINE, 1),  # the blank title over the status marks
                        (TITLES_LINE, cell_of(state, "PROJECT") - 1),
                        (TITLES_LINE, len(titles) + 5),
                        (1, cell_of(state, "COST")),                 # the stats table, which says COST too
@@ -435,4 +444,4 @@ def test_the_live_list_sorts_on_a_click_on_its_titles_line(ccs_dirs, fzf):
     titles_line = len(header.splitlines()) + cli.FZF_HEADER_LINES
     assert bindings(cmd, "click-header") == [
         f"transform({cli.me_command()} --click {titles_line} --state {shlex.quote(state)})"]
-    assert fzf["input"].splitlines()[cli.FZF_HEADER_LINES - 1].startswith("LAST ACTIVITY ▼")
+    assert fzf["input"].splitlines()[cli.FZF_HEADER_LINES - 1].startswith(" \tLAST ACTIVITY ▼")

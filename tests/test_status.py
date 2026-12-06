@@ -15,7 +15,7 @@ def session(sid="a", interrupted=False) -> Session:
 
 
 def status_field(s, live, **kwargs) -> str:
-    return cli.row(s, {}, live, **kwargs).split("\t")[5]
+    return cli.row(s, {}, live, **kwargs).split("\t")[0]
 
 
 def plain(text: str) -> str:
@@ -53,11 +53,12 @@ def test_each_state_but_closed_has_its_own_colour():
     assert status_field(session(), {}, color=True) == " "
 
 
-def test_legend_counts_the_sessions_in_each_state():
+def test_legend_counts_the_sessions_in_each_state_but_closed():
+    """fzf's counter under the prompt says how many sessions there are; the legend counts those worth a look, and
+    closed ones are most of them (the user's wish, 2026-12-06)."""
     sessions = [session(sid) for sid in "wnijyz"] + [session("x", interrupted=True)]
     live = {"w": BUSY, "n": WAITING, "i": IDLE, "j": IDLE}
-    assert cli.legend(sessions, live) == (
-        "◐ 1 working · ◉ 1 needs you · ○ 2 waiting · ! 1 stopped mid-turn · 2 closed")
+    assert cli.legend(sessions, live) == "◐ 1 working · ◉ 1 needs you · ○ 2 waiting · ! 1 stopped mid-turn"
     assert cli.legend(sessions, live, frame=2).startswith("◑ 1 working")
 
 
@@ -83,9 +84,9 @@ def test_every_reload_gives_fzf_the_legend_and_the_spinner_of_that_moment(tmp_pa
 
     start = 4000.5 * cli.FRAME_SECONDS  # the middle of a frame where the spinner shows its first mark
     first, next_frame = reload_at(start), reload_at(start + cli.FRAME_SECONDS)
-    assert first[0] == "◐ 1 working · ◉ 0 needs you · ○ 0 waiting · ! 0 stopped mid-turn · 0 closed"
-    assert first[1].strip() == "" and first[2].startswith("LAST ACTIVITY")
-    assert [first[3].split("\t")[5], next_frame[3].split("\t")[5]] == ["◐", "◓"]
+    assert first[0] == "◐ 1 working · ◉ 0 needs you · ○ 0 waiting · ! 0 stopped mid-turn"
+    assert first[1].strip() == "" and first[2].startswith(" \tLAST ACTIVITY")  # a blank title over the marks
+    assert [first[3].split("\t")[0], next_frame[3].split("\t")[0]] == ["◐", "◓"]
     assert next_frame[0].startswith("◓ 1 working")
 
 
@@ -111,25 +112,25 @@ def test_project_fits_the_names_of_nearly_all_sessions():
     sessions = in_project("claude-code-sessions", 19) + in_project("employee-performance-monitoring")
     cols = cli.columns(sessions, {})
     assert cols.project == len("claude-code-sessions")
-    assert cli.row(sessions[0], {}, {}, cols).split("\t")[1] == "claude-code-sessions"
-    assert cli.row(sessions[-1], {}, {}, cols).split("\t")[1] == "employee-performanc…"
+    assert cli.row(sessions[0], {}, {}, cols).split("\t")[2] == "claude-code-sessions"
+    assert cli.row(sessions[-1], {}, {}, cols).split("\t")[2] == "employee-performanc…"
     assert cli.columns(in_project("employee-performance-monitoring"), {}).project == cli.PROJECT_MAX
     assert cli.columns(in_project("api"), {}).project == cli.PROJECT_MIN  # short names keep the usual width
 
 
-def test_a_narrow_list_closes_the_gaps_first_then_cuts_project():
-    """COST, TIME and CTX stand apart while the list has room; a narrower one closes those gaps before it cuts PROJECT,
-    and cuts PROJECT so that the row still fits."""
+def test_a_narrow_list_closes_the_gap_first_then_cuts_project():
+    """CTX stands a cell further from TIME while the list has room; a narrower one closes that gap before it cuts
+    PROJECT, and cuts PROJECT so that the row still fits."""
     sessions = in_project("claude-code-sessions", 5)
 
     def fit(width):
         cols = cli.columns(sessions, {}, width=width)
         line = cli.row(sessions[0], {}, {}, cols)
-        # the project, the cells in front of TIME besides its own, and the cells the row takes in fzf, which shows
+        # the project, the cells in front of CTX besides its own, and the cells the row takes in fzf, which shows
         # the tab in front of the hidden fields too
-        return line.split("\t")[1].strip(), cols.time - len("TIME ▼"), len(line.expandtabs(1)) + 1
+        return line.split("\t")[2].strip(), cols.ctx - len("CTX ▼"), len(line.expandtabs(1)) + 1
 
-    assert fit(77)[:2] == ("claude-code-sessions", 2)  # the list's half of a 160-column terminal
+    assert fit(79)[:2] == ("claude-code-sessions", 1)  # the list's half of a 160-column terminal
     assert fit(63) == ("claude-code-sessions", 0, 63)
     assert fit(61) == ("claude-code-sessi…", 0, 61)
     assert cli.columns(sessions, {}, width=40).project == cli.PROJECT_MIN  # a tiny terminal still names the project
@@ -162,4 +163,4 @@ def test_list_width_matches_fzf_and_the_terminal(monkeypatch):
     for total, preview in ((160, 76), (101, 46)):
         monkeypatch.setattr(cli.shutil, "get_terminal_size", lambda t=total: os.terminal_size((t, 40)))
         assert cli.list_width({}) == cli.list_width({"FZF_COLUMNS": str(total), "FZF_PREVIEW_COLUMNS": str(preview)})
-    assert cli.list_width({"FZF_COLUMNS": "160", "FZF_PREVIEW_COLUMNS": "76"}) == 77
+    assert cli.list_width({"FZF_COLUMNS": "160", "FZF_PREVIEW_COLUMNS": "76"}) == 79  # 77 x's and the ·· (fzf 0.75)

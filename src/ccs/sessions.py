@@ -256,6 +256,11 @@ def local_day(ts: Optional[float]) -> str:
     return time.strftime("%Y-%m-%d", time.localtime(ts)) if ts else ""
 
 
+def shown_day(ts: Optional[float]) -> str:
+    """The local day as ccs shows it, day first: "DD.MM.YYYY"; "" without a timestamp."""
+    return time.strftime("%d.%m.%Y", time.localtime(ts)) if ts else ""
+
+
 def parse_ts(value: Optional[str]) -> Optional[float]:
     if not value:
         return None

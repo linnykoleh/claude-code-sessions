@@ -86,6 +86,7 @@ def test_search_also_finds_the_project_branch_and_day(three, tmp_path):
     assert ids("code") == []
     assert ids("pay-512") == ["b"]                   # the branch
     assert ids("2026-11-2") == ["c"]                 # the day of the last message
+    assert ids("24.11.2026") == ["c"] and ids("24.11") == ["c"]  # the same day as the list shows it
     assert ids("payments policy") == ["b"]           # the words may come from different places
     assert ids("payments kafka") == []
 
@@ -130,8 +131,9 @@ def test_ccs_s_list_prints_only_matching_sessions(three, projects, tmp_path, mon
     monkeypatch.setattr(cli, "LIVE_DIR", tmp_path / "live")
     assert cli.main(["-s", "retry", "--list"]) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert lines[0].startswith("LAST ACTIVITY") and len(lines) == 2 and "Fix the refund worker" in lines[1]
+    assert lines[0].startswith(" \tLAST ACTIVITY") and len(lines) == 2 and "Fix the refund worker" in lines[1]
     assert lines[0].endswith("TITLE")  # with no preview to show it, --list keeps the title
+    assert re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d *", lines[1].split("\t")[1])  # dated for scripts
 
 
 def test_the_list_leaves_the_title_to_the_preview(three, fzf):

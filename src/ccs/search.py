@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from ccs.index import remove_leftovers
-from ccs.sessions import Session, local_day, messages
+from ccs.sessions import Session, local_day, messages, shown_day
 
 TEXT_CACHE_VERSION = 2
 SNIPPET_CONTEXT = 70  # characters shown on each side of a hit
@@ -22,7 +22,8 @@ SNIPPET_CONTEXT = 70  # characters shown on each side of a hit
 
 def search(sessions: List[Session], query: str, cache_dir: Path, max_age: float = 0.0) -> List[Session]:
     """The sessions that have every word of the query somewhere: in the title, project, branch, the day of the last
-    message ("2026-11-24"), your prompts or Claude's replies; in the order given. "Words in quotes" are one phrase.
+    message (as the list shows it, "24.11.2026", and as "2026-11-24"), your prompts or Claude's replies; in the order
+    given. "Words in quotes" are one phrase.
     An empty query keeps every session. max_age: see load_texts."""
     words = query_words(query)
     if not words:
@@ -30,7 +31,7 @@ def search(sessions: List[Session], query: str, cache_dir: Path, max_age: float 
     texts = load_texts([Path(s.file) for s in sessions], cache_dir, max_age)
     found = []
     for s in sessions:
-        about = "\n".join([s.title, s.project, s.branch, local_day(s.last_ts)]).lower()
+        about = "\n".join([s.title, s.project, s.branch, local_day(s.last_ts), shown_day(s.last_ts)]).lower()
         said = texts.get(s.file, "")
         if all(w in about or w in said for w in words):
             found.append(s)

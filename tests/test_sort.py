@@ -71,10 +71,10 @@ def test_every_sortable_title_has_a_triangle_and_the_sorted_one_is_solid():
     def titles(sort):
         return [f.strip() for f in cli.header_row(cli.Columns(), sort).split("\t")]
     # hollow: which way a first click sorts; solid: the column the list is sorted by, and which way
-    assert titles(Sort()) == ["LAST ACTIVITY ▼", "PROJECT △", "COST ▽", "TIME ▽", "CTX ▽", ""]
-    assert titles(Sort("PROJECT", False)) == ["LAST ACTIVITY ▽", "PROJECT ▲", "COST ▽", "TIME ▽", "CTX ▽", ""]
-    assert titles(Sort("PROJECT", True))[1] == "PROJECT ▼"
-    assert titles(Sort("CTX", False)) == ["LAST ACTIVITY ▽", "PROJECT △", "COST ▽", "TIME ▽", "CTX ▲", ""]
+    assert titles(Sort()) == ["", "LAST ACTIVITY ▼", "PROJECT △", "COST ▽", "TIME ▽", "CTX ▽"]
+    assert titles(Sort("PROJECT", False)) == ["", "LAST ACTIVITY ▽", "PROJECT ▲", "COST ▽", "TIME ▽", "CTX ▽"]
+    assert titles(Sort("PROJECT", True))[2] == "PROJECT ▼"
+    assert titles(Sort("CTX", False)) == ["", "LAST ACTIVITY ▽", "PROJECT △", "COST ▽", "TIME ▽", "CTX ▲"]
     assert not set("▲▼△▽") & set(cli.header_row())  # --list and an older fzf: no triangles
 
 
@@ -88,8 +88,10 @@ def test_titles_stay_over_their_columns_with_the_solid_triangle_anywhere():
             assert [len(f) for f in header] == [len(f) for f in line], (column, descending)
 
 
-def test_cost_time_and_ctx_stand_apart():
-    """The list has room since its TITLE column went to the preview: three cells or more between these titles."""
-    header = cli.header_row(cli.Columns(), Sort()).expandtabs(1)
-    for left, right in (("COST ▽", "TIME"), ("TIME ▽", "CTX")):
-        assert header.index(right) - (header.index(left) + len(left)) >= 3, (left, right, header)
+def test_cost_time_and_ctx_values_stand_four_cells_apart():
+    """Values of three characters, as most times and context shares are, stand four cells apart, as the date stands
+    from PROJECT (the user's spacing, 2026-12-06); the titles, a triangle wider, stand one and two cells apart."""
+    s = session("x", project="claude-code-sessions", span=21 * 60, dollars=5.72, context=50_000)  # 25% of 200K
+    cols = cli.columns([s], PRICES)
+    assert cli.row(s, PRICES, {}, cols).expandtabs(1).endswith("$5.72    21m    25%")
+    assert "COST ▽ TIME ▽  CTX ▽" in cli.header_row(cols, Sort()).expandtabs(1)

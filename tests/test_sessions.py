@@ -1,9 +1,10 @@
 import json
+import time
 from pathlib import Path
 
 import pytest
 
-from ccs.cli import fmt_duration, pad, row, stats_lines
+from ccs.cli import fmt_duration, fmt_time, message_head, pad, row, stats_lines
 from ccs.index import CACHE_VERSION, load_sessions
 from ccs.sessions import Live, Session, Usage, live_status, parse_session, prompts
 
@@ -227,11 +228,23 @@ def test_live_status_tells_working_needs_you_and_idle_apart(tmp_path):
         "a": "busy", "b": "waiting", "c": "idle", "d": "idle", "e": "idle"}
 
 
-def test_row_ends_with_the_status_and_leaves_the_title_to_the_preview():
-    """The status column has tests of its own, in test_status.py."""
+def test_row_starts_with_the_status_and_leaves_the_title_to_the_preview():
+    """The status mark comes first, by the time of the last message; it has tests of its own, in test_status.py."""
     s = Session(id="a", file="f", cwd="/code/payments-api", title="Fix it", first_ts=1e9, last_ts=1e9 + 3 * 3600)
     fields = row(s, PRICES, {}).split("\t")
-    assert [f.strip() for f in fields[2:]] == ["$0.00", "3h", "", ""]  # no context known: CTX is blank
+    assert fields[0] == " "  # closed after Claude answered: a blank mark, which keeps the date in its place
+    assert [f.strip() for f in fields[2:]] == ["payments-api", "$0.00", "3h", ""]  # no context known: CTX is blank
+
+
+def test_last_activity_gives_the_time_then_the_day_and_list_dates_rows_for_scripts():
+    """The time leads, as the newest sessions, those of one day, differ only in it; the day is day first, and the
+    preview dates the messages the same way. --list gives 2026-12-06 17:40, which sorts and compares as text."""
+    ts = time.mktime((2026, 12, 6, 17, 40, 0, 0, 0, -1))
+    s = Session(id="a", file="f", cwd="/code/api", title="t", first_ts=ts, last_ts=ts)
+    assert row(s, PRICES, {}).split("\t")[1].rstrip() == "17:40 06.12.2026"
+    assert row(s, PRICES, {}, iso=True).split("\t")[1].rstrip() == "2026-12-06 17:40"
+    assert message_head(ts, "you").startswith("17:40 06.12.2026 You")
+    assert len(fmt_time(None)) == len(fmt_time(ts))  # an unknown time keeps the columns in line
 
 
 
@@ -275,6 +288,6 @@ def test_stats_table_counts_each_period_by_the_days_it_covers():
         "Today                           2         2        $3.00       1h 30m",
         "Last 7 days                     2         2        $4.00           2h",
         "Last 30 days                    3         2        $5.00       2h 10m",
-        "All (since 2026-10-01)          4         3        $6.00       2h 10m",
-        "Top projects: api $3.00 · web $2.00 · old $1.00",
+        "All (since 01.10.2026)          4         3        $6.00       2h 10m",
+        "Top: api $3.00 · web $2.00 · old $1.00",
     ]

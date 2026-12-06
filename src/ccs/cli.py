@@ -27,7 +27,8 @@ from ccs.index import indexed, load_sessions
 from ccs.launch import ask_tty, resume_command, where
 from ccs.search import highlight, query_words, search, snippets
 from ccs.pricing import context_window, load_prices
-from ccs.sessions import Live, Session, Turn, live_status, local_day, parse_session, rename_session, turns
+from ccs.sessions import (Live, Session, Turn, live_status, local_day, parse_session, rename_session, shown_day,
+                          turns)
 
 CLAUDE_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
 PROJECTS_DIR = CLAUDE_DIR / "projects"
@@ -46,14 +47,15 @@ PROJECT_MIN, PROJECT_MAX, COST_GAP = 12, 28, 0
 PROJECT_SHARE = 0.95
 UP, DOWN = "▲", "▼"  # after the title of the column the list is sorted by: ascending, descending
 HOLLOW_UP, HOLLOW_DOWN = "△", "▽"  # after every other sortable title: the way a first click sorts by it
-# TIME and CTX keep room for the triangle after their titles, as COST does, so each title fits over its column;
-# while the list has room, COLUMN_GAP cells more in front of each set COST, TIME and CTX apart (see columns)
+# TIME and CTX keep room for the triangle after their titles, as COST does, so each title fits over its column. While
+# the list has room, CTX_GAP cells more in front of CTX: values of three characters, as most times and context shares
+# are, then stand four cells apart, as the date stands from PROJECT (see columns)
 TIME_CELLS, CTX_CELLS = len(f"TIME {DOWN}"), len(f"CTX {DOWN}")
-COLUMN_GAP = 2
+CTX_GAP = 1
 HIT = "\033[1;33m"  # search words in the preview
 GREEN, YELLOW, RED = "\033[32m", "\033[33m", "\033[31m"
 BRIGHT_GREEN, LIGHT_BLUE, PINK = "\033[38;5;41m", "\033[38;5;75m", "\033[1;38;5;213m"
-# What a session is doing, in the order the legend lists the states; the names are what the legend says.
+# What a session is doing, in the order the legend lists the states, all but CLOSED; the names are what it says.
 WORKING, NEEDS_YOU, WAITING, STOPPED, CLOSED = (
     "working", "needs you", "waiting", "stopped mid-turn", "closed")
 SPINNER = "◐◓◑◒"  # the working mark turns a quarter each frame
@@ -131,7 +133,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         cols = columns(sessions, prices)
         print(f"{header_row(cols)}\tTITLE")  # no preview here to show the title, so it ends each row
         for s in search(sessions, query or "", CACHE_DIR):
-            print(f"{row(s, prices, live, cols)}\t{cut(s.title or '(untitled)', TITLE_WIDTH)}")
+            print(f"{row(s, prices, live, cols, iso=True)}\t{cut(s.title or '(untitled)', TITLE_WIDTH)}")
         return 0
     return pick(sessions, prices, live, query)
 
@@ -286,41 +288,41 @@ def sort_sessions(sessions: List[Session], prices, sort: Sort) -> List[Session]:
 class Columns(NamedTuple):
     project: int = PROJECT_MIN
     cost: int = len("$1,234.56")
-    time: int = COLUMN_GAP + TIME_CELLS
-    ctx: int = COLUMN_GAP + CTX_CELLS
+    time: int = TIME_CELLS
+    ctx: int = CTX_GAP + CTX_CELLS
 
 
-# What a row takes besides PROJECT, COST and the gaps in front of TIME and CTX: the date, TIME, CTX, the status mark
-# and the tabs, one cell each with --tabstop=1, the one after the status mark too: fzf shows the tab in front of the
-# hidden fields.
-ROW_FRAME = TIME_WIDTH + 1 + 1 + COST_GAP + 1 + TIME_CELLS + 1 + CTX_CELLS + 1 + 1 + 1
+# What a row takes besides PROJECT, COST and the gap in front of CTX: the status mark, the date, TIME, CTX
+# and the tabs, one cell each with --tabstop=1, the one after CTX too: fzf shows the tab in front of the hidden fields.
+ROW_FRAME = 1 + 1 + TIME_WIDTH + 1 + 1 + COST_GAP + 1 + TIME_CELLS + 1 + CTX_CELLS + 1
 
 
 def columns(sessions: List[Session], prices, width: Optional[int] = None) -> Columns:
     """PROJECT as wide as the names of nearly all sessions and COST as the largest cost, but never narrower than its
-    title with the triangle; COLUMN_GAP cells in front of TIME and of CTX. A list `width` cells wide that has no room
-    for all that closes the gaps first, then cuts PROJECT, down to PROJECT_MIN, so that the row still fits. A name is
-    also cut when it is longer than nearly all, beyond PROJECT_MAX."""
+    title with the triangle; CTX_GAP cells in front of CTX. A list `width` cells wide that has no room for all that
+    closes the gap first, then cuts PROJECT, down to PROJECT_MIN, so that the row still fits. A name is also cut when
+    it is longer than nearly all, beyond PROJECT_MAX."""
     cost = max([len(f"COST {DOWN}")] + [len(cost_text(s, prices)) for s in sessions])
     names = sorted(len(s.project) for s in sessions)
     most = names[max(0, math.ceil(len(names) * PROJECT_SHARE) - 1)] if names else 0
     project = min(max(len("PROJECT"), most), PROJECT_MAX)
-    gap = COLUMN_GAP
+    gap = CTX_GAP
     if width is not None:
-        gap = max(0, min(gap, (width - ROW_FRAME - cost - project) // 2))
-        project = min(project, width - ROW_FRAME - cost - 2 * gap)
-    return Columns(max(project, PROJECT_MIN), cost, gap + TIME_CELLS, gap + CTX_CELLS)
+        gap = max(0, min(gap, width - ROW_FRAME - cost - project))
+        project = min(project, width - ROW_FRAME - cost - gap)
+    return Columns(max(project, PROJECT_MIN), cost, TIME_CELLS, gap + CTX_CELLS)
 
 
 def list_width(env) -> int:
     """Cells the list's rows have, from fzf's sizes in a reload; before fzf runs, from the terminal: the preview takes
-    half of it less 4, and its borders and padding, the pointer and the scrollbar 7 more (measured in fzf 0.75)."""
+    half of it less 4, and its borders and padding and the scrollbar 5 more (measured in fzf 0.75). The live list has
+    no pointer column; an older fzf keeps its pointer, so there a row as wide as this loses its last two cells."""
     try:
         total, preview = int(env["FZF_COLUMNS"]), int(env["FZF_PREVIEW_COLUMNS"])
     except (KeyError, ValueError):
         total = shutil.get_terminal_size().columns
         preview = total // 2 - 4
-    return total - preview - 7
+    return total - preview - 5
 
 
 def header_row(cols: Columns = Columns(), sort: Optional[Sort] = None) -> str:
@@ -336,9 +338,9 @@ def header_row(cols: Columns = Columns(), sort: Optional[Sort] = None) -> str:
             return f"{name} {DOWN if sort.descending else UP}"
         return f"{name} {HOLLOW_DOWN if SORTABLE[name] else HOLLOW_UP}"
 
-    return "\t".join([pad(title("LAST ACTIVITY"), TIME_WIDTH), pad(title("PROJECT"), cols.project),
+    return "\t".join([" ", pad(title("LAST ACTIVITY"), TIME_WIDTH), pad(title("PROJECT"), cols.project),
                       title("COST").rjust(COST_GAP + cols.cost), title("TIME").rjust(cols.time),
-                      title("CTX").rjust(cols.ctx), " "])
+                      title("CTX").rjust(cols.ctx)])
 
 
 def cost_text(s: Session, prices) -> str:
@@ -347,14 +349,16 @@ def cost_text(s: Session, prices) -> str:
 
 
 def row(s: Session, prices, live: Dict[str, Live], cols: Columns = Columns(), color: bool = False,
-        frame: int = 0) -> str:
+        frame: int = 0, iso: bool = False) -> str:
+    """The session's row: the status mark first, by the time of the last message, where the eye starts reading.
+    `iso` dates it for scripts, as --list does (see iso_time)."""
     return "\t".join([
-        pad(fmt_time(s.last_ts), TIME_WIDTH),
+        status_mark(status(s, live), frame, color),
+        pad((iso_time if iso else fmt_time)(s.last_ts), TIME_WIDTH),
         pad(s.project, cols.project),
         cost_text(s, prices).rjust(COST_GAP + cols.cost),
         fmt_duration(span(s)).rjust(cols.time),
         ctx_cell(s, prices, color, cols.ctx),
-        status_mark(status(s, live), frame, color),
     ])
 
 
@@ -493,10 +497,11 @@ def spinner_frame() -> int:
 
 
 def legend(sessions: List[Session], live: Dict[str, Live], frame: int = 0, color: bool = False) -> str:
-    """How many of the sessions are in each state: "◐ 1 working · ◉ 0 needs you · … · 412 closed"."""
+    """How many of the sessions are in each state but closed, "◐ 1 working · ◉ 0 needs you · … · ! 2 stopped
+    mid-turn": the closed ones are most of them, and fzf's counter under the prompt says how many there are."""
     states = [status(s, live) for s in sessions]
-    return " · ".join(f"{status_mark(state, frame, color)} {states.count(state)} {state}".strip()
-                      for state in STATUS_MARKS)
+    return " · ".join(f"{status_mark(state, frame, color)} {states.count(state)} {state}"
+                      for state in STATUS_MARKS if state != CLOSED)
 
 
 def cut(text: str, width: int) -> str:
@@ -508,6 +513,13 @@ def pad(text: str, width: int) -> str:
 
 
 def fmt_time(ts: Optional[float]) -> str:
+    """When something happened, in local time: the time, then the day, "17:40 06.12.2026". The time leads, as the
+    newest sessions in the list, and the messages of a session, mostly differ only in it."""
+    return f"{time.strftime('%H:%M', time.localtime(ts))} {shown_day(ts)}" if ts else "??:?? ??.??.????"
+
+
+def iso_time(ts: Optional[float]) -> str:
+    """The same for scripts, "2026-12-06 17:40", which sorts and compares as text: the date in --list."""
     return time.strftime("%Y-%m-%d %H:%M", time.localtime(ts)) if ts else "????-??-?? ??:??"
 
 
@@ -525,8 +537,9 @@ def stats_lines(sessions: List[Session], prices, now: float) -> List[str]:
     def day(days_back: int) -> str:  # noon, so a DST change cannot shift the date
         return local_day(time.mktime(today[:2] + (today[2] - days_back, 12, 0, 0, 0, 0, -1)))
 
-    oldest = min((local_day(s.first_ts) for s in sessions if s.first_ts), default=day(0))
-    periods = [("Today", day(0)), ("Last 7 days", day(6)), ("Last 30 days", day(29)), (f"All (since {oldest})", "")]
+    oldest = min((s.first_ts for s in sessions if s.first_ts), default=now)
+    periods = [("Today", day(0)), ("Last 7 days", day(6)), ("Last 30 days", day(29)),
+               (f"All (since {shown_day(oldest)})", "")]
 
     lines = [f"{'':<24}{'SESSIONS':>9}{'PROJECTS':>10}{'COST':>13}{'CLAUDE TIME':>13}"]
     for label, since in periods:
@@ -540,7 +553,7 @@ def stats_lines(sessions: List[Session], prices, now: float) -> List[str]:
     for s in sessions:
         by_project[s.project] = by_project.get(s.project, 0.0) + _cost_since(s, prices, "")
     top = sorted(by_project.items(), key=lambda kv: kv[1], reverse=True)[:3]
-    lines.append("Top projects: " + " · ".join(f"{name} {fmt_money(cost)}" for name, cost in top))
+    lines.append("Top: " + " · ".join(f"{name} {fmt_money(cost)}" for name, cost in top))
     return lines
 
 
@@ -651,9 +664,10 @@ def fzf_command(fzf: str, header: str, state: Path, query: Optional[str], live_l
             f"--bind=click-header:transform({click_cmd})",
             # The row under the cursor, as macOS selects a row: a band of the system blue (#0a84ff, 33 here, which
             # every 256-colour terminal shows) across the whole line, all its text white; strip drops the row's own
-            # colours there, which would not read on the blue. The pointer takes the band's colour, so it does not
-            # show, and the other rows get no gutter marks.
-            "--highlight-line", "--gutter= ", "--color=bg+:33,fg+:231:regular:strip,pointer:33",
+            # colours there, which would not read on the blue. With the band there is no need for a pointer, and
+            # nothing is marked: fzf drops their column when both are empty, so the statistics, the legend, the
+            # titles and the status marks start at the terminal's edge.
+            "--highlight-line", "--pointer=", "--marker=", "--color=bg+:33,fg+:231:regular:strip",
             # a long list leaves the scrollbar a single row: a half block is easier to find than a thin line,
             # in fzf's own grey of the other lines
             "--scrollbar=▐",

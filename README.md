@@ -98,7 +98,8 @@ is something that was said.
 | Type | Finds |
 |---|---|
 | `payments` | sessions in the `payments-api` project |
-| `2026-11-2` | sessions last active 20–29 November 2026 |
+| `06.12` | sessions last active on 6 December, the day as the list shows it |
+| `2026-11-2` | sessions last active 20–29 November 2026: the day is found as `2026-11-24` too |
 | `PAY-512` | sessions on the branch `PAY-512-refund-retries` |
 | `payments retry` | sessions of `payments-api` that mention a retry |
 | `"retry policy"` | sessions where the phrase was said |
@@ -114,12 +115,12 @@ is something that was said.
 
 The first search reads the text of all sessions (a few seconds); after that only changed sessions are read again.
 
-`--list` is handy in scripts. Its rows end with the TITLE column, which the open list leaves to the preview:
+`--list` is handy in scripts. Its rows end with the TITLE column, which the open list leaves to the preview, and give the last activity as `2026-12-06 17:40`, which sorts and compares as text:
 
 ```bash
 ccs --list | grep payments-api                    # all sessions of one project
 ccs -s "retry policy" --list                      # sessions that mention the phrase
-ccs --list | awk -F'\t' '$1 >= "2026-11-20"'         # sessions since 20 November
+ccs --list | awk -F'\t' '$2 >= "2026-11-20"'         # sessions since 20 November
 ```
 
 ### Sorting
@@ -148,20 +149,20 @@ LAST ACTIVITY shows the oldest first.
 
 ### Statistics
 
-The table on top sums your sessions for today, the last 7 days, the last 30 days and everything `ccs` can see. The last row, All, is dated by your oldest session: Claude Code deletes sessions older than `cleanupPeriodDays` in `~/.claude/settings.json` (30 days by default), so raise it to keep a longer history. A session counts in a period if you worked in it then. COST and CLAUDE TIME count only what was spent in the period, by the day of each message, so a session started yesterday and continued today adds only today's part to Today. CLAUDE TIME is how long Claude worked on its turns, not how long the session was open. Top projects are the three that cost the most overall.
+The table on top sums your sessions for today, the last 7 days, the last 30 days and everything `ccs` can see. The last row, All, is dated by your oldest session: Claude Code deletes sessions older than `cleanupPeriodDays` in `~/.claude/settings.json` (30 days by default), so raise it to keep a longer history. A session counts in a period if you worked in it then. COST and CLAUDE TIME count only what was spent in the period, by the day of each message, so a session started yesterday and continued today adds only today's part to Today. CLAUDE TIME is how long Claude worked on its turns, not how long the session was open. Top names the three projects that cost the most overall.
 
-The line above the column titles counts the listed sessions by status.
+The line above the column titles counts the listed sessions that are working, need you, wait for a prompt or stopped mid-turn; the counter under the prompt says how many are listed in all.
 
 ### Columns
 
 | Column | Meaning |
 |---|---|
-| LAST ACTIVITY | time of the last message, local time |
-| PROJECT | the folder the session ran in. The column is as wide as the names of nearly all your sessions (up to 28 characters), so a project with a rare long name is cut with `…` instead of pushing COST away from all the others. COST, TIME and CTX have room between them; a narrow terminal closes it up first, then cuts PROJECT further, down to 12 characters, so that the row still fits |
+| (status) | `◐` (green, turning) Claude is working in it right now; `◉` (pink) it needs you: a permission prompt, a question or a dialog waits for your answer; `○` (blue) it is open and waits for your next prompt; `!` (red) it was closed before Claude finished its turn: you pressed Esc, declined a tool, or your last prompt got no answer. Blank: closed after Claude answered |
+| LAST ACTIVITY | when the last message was, in local time: the time, then the day (`17:40 06.12.2026`). The preview dates the messages the same way |
+| PROJECT | the folder the session ran in. The column is as wide as the names of nearly all your sessions (up to 28 characters), so a project with a rare long name is cut with `…` instead of pushing COST away from all the others. CTX stands a cell further from TIME; a narrow terminal takes that cell away first, then cuts PROJECT further, down to 12 characters, so that the row still fits |
 | COST | what the tokens would cost at Anthropic API list prices, subagents included. On a subscription this is not what you pay; it shows how much work went into the session |
 | TIME | from the first to the last message |
 | CTX | how full the context window was at the last answer: green below 50 %, yellow up to 80 %, red from 80 %, when Claude Code is about to compact. The window comes from LiteLLM's table (1M for current models); a session that already held more than 200K counts as 1M |
-| (status) | `◐` (green, turning) Claude is working in it right now; `◉` (pink) it needs you: a permission prompt, a question or a dialog waits for your answer; `○` (blue) it is open and waits for your next prompt; `!` (red) it was closed before Claude finished its turn: you pressed Esc, declined a tool, or your last prompt got no answer. Blank: closed after Claude answered |
 
 The list has no title column: the title is the preview's first line, `Title`, in full, a long one on as many lines as it needs. It is the name you gave the session with `/rename`, else Claude's title, else your first prompt; only a first prompt can be long enough to be cut there, at 200 characters.
 
