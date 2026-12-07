@@ -220,6 +220,7 @@ mise install            # uv and fzf
 mise run test           # or: uv run --group dev pytest -q
 uv run ccs --list       # run from the checkout
 python demo/record.py   # re-record demo/ccs.svg on made-up sessions (needs tmux)
+python demo/gif.py      # then demo/ccs.gif from its frames (needs Chrome and ffmpeg)
 ```
 
 The code is in `src/ccs/`: `sessions.py` reads transcripts, `pricing.py` handles prices, `index.py` the cache, `cli.py` the list and fzf, `search.py` search, `launch.py` how a session is opened.

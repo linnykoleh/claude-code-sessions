@@ -5,6 +5,7 @@
 Needs tmux and fzf. The sessions come from make_demo.py, so nothing of yours ends up in the picture.
 Each step sends keys or a mouse click to ccs, waits, and captures the screen with its colors (tmux capture-pane -e);
 the SVG then shows the frames one after another with a CSS animation, which GitHub plays in a README.
+Then demo/gif.py makes demo/ccs.gif from the same frames.
 """
 
 from __future__ import annotations
