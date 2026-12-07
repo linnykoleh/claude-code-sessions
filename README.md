@@ -54,7 +54,7 @@ curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-sessions/mai
 # or, in a clone: git pull && ./install.sh
 ```
 
-The script prints the version change, for example `Upgraded ccs 0.4.0 -> 0.5.0`. `ccs --version` shows the version you have.
+The script prints the version change, for example `Upgraded ccs 0.5.0 -> 0.6.0`. `ccs --version` shows the version you have.
 
 ## Why not `claude --resume`?
 
