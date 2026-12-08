@@ -1,8 +1,44 @@
 # ccs — Claude Code Sessions
 
-`ccs` lists every [Claude Code](https://docs.anthropic.com/en/docs/claude-code) session you have run, across all your projects, newest first. Search it, preview what you asked, and press Enter to jump back into a session in the right folder.
+**Every [Claude Code](https://docs.anthropic.com/en/docs/claude-code) session you have run, in all your projects, in
+one list.** Search what you asked and what Claude answered, see what each session cost and which one needs you, and
+press Enter to jump back into a session in its own folder.
+
+[![Version](https://img.shields.io/github/v/tag/linnykoleh/claude-code-sessions?label=version&color=blue)](https://github.com/linnykoleh/claude-code-sessions/tags)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)
+![macOS | Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey)
+![Zero dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
 
 ![ccs: statistics on top, sessions of all projects below with cost, time and context fill, the selected session's lines added and removed, context and cache bars and prompts on the right; then search, renaming and sorting by a column](demo/ccs.svg)
+
+*Made-up sessions. Type to search, press Enter to resume, click a column title to sort.*
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-sessions/main/install.sh | bash
+```
+
+## Why this one
+
+- **All your sessions in one list.** Claude Code's own `claude --resume` shows only the sessions of the current folder.
+  `ccs` shows those of every project, newest first, and Enter resumes a session in its own folder, wherever you are.
+- **Which session needs you.** `◐` Claude is working, `◉` it waits for your answer, `○` it waits for your next prompt,
+  `!` it stopped before finishing its turn. The list refreshes itself while it is open: the [live list](#live-list).
+- **Find a session by what was said.** One search covers titles, projects, branches, dates, your prompts and Claude's
+  replies; the preview shows the matching messages with the words highlighted. [Search](#search).
+- **What each session cost.** Cost at API list prices, time and context fill for every session; totals for today,
+  the last 7 and 30 days and all the sessions kept, and the three most expensive projects. The numbers match
+  [ccusage](https://github.com/ryoppippi/ccusage).
+- **Where a session stopped.** The preview shows your prompts with Claude's last reply to each, newest first, the
+  lines added and removed, and how much input came from the prompt cache.
+- **Safe to reopen.** A session open in another terminal is not resumed twice without asking: `ccs` says where it runs
+  and offers a copy. Ctrl-R renames a session, and Claude Code's own `/resume` shows the new name.
+- **One command to install.** The computer needs only `curl`: the script brings uv, fzf and Python. Plain Python, no
+  packages.
+- **Stays on your machine.** `ccs` reads the files Claude Code keeps in `~/.claude`. The only network request
+  downloads the public price table, once a week.
+
+Every key: [Usage](#usage). Every column: [Columns](#columns).
 
 ## Install
 
@@ -54,11 +90,7 @@ curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-sessions/mai
 # or, in a clone: git pull && ./install.sh
 ```
 
-The script prints the version change, for example `Upgraded ccs 0.5.0 -> 0.6.0`. `ccs --version` shows the version you have.
-
-## Why not `claude --resume`?
-
-The built-in picker only shows sessions of the folder you are in. `ccs` shows all of them in one place, with the project, cost, duration and state of each, and opens a session from any directory.
+The script prints the version change, for example `Upgraded ccs 0.6.0 -> 0.7.0`. `ccs --version` shows the version you have.
 
 ## Usage
 
@@ -212,6 +244,12 @@ uv and fzf stay installed.
 - **COST shows `—`.** The price table could not be downloaded (no internet, proxy) and none is cached yet, or the model is too new for the table. It fills in on a later run.
 - **Old sessions are missing.** Claude Code already deleted them; see [Keep more history](#keep-more-history).
 - **"Folder … no longer exists".** The project folder was moved or deleted. The message shows the session ID, so you can still run `claude --resume <id>` from the new location.
+
+## See also
+
+[claude-code-statusline](https://github.com/linnykoleh/claude-code-statusline): a status line for Claude Code that
+shows what every prompt costs, and why: context and the usage limits, the tools and subagents at work, and the tokens
+and dollars of this session, this project and all your projects.
 
 ## Development
 
