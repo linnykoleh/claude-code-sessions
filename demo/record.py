@@ -29,15 +29,15 @@ BG, FG = "#1e1f29", "#d6d6d6"
 # (keys to send, seconds to show the frame); "" keys = just capture. Keys are tmux key names or literal text;
 # "click:TITLE" clicks that column's title with the mouse.
 STEPS = [
-    ("", 3.0),                                                  # stats, the list, CTX, the preview bars
-    ("Down", 1.2), ("Down", 1.2), ("Down", 2.5),                # down to a red CTX
-    ("p", 0.3), ("a", 0.3), ("y", 0.3), ("m", 2.0), ("C-u", 0.8),     # the project matches
-    ("r", 0.3), ("e", 0.3), ("d", 0.3), ("i", 0.3), ("s", 3.0),     # found in a prompt, highlighted in the preview
-    ("C-u", 1.0),                                               # all sessions again
-    ("Down", 0.8), ("Down", 1.2),                               # a closed session
-    ("C-r", 1.5), ("settings-dark-mode", 1.5), ("Enter", 3.0),  # rename it
-    ("click:PROJECT", 3.0), ("click:COST", 2.5),                # sort by a column
-    ("click:LAST ACTIVITY", 2.0),                               # back to newest first
+    ("", 2.2),                                                  # stats, the list, CTX, the preview bars
+    ("Down", 0.9), ("Down", 0.9), ("Down", 1.8),                # down to a red CTX
+    ("p", 0.25), ("a", 0.25), ("y", 0.25), ("m", 1.5), ("C-u", 0.6),     # the project matches
+    ("r", 0.25), ("e", 0.25), ("d", 0.25), ("i", 0.25), ("s", 2.2),     # found in a prompt, highlighted in the preview
+    ("C-u", 0.8),                                               # all sessions again
+    ("Down", 0.6), ("Down", 0.9),                               # a closed session
+    ("C-r", 1.1), ("settings-dark-mode", 1.1), ("Enter", 2.2),  # rename it
+    ("click:PROJECT", 2.2), ("click:COST", 1.8),                # sort by a column
+    ("click:LAST ACTIVITY", 1.5),                               # back to newest first
 ]
 
 ANSI16 = ["#1e1f29", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#d6d6d6",
