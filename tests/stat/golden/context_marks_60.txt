@@ -1,0 +1,26 @@
+Context · last 30 days (Nov 3 – Dec 2)
+cost = API-equivalent at list price
+All threads   5 turns · median context 70.0K · p90 218K
+Long turns    20% of them over 200K · 0% over 400K
+Compactions   1 auto · 180K before
+Cache hits    main thread 85% · agents 80%
+After breaks  1 rebuild · $0.10 · 41% of main-thread cost
+
+Peak context · 2 sessions · p90 79% of the window
+  0–10%                                            0
+ 10–20%                                            0
+ 20–30%  ████████████████████████████████████████  1
+ 30–40%                                            0
+ 40–50%                                            0
+ 50–60%                                            0
+ 60–70%                                            0
+ 70–80%                                            0
+ 80–90%  ████████████████████████████████████████  1 !
+90–100%                                            0
+         ! 80% of the window or more
+
+Base context · median first request
+Project  Median
+─────────────────────────────
+beta       250K  ████████████
+alpha     70.0K  ███▍

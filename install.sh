@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Install ccs (Claude Code Sessions) with one command:
+# Install ccs (Claude Code Sessions, and the statistics of your usage: ccs stat) with one command:
 #   curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-sessions/main/install.sh | bash
 # From a clone:  ./install.sh
-# Uninstall:     ./install.sh --uninstall   (or: curl ... | bash -s -- --uninstall)
+# Uninstall:     ./install.sh --uninstall           (or: curl ... | bash -s -- --uninstall; keeps the archive of
+#                                                   your statistics)
+#                ./install.sh --uninstall --purge   (also deletes the archive and the limit snapshots)
 #
 # What it does, on macOS or Linux, with nothing but curl and without sudo:
 #   1. Installs uv and fzf if they are missing, and a newer fzf if it is older than ccs needs: with mise, else
@@ -17,6 +19,7 @@ ARCHIVE="https://github.com/linnykoleh/claude-code-sessions/archive/refs/heads/m
 FZF_MIN="0.74.5"   # the live list and sorting by a click (LIVE_FZF in src/ccs/cli.py)
 PACKAGE="claude-code-sessions-cli"
 OLD_PACKAGE="cc-sessions"   # the old package name; its ccs command would clash with the new one
+USAGE="Usage: install.sh [--uninstall [--purge]]   (without an option it installs or upgrades ccs)"
 
 say()  { printf '\033[1m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[33mwarning:\033[0m %s\n' "$*" >&2; }
@@ -25,12 +28,16 @@ has()  { command -v "$1" >/dev/null 2>&1; }
 # a uv that runs: mise's shim for uv is on PATH even where mise has no uv version for it to run
 uv_ok() { uv --version >/dev/null 2>&1; }
 
-[ $# -le 1 ] || die "Too many arguments: $*. Usage: install.sh [--uninstall]"
-case "${1:-}" in
-  '' | --uninstall) ;;
-  -h | --help) echo "Usage: install.sh [--uninstall]   (without an option it installs or upgrades ccs)"; exit 0 ;;
-  *) die "Unknown option: $1. Usage: install.sh [--uninstall]" ;;
-esac
+uninstall=""; purge=""
+for arg in "$@"; do
+  case "$arg" in
+    --uninstall) uninstall=1 ;;
+    --purge) purge=1 ;;
+    -h | --help) echo "$USAGE"; exit 0 ;;
+    *) die "Unknown option: $arg. $USAGE" ;;
+  esac
+done
+[ -z "$purge" ] || [ -n "$uninstall" ] || die "--purge goes with --uninstall. $USAGE"
 
 ORIG_PATH="$PATH"   # the user's own PATH, to tell whether a new terminal finds what is installed here
 BIN="$(printf '%s' "${XDG_BIN_HOME:-$HOME/.local/bin}" | tr -s /)"   # where uv's installer puts uv, and this script puts fzf
@@ -45,7 +52,7 @@ mise_active() {   # mise is set up in the user's shell, so a new terminal finds 
 }
 # what mise installed is reachable through its shims, but only count it when a new terminal finds it too
 # (--uninstall also needs a uv that only mise has); $BIN stays first, so what is installed there wins
-if mise_active || [ "${1:-}" = --uninstall ]; then export PATH="$BIN:$MISE_SHIMS:$PATH"; fi
+if mise_active || [ -n "$uninstall" ]; then export PATH="$BIN:$MISE_SHIMS:$PATH"; fi
 
 tool_version() {   # tool_version <package>: its version when uv has it installed, else nothing
   # awk reads the whole list: with pipefail, `uv tool list | grep -q` fails when grep stops reading early
@@ -72,12 +79,20 @@ remove_tool() {   # remove_tool <package> [message] [hint]: uninstall the packag
   else warn "Could not remove $1. Remove it with: uv tool uninstall $1${3:-}"; fi
 }
 
-if [ "${1:-}" = "--uninstall" ]; then
+if [ -n "$uninstall" ]; then
   uninstall_tool "$PACKAGE"
   # cc-sessions on PyPI is another project: only the old package of ccs has a ccs command
   if provides "$OLD_PACKAGE" ccs; then remove_tool "$OLD_PACKAGE"; fi
   cache="${XDG_CACHE_HOME:-$HOME/.cache}/cc-sessions"
   if [ -e "$cache" ]; then rm -rf "$cache" && say "Removed the cache"; fi
+  stat_cache="${XDG_CACHE_HOME:-$HOME/.cache}/ccstat"   # ccs stat's prices, HTML page and narrations
+  if [ -e "$stat_cache" ]; then rm -rf "$stat_cache" && say "Removed the cache of the statistics"; fi
+  data="${CCSTAT_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/ccstat}"   # ccs stat's archive and snapshots
+  if [ -n "$purge" ]; then
+    if [ -e "$data" ]; then rm -rf "$data" && say "Removed the archive of the statistics and the limit snapshots ($data)"; fi
+  elif [ -d "$data" ]; then
+    say "Kept the archive of your statistics in $data (remove it with --uninstall --purge)"
+  fi
   if has ccs; then
     left="$(command -v ccs)"
     case "$(readlink "$left" 2>/dev/null || true)" in

@@ -1,3 +1,3 @@
-from ccs.cli import main
+from ccs import main
 
 raise SystemExit(main())

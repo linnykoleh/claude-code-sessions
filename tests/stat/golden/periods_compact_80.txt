@@ -1,0 +1,23 @@
+Daily · last 30 days (Nov 3 – Dec 2)
+Day          Input  Output  Cache write  Cache read  Tokens    Cost
+───────────────────────────────────────────────────────────────────
+Thu, Nov 5     155   60.8K        87.2K        1.3M    1.5M   $1.73
+Fri, Nov 6     197   48.6K        71.2K        1.3M    1.4M   $1.44
+Mon, Nov 9     807    149K         223K        4.7M    5.0M   $4.86
+Tue, Nov 10     53    9.6K        15.4K        201K    226K   $0.62
+Wed, Nov 11    619    122K         190K        6.9M    7.2M   $5.18
+Fri, Nov 13    142   38.8K        56.3K        731K    826K   $1.22
+Sat, Nov 14    179   25.1K        69.5K        1.0M    1.1M   $0.62
+Tue, Nov 17    825    189K         254K        7.6M    8.0M   $7.04
+Thu, Nov 19    302   64.1K        89.8K        1.5M    1.7M   $1.76
+Fri, Nov 20     47   12.0K        17.0K        216K    245K   $0.42
+Sun, Nov 22    578    124K         162K        5.3M    5.6M   $4.73
+Mon, Nov 23    855    194K         240K        9.7M   10.1M   $7.58
+Tue, Nov 24    364   88.0K         133K        2.2M    2.5M   $2.42
+Wed, Nov 25    298   59.4K         120K        1.9M    2.1M   $2.46
+Thu, Nov 26    233   36.8K        65.7K        1.6M    1.7M   $1.56
+Fri, Nov 27     97   17.3K        35.0K        460K    513K   $0.35
+Tue, Dec 1     273   47.2K        68.7K        1.2M    1.3M   $1.41
+Wed, Dec 2    1.5K    318K         515K       17.0M   17.9M  $14.80
+Total         9.9K    2.1M         3.2M       74.8M   80.0M  $71.29
+API-equivalent at list price · 2 earlier days not shown

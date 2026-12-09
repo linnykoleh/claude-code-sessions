@@ -1,0 +1,24 @@
+Time · last 12 months (Dec 3, 2025 – Dec 2, 2026)
+Active days      85 of 120   streak 2 days, longest 12 days
+Most active day  Wed, Dec 2  24 prompts
+Claude time      9h25        you 23h07 active
+Prompts per day · 629 in all · the newest 28 weeks
+       Jun       Jul     Aug       Sep     Oct     Nov
+Mon                        · ░ █ ▓ █ ░ ▒ ▓ ░ ░ ▒ ░ █ ▓ · █ ·
+                           · █ ▓ █ · ▓ · ▒ ▓ · ▒ ░ ▓ ░ █ ▒ ░
+Wed                      ▓ █ ▓ ▓ ▒ ▒ ▓ █ ▓ ▓ █ ▓ █ ▓ ▓ · ▒ █
+                         · · ▓ ▓ ▓ ▒ █ ░ ▓ ▒ █ ▓ ░ ░ · ▒ ░
+Fri                      ▒ · ▒ █ ▒ █ ▒ ▓ · ▒ █ ░ █ ▒ ░ ░ ░
+                         ░ · ▒ · ░ ░ · · ░ · · · █ · ░ · ·
+                         · ▒ · · · · · · ░ ▒ · · ░ · · ▓ ·
+     · 0  ░ ≤3  ▒ ≤6  ▓ ≤10  █ >10   blank = no data
+Prompts by weekday and hour · since Oct 22
+     0     3     6     9     12    15    18    21
+Mon  · · · · · · · · · ▓ █ ░ ▓ ▓ ▓ █ ▓ ▓ · ▒ ░ ░ · ▓
+Tue  ▒ ░ · · · · · · ░ ░ · ░ · ▓ █ ▓ ░ ▓ ▒ █ · ░ ▒ ░
+Wed  · · · · · · · · ▒ █ █ ▓ ▓ ░ ▓ · ▒ █ ▒ ▒ ░ █ █ ▒
+Thu  ▒ · · · · · · · · ░ ░ ▒ ░ ▓ ▓ · · ░ · █ · · · ·
+Fri  · · · · · · · · · ▓ ░ ░ ░ █ ▒ · ▓ ░ · ▓ · ░ · █
+Sat  · · · · · · · · · · · █ ▒ · ░ · ░ ▓ · · ▒ ▒ · ▓
+Sun  ▒ · · · · · · · · ▓ ▓ ▓ · · · · · · · · · · · ·
+     busiest hour 10:00 · 12% after 22:00 · 14% on weekends

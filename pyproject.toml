@@ -1,16 +1,17 @@
 [project]
 name = "claude-code-sessions-cli"
 dynamic = ["version"]
-description = "ccs: browse and resume every Claude Code session across all your projects"
+description = "ccs: browse and resume every Claude Code session across all your projects, and see the statistics of your Claude Code usage"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
-dependencies = []
+# rich draws the screens of `ccs stat` and Textual its window; the session list needs only fzf
+dependencies = ["rich>=15", "textual>=8"]
 keywords = [
     "claude-code", "claude", "anthropic", "ai-coding", "agentic-coding", "cli", "terminal", "tui", "fzf",
     "session-manager", "session-history", "conversation-history", "resume", "developer-tools", "productivity",
-    "token-usage", "cost",
+    "token-usage", "cost", "statistics", "usage", "heatmap", "dashboard",
 ]
 classifiers = [
     "Environment :: Console",
@@ -26,10 +27,10 @@ Repository = "https://github.com/linnykoleh/claude-code-sessions"
 Issues = "https://github.com/linnykoleh/claude-code-sessions/issues"
 
 [project.scripts]
-ccs = "ccs.cli:main"
+ccs = "ccs:main"
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "ruff>=0.8"]
 
 [build-system]
 requires = ["hatchling>=1.27"]  # 1.27: PEP 639 license fields
@@ -41,6 +42,23 @@ path = "src/ccs/__init__.py"
 [tool.hatch.build.targets.wheel]
 packages = ["src/ccs"]
 
+# Only these go into the sdist: hatchling would take every file the root .gitignore does not exclude, private ones
+# of a checkout among them.
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/tests", "/demo", "/scripts", "/docs/stat.md", "/README.md", "/CHANGELOG.md", "/LICENSE",
+           "/install.sh"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = ["src", "tests/stat", "."]
+
+# ruff checks the code of `ccs stat` alone, as it did when that was ccstat; the code of the session list predates
+# these rules.
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+src = ["src", "tests/stat"]
+include = ["src/ccs/stat/**/*.py", "tests/stat/**/*.py", "demo/stat/**/*.py", "scripts/**/*.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]

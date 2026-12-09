@@ -1,0 +1,23 @@
+Project · payments-api · last 30 days (Nov 3 – Dec 2)
+cost = API-equivalent at list price
+/Users/demo/code/payments-api
+Cost        $26.88 · 38% of all projects · n/a vs prev
+            $1.92 per active day
+Sessions    18 · 57 prompts · 14 active days
+Tokens      28.3M · 96% from cache
+Code        +523 −55 lines · 12 files (5 new) · 8 commits
+            3 pushes · 0 PRs
+Context     p90 peak 25% of window · 11% of turns over 200K
+Cost per day · peak $4.73 on Nov 22
+          ▲            ▲
+$4 ┤▃     █       ▃    █
+   │█     █       █    █
+$2 ┤█▂    █   ▂   █ ▅  █ ▅▅▄    ▃
+$0 ┼██▄▁▁▁█▁▃▁█▁▁▁█▁█▁▁█▂███▁▁▁▁█▁
+Models      opus-5-5 99% · sonnet-5-5 1% · haiku-5-5 <1%
+Tools       197 calls in 6 tools · 4 errors (2.0%)
+            2 denied · Edit 55 · Bash 52 · Read 48
+Verdict     limits ▲ · quality ▲ · autonomy ▲ · spend ✓
+▲ WATCH  limits   max effort: 43% of usage
+▲ WATCH  quality  tests after the last edit: 50%
+✓ GOOD   spend    cache rebuilt after breaks: 0%
