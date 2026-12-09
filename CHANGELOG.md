@@ -1,6 +1,6 @@
 # Changelog
 
-The releases of ccs up to 0.5.0 are described in their commits (`git log`); this file starts with `ccs stat`.
+The releases of ccs up to 0.7.0 are described in their commits (`git log`); this file starts with `ccs stat`.
 
 ## Unreleased
 

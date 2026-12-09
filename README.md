@@ -6,9 +6,8 @@ press Enter to jump back into a session in its own folder.
 
 [![Version](https://img.shields.io/github/v/tag/linnykoleh/claude-code-sessions?label=version&color=blue)](https://github.com/linnykoleh/claude-code-sessions/tags)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 ![macOS | Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey)
-![Zero dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
 
 `ccs stat` shows how you use Claude Code over time, in one window with a tab for each screen: what it costs by project, model and day, how full the context gets, how close you run to your plan's limits, and which habits cost you the most ([Usage statistics](#usage-statistics-ccs-stat)).
 
@@ -35,8 +34,8 @@ curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-sessions/mai
   lines added and removed, and how much input came from the prompt cache.
 - **Safe to reopen.** A session open in another terminal is not resumed twice without asking: `ccs` says where it runs
   and offers a copy. Ctrl-R renames a session, and Claude Code's own `/resume` shows the new name.
-- **One command to install.** The computer needs only `curl`: the script brings uv, fzf and Python. Plain Python, no
-  packages.
+- **One command to install.** The computer needs only `curl`: the script brings uv, fzf and Python, and uv brings
+  rich and Textual, the only packages `ccs` uses.
 - **Stays on your machine.** `ccs` reads the files Claude Code keeps in `~/.claude`. The only network request
   downloads the public price table, once a week.
 
