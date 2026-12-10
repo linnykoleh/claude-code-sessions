@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{{CSP}}">
+<meta name="color-scheme" content="dark">
+<title>ccs stat</title>
+<style>
+:root {
+  --bg: #0b0b0c; --side: #0f0f11; --card: #141416; --line: #222225; --raise: #1c1c1f; --raise2: #2a2a2e;
+  --text: #f2f2f7; --muted: #8e8e93; --up: #34c759; --down: #ff6961;
+  --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--text); font: 13px/1.4 var(--sans); display: flex; }
+button { font: inherit; color: inherit; }
+button { background: none; border: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid #0a84ff; outline-offset: 2px; }
+
+.side { width: 360px; flex: none; background: var(--side); border-right: 1px solid var(--line); display: flex;
+  flex-direction: column; padding: 18px 12px; position: sticky; top: 0; height: 100vh; }
+.brand { font: 600 14px var(--mono); padding: 0 8px 22px; display: flex; align-items: center; gap: 8px; }
+.brand i { width: 10px; height: 10px; border-radius: 3px; background: linear-gradient(135deg, #0a84ff, #bf5af2); }
+.cap { color: var(--muted); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; padding: 0 8px 8px; }
+.projects { overflow-y: auto; flex: 1; }
+.proj { display: grid; grid-template-columns: 8px repeat(3, minmax(0, 1fr)); align-items: center; column-gap: 9px;
+  row-gap: 3px; width: 100%; padding: 6px 8px 6px 11px; border-radius: 7px; text-align: left; color: #d1d1d6;
+  transition: background .12s, opacity .12s; }
+.proj:hover { background: var(--raise); }
+.proj.all.on { background: var(--raise2); color: var(--text); }
+/* a picked project: a bar of its colour on the left and a tint of it behind (--c, set by the script) */
+.proj[aria-pressed="true"] { background: color-mix(in srgb, var(--c) 16%, transparent); box-shadow: inset 3px 0 0 var(--c);
+  color: var(--text); }
+.picking .proj[aria-pressed="false"]:not(.all) { opacity: .5; }
+.picking .proj[aria-pressed="false"]:not(.all):hover { opacity: .85; }
+.proj .name { grid-column: 2 / 4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proj .n { color: var(--muted); font-size: 12px; text-align: right; white-space: nowrap; }
+.proj .stat { font: 11px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.proj .stat i { font: 11px var(--sans); color: var(--muted); margin-right: 4px; }
+.proj .stat.first { grid-column: 2; }  /* under the name, not in the dot's column */
+.proj.idle { opacity: .45; }
+.foot { border-top: 1px solid var(--line); padding: 14px 8px 0; color: var(--muted); font-size: 12px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.dot.green { background: #34c759; } .dot.yellow { background: #ffcc00; }
+
+main { flex: 1; min-width: 0; padding: 22px 26px 40px; display: flex; flex-direction: column; gap: 14px; }
+header { display: flex; justify-content: space-between; align-items: flex-start; }
+.crumb { color: var(--muted); font-size: 12px; }
+h1 { font-size: 22px; font-weight: 600; margin: 2px 0 2px; }
+.sub { color: var(--muted); }
+.seg { display: inline-flex; background: var(--card); border: 1px solid var(--line); border-radius: 9px; padding: 3px; }
+.seg button { padding: 5px 11px; border-radius: 6px; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--raise2); color: var(--text); }
+
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.kpi { padding: 14px 16px 0; overflow: hidden; display: flex; flex-direction: column; }
+.kpi .label, .head .label, .nums .label { display: flex; align-items: center; gap: 7px; color: #d1d1d6; }
+.kpi .value { font: 500 26px var(--mono); margin-top: 8px; display: flex; align-items: baseline; gap: 8px; }
+.delta { font: 600 11px var(--mono); }
+.delta.up { color: var(--up); } .delta.down { color: var(--down); }
+.kpi .vs { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.kpi svg { display: block; width: calc(100% + 32px); margin: 8px -16px 0; height: 48px; }
+
+.chart { padding: 16px 18px 14px; }
+.head { display: flex; justify-content: space-between; align-items: flex-start; }
+.hero { font: 500 34px var(--mono); margin-top: 4px; }
+.plot { position: relative; margin-top: 8px; }
+.plot svg { display: block; width: 100%; overflow: visible; }
+.axis { fill: var(--muted); font: 11px var(--sans); }
+.grid { stroke: var(--line); stroke-width: 1; }
+.tip { position: absolute; pointer-events: none; background: #1d1d20; border: 1px solid #333338; border-radius: 9px;
+  padding: 8px 10px; font-size: 12px; min-width: 170px; display: none; box-shadow: 0 6px 24px #0008; z-index: 2; }
+.tip .t { color: var(--muted); margin-bottom: 4px; }
+.tip .r { display: flex; align-items: center; gap: 7px; }
+.tip .r b { font: 500 12px var(--mono); margin-left: auto; padding-left: 12px; }
+
+.activity h2 { font-size: 14px; font-weight: 600; margin: 0; }
+.activity { padding: 16px 18px 8px; }
+.activity .sub { font-size: 12px; margin-top: 2px; }
+/* the days on the left and the figures beside them; a period long enough to fill the card puts the figures under it */
+.act { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 18px 48px; margin: 14px 0 8px; }
+.heatbox { flex: 0 1 auto; max-width: 100%; }
+.heat { display: block; margin: 0 0 6px; max-width: 100%; height: auto; }
+.legend { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 16px;
+  color: var(--muted); font-size: 11px; }
+.legend .scale { display: flex; align-items: center; gap: 3px; }
+.legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.nums { flex: 1 1 440px; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 18px 16px; }
+.facts { display: contents; }  /* its figures are cells of .nums */
+.big .value { font: 500 26px var(--mono); margin: 4px 0 2px; }
+.big .note { color: var(--muted); font-size: 12px; }
+.big .note b { color: var(--up); font-weight: 500; }
+.fact .value { font: 500 15px var(--mono); margin-top: 11px; white-space: nowrap; }
+
+@media (max-width: 1150px) {
+  .kpis { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 760px) {
+  .side { display: none; }
+}
+</style>
+</head>
+<body>
+<aside class="side">
+  <div class="brand"><i></i>ccs stat</div>
+  <div class="cap">Projects</div>
+  <nav class="projects" id="projects"></nav>
+  <div class="foot">Local board<br><span id="made"></span></div>
+</aside>
+<main>
+  <header>
+    <div>
+      <div class="crumb">Board / <span id="crumb"></span></div>
+      <h1 id="title"></h1>
+      <div class="sub" id="since"></div>
+    </div>
+    <div class="seg" id="periods" role="group" aria-label="Period">
+      <button data-days="1">Today</button><button data-days="7">7d</button><button data-days="30">30d</button><button data-days="90">90d</button><button data-days="0">All</button>
+    </div>
+  </header>
+  <section class="kpis" id="kpis"></section>
+  <section class="card chart">
+    <div class="head">
+      <div><div class="label" id="chart-label"></div><div class="hero" id="chart-total"></div></div>
+      <div class="seg" id="metrics" role="group" aria-label="Metric">
+        <button data-metric="time">Agent time</button><button data-metric="cost">Cost</button><button data-metric="tokens">Tokens</button>
+      </div>
+    </div>
+    <div class="plot" id="plot"><div class="tip" id="tip"></div></div>
+  </section>
+  <section class="card activity">
+    <h2>Activity</h2>
+    <div class="sub" id="heat-sub"></div>
+    <div class="act">
+    <div class="heatbox"><div id="heat"></div><div class="legend" id="legend"></div></div>
+    <div class="nums">
+      <div class="big"><div class="label"><span class="dot green"></span>Active days</div>
+        <div class="value" id="active"></div><div class="note" id="active-note"></div></div>
+      <div class="big"><div class="label"><span class="dot yellow"></span>Streak</div>
+        <div class="value" id="streak"></div><div class="note" id="streak-note"></div></div>
+      <div class="facts" id="facts"></div>
+    </div>
+    </div>
+  </section>
+</main>
+<script type="application/json" id="data">{{DATA}}</script>
+<script>
+"use strict";
+const DATA = JSON.parse(document.getElementById("data").textContent);
+const DAYS = DATA.days.map(d => new Date(d + "T00:00:00"));
+const N = DAYS.length;
+const METRICS = {
+  sessions: { label: "Sessions", color: "#0a84ff", fmt: v => String(Math.round(v)) },
+  time: { label: "Agent time", color: "#34c759", fmt: v => dur(v, true) },
+  cost: { label: "Cost", color: "#ff9f0a", fmt: v => usd(v) },
+  tokens: { label: "Tokens", color: "#bf5af2", fmt: v => tok(v) },
+};
+const HEAT = ["#232327", "#0e4429", "#006d32", "#26a641", "#39d353"];  // GitHub's greens: none, then four steps
+// picked: the projects ticked in the list, by rank; none ticked shows them all. days 0: all
+const state = { picked: new Set(), days: 0, metric: "time" };
+const $ = id => document.getElementById(id);
+const SVG = "http://www.w3.org/2000/svg";
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function sv(tag, attrs, parent) {
+  const e = document.createElementNS(SVG, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function dot(color) { const d = el("span", "dot"); d.style.background = color; return d; }
+
+// Formats
+function dur(s, short) {
+  s = Math.round(s);
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = s % 60;
+  if (h) return `${h}h ${m}m`;
+  if (m) return short ? `${m}m` : `${m}m ${r}s`;
+  return `${r}s`;
+}
+function usd(v) {
+  return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function tok(v) {
+  if (v >= 1e9) return (v / 1e9).toFixed(1) + "B";
+  if (v >= 1e6) return (v / 1e6).toFixed(1) + "M";
+  if (v >= 1e3) return (v / 1e3).toFixed(1) + "k";
+  return String(Math.round(v));
+}
+const MONTH = { month: "short", day: "numeric" };
+function day(i) { return DAYS[i].toLocaleDateString("en-US", MONTH); }
+function longDay(i) { return DAYS[i].toLocaleDateString("en-US", { ...MONTH, year: "numeric" }); }
+
+// The data the filters keep
+function range() {
+  const start = state.days ? Math.max(0, N - state.days) : 0;
+  const prev = state.days && N - 2 * state.days >= 0 ? [N - 2 * state.days, start] : null;
+  return { start, end: N, prev };
+}
+function projects() {
+  return state.picked.size ? [...state.picked].sort((a, b) => a - b) : DATA.projects.map((_, i) => i);
+}
+function sessionsIn(a, b) {  // the sessions active in days a to b - 1: from their first day d to their last day e
+  return DATA.sessions.filter(s => s.d < b && s.e >= a && (!state.picked.size || state.picked.has(s.p)));
+}
+function daily(metric, a, b) {
+  const out = new Array(b - a).fill(0);
+  if (metric === "sessions") {  // the sessions active each day
+    for (const s of sessionsIn(a, b)) for (let i = Math.max(s.d, a); i <= Math.min(s.e, b - 1); i++) out[i - a] += 1;
+    return out;
+  }
+  for (const p of projects()) {
+    const values = DATA.projects[p][metric];
+    for (let i = a; i < b; i++) out[i - a] += values[i];
+  }
+  return out;
+}
+const sum = xs => xs.reduce((a, b) => a + b, 0);
+
+// Curves: monotone cubic segments through points, [x0, y0, c1x, c1y, c2x, c2y, x1, y1]
+function segments(pts) {
+  const n = pts.length, d = [], m = new Array(n);
+  for (let i = 0; i < n - 1; i++) d.push((pts[i + 1][1] - pts[i][1]) / (pts[i + 1][0] - pts[i][0]));
+  m[0] = d[0]; m[n - 1] = d[n - 2];
+  for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
+  for (let i = 0; i < n - 1; i++) {
+    if (d[i] === 0) { m[i] = 0; m[i + 1] = 0; continue; }
+    const a = m[i] / d[i], b = m[i + 1] / d[i], s = a * a + b * b;
+    if (s > 9) { const t = 3 / Math.sqrt(s); m[i] = t * a * d[i]; m[i + 1] = t * b * d[i]; }
+  }
+  const out = [];
+  for (let i = 0; i < n - 1; i++) {
+    const [x0, y0] = pts[i], [x1, y1] = pts[i + 1], h = (x1 - x0) / 3;
+    out.push([x0, y0, x0 + h, y0 + m[i] * h, x1 - h, y1 - m[i + 1] * h, x1, y1]);
+  }
+  return out;
+}
+const fwd = segs => segs.map(s => `C${s[2]},${s[3]} ${s[4]},${s[5]} ${s[6]},${s[7]}`).join("");
+const back = segs => segs.slice().reverse().map(s => `C${s[4]},${s[5]} ${s[2]},${s[3]} ${s[0]},${s[1]}`).join("");
+function points(values, x, y, width) {  // one day (Today) is a flat line across the whole width
+  const pts = values.map((v, i) => [x(i), y(v)]);
+  return pts.length === 1 ? [[0, pts[0][1]], [width, pts[0][1]]] : pts;
+}
+function span() {  // the period's words
+  return state.days === 1 ? "today" : state.days ? `last ${state.days} days` : "all time";
+}
+
+// Sidebar and header
+function toggle(i) { state.picked.has(i) ? state.picked.delete(i) : state.picked.add(i); draw(); }
+function sidebar() {  // each project, picked by a click, with its sessions, time, tokens and cost in the period
+  const { start, end } = range(), nav = $("projects");
+  const count = new Array(DATA.projects.length).fill(0);
+  for (const s of DATA.sessions) if (s.d < end && s.e >= start) count[s.p]++;
+  const stat = (caption, value, cls = "stat") => {
+    const e = el("span", cls);
+    e.append(el("i", "", caption), value);
+    return e;
+  };
+  nav.classList.toggle("picking", state.picked.size > 0);
+  const all = el("button", "proj all" + (state.picked.size ? "" : " on"));
+  all.append(el("span"), el("span", "name", "All projects"));
+  all.onclick = () => { state.picked.clear(); draw(); };
+  nav.replaceChildren(all);
+  DATA.projects.forEach((p, i) => {
+    const total = key => sum(p[key].slice(start, end));
+    const row = el("button", "proj" + (count[i] || total("time") ? "" : " idle"));
+    row.setAttribute("aria-pressed", String(state.picked.has(i)));
+    row.style.setProperty("--c", p.color);
+    row.append(dot(p.color), el("span", "name", p.name),
+      el("span", "n", `${count[i]} ${count[i] === 1 ? "session" : "sessions"}`),
+      stat("Time", dur(total("time"), true), "stat first"), stat("Tokens", tok(total("tokens"))),
+      stat("Cost", usd(total("cost"))));
+    row.title = `${p.name}, ${span()}`;
+    row.onclick = () => toggle(i);
+    nav.appendChild(row);
+  });
+}
+function header() {
+  const picked = projects(), name = !state.picked.size ? "All projects"
+    : picked.length === 1 ? DATA.projects[picked[0]].name : `${picked.length} projects`;
+  $("crumb").textContent = name;
+  $("title").textContent = name;
+  const all = sessionsIn(0, N);
+  const first = all.length ? all[all.length - 1].d : 0;
+  $("since").textContent = `${all.length} sessions since ${longDay(first)}`;
+  $("made").textContent = DATA.made;
+  for (const b of $("periods").children) b.setAttribute("aria-pressed", String(+b.dataset.days === state.days));
+  for (const b of $("metrics").children) b.setAttribute("aria-pressed", String(b.dataset.metric === state.metric));
+}
+
+// The cards
+function sparkline(svg, values, color, id) {
+  const w = 200, h = 48, max = Math.max(...values, 0) || 1;
+  const x = i => values.length > 1 ? i / (values.length - 1) * w : w / 2, y = v => h - 4 - v / max * (h - 12);
+  const segs = segments(points(values, x, y, w));
+  const p0 = points(values, x, y, w)[0];
+  const grad = sv("linearGradient", { id, x1: 0, y1: 0, x2: 0, y2: 1 }, sv("defs", {}, svg));
+  sv("stop", { offset: "0", "stop-color": color, "stop-opacity": ".35" }, grad);
+  sv("stop", { offset: "1", "stop-color": color, "stop-opacity": "0" }, grad);
+  const last = segs.length ? segs[segs.length - 1] : [0, 0, 0, 0, 0, 0, w, p0[1]];
+  sv("path", { d: `M${p0[0]},${h}L${p0[0]},${p0[1]}${fwd(segs)}L${last[6]},${h}Z`, fill: `url(#${id})` }, svg);
+  sv("path", { d: `M${p0[0]},${p0[1]}${fwd(segs)}`, fill: "none", stroke: color, "stroke-width": 1.6,
+    "vector-effect": "non-scaling-stroke" }, svg);
+}
+function cards() {
+  const { start, end, prev } = range(), box = $("kpis");
+  box.replaceChildren();
+  for (const key of ["sessions", "time", "cost", "tokens"]) {
+    // sessions are counted once in a period, not once a day
+    const amount = (a, b) => key === "sessions" ? sessionsIn(a, b).length : sum(daily(key, a, b));
+    const meta = METRICS[key], values = daily(key, start, end), total = amount(start, end);
+    const card = el("div", "card kpi"), label = el("div", "label"), value = el("div", "value", meta.fmt(total));
+    label.append(dot(meta.color), meta.label);
+    const before = prev ? amount(prev[0], prev[1]) : 0;
+    if (before > 0) {
+      const pct = Math.round((total - before) / before * 100);
+      value.appendChild(el("span", "delta " + (pct >= 0 ? "up" : "down"), `${pct >= 0 ? "↑" : "↓"}${Math.abs(pct)}%`));
+    }
+    const vs = el("div", "vs", before <= 0 ? span()
+      : state.days === 1 ? "vs yesterday" : `vs previous ${state.days} days`);
+    const svg = sv("svg", { viewBox: "0 0 200 48", preserveAspectRatio: "none", "aria-hidden": "true" });
+    sparkline(svg, values, meta.color, "g-" + key);
+    card.append(label, value, vs, svg);
+    box.appendChild(card);
+  }
+}
+
+// The chart: one area per project, stacked in the order of their rank, each in its own colour
+function series() {
+  const { start, end } = range();
+  return projects().map(i => ({ key: i, name: DATA.projects[i].name, color: DATA.projects[i].color,
+    values: DATA.projects[i][state.metric].slice(start, end) })).filter(s => sum(s.values) > 0);
+}
+function niceMax(v) {
+  if (v <= 0) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(v))), f = v / p;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
+}
+function chart() {
+  const { start, end } = range(), meta = METRICS[state.metric], shown = series(), n = end - start;
+  $("chart-label").textContent = `${meta.label}, ${span()}`;
+  $("chart-total").textContent = meta.fmt(sum(shown.map(s => sum(s.values))));
+
+  const plot = $("plot"), tip = $("tip");
+  plot.querySelector("svg")?.remove();
+  const W = plot.clientWidth || 900, H = 300, top = 10, bottom = 230, dots = 250, axis = 278;
+  const svg = sv("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img",
+    "aria-label": `${meta.label} per day, stacked by project` });
+  plot.insertBefore(svg, tip);
+  const totals = new Array(n).fill(0);
+  shown.forEach(s => s.values.forEach((v, i) => { totals[i] += v; }));
+  const unit = state.metric === "time" ? 3600 : 1;  // hours make round gridlines of time
+  const max = niceMax(Math.max(...totals, 0) / unit) * unit;
+  const x = i => n > 1 ? i / (n - 1) * W : W / 2, y = v => bottom - v / max * (bottom - top);
+  for (const f of [0.5, 1]) sv("line", { x1: 0, x2: W, y1: y(max * f), y2: y(max * f), class: "grid" }, svg);
+  sv("line", { x1: 0, x2: W, y1: bottom, y2: bottom, class: "grid" }, svg);
+  const base = new Array(n).fill(0);
+  for (const s of shown) {
+    const lower = points(base, x, y, W), upper = points(base.map((b, i) => b + s.values[i]), x, y, W);
+    const up = segments(upper), down = segments(lower);
+    const d = `M${upper[0][0]},${upper[0][1]}${fwd(up)}L${lower[lower.length - 1][0]},${lower[lower.length - 1][1]}`
+      + `${back(down)}Z`;
+    sv("path", { d, fill: s.color, "fill-opacity": ".78" }, svg);
+    sv("path", { d: `M${upper[0][0]},${upper[0][1]}${fwd(up)}`, fill: "none", stroke: s.color, "stroke-width": 1.5 },
+      svg);
+    s.values.forEach((v, i) => { base[i] += v; });
+  }
+  for (const f of [0.5, 1]) {  // over the areas, so they never hide the labels
+    sv("text", { x: 0, y: y(max * f) - 4, class: "axis" }, svg).textContent = meta.fmt(max * f);
+  }
+  // a dot for each session where it began, in its project's colour
+  const keys = new Set(shown.map(s => s.key));
+  for (const s of sessionsIn(start, end)) {
+    if (s.d < start || !keys.has(s.p)) continue;  // it began before the period, or its project is hidden
+    const at = n > 1 ? (s.d - start + s.m / 1440) / (n - 1) * W : s.m / 1440 * W;  // today: by the hour
+    sv("circle", { cx: Math.min(at, W), cy: dots, r: 2.6, fill: DATA.projects[s.p].color }, svg);
+  }
+  const step = Math.max(1, Math.ceil(n / 7));
+  for (let i = 0; i < n; i += step) {
+    sv("text", { x: x(i), y: axis, class: "axis", "text-anchor": i === 0 && n > 1 ? "start" : "middle" }, svg)
+      .textContent = day(start + i);
+  }
+  // hover: a line on the nearest day and its numbers
+  const cursor = sv("line", { y1: top, y2: bottom, stroke: "#ffffff55", "stroke-width": 1, visibility: "hidden" }, svg);
+  const hit = sv("rect", { x: 0, y: 0, width: W, height: bottom, fill: "transparent" }, svg);
+  hit.onmousemove = ev => {
+    const r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) / r.width * W;
+    const i = Math.max(0, Math.min(n - 1, Math.round(n > 1 ? px / W * (n - 1) : 0)));
+    cursor.setAttribute("x1", x(i)); cursor.setAttribute("x2", x(i)); cursor.setAttribute("visibility", "visible");
+    tip.replaceChildren(el("div", "t", `${day(start + i)} · ${meta.fmt(totals[i])}`));
+    for (const s of shown.slice().sort((a, b) => b.values[i] - a.values[i])) {
+      if (!s.values[i]) continue;
+      const row = el("div", "r");
+      row.append(dot(s.color), el("span", "", s.name), el("b", "", meta.fmt(s.values[i])));
+      tip.appendChild(row);
+    }
+    tip.style.display = "block";
+    const left = x(i) / W * r.width;
+    tip.style.left = `${left + 12 + tip.offsetWidth > r.width ? left - 12 - tip.offsetWidth : left + 12}px`;
+    tip.style.top = "20px";
+  };
+  hit.onmouseleave = () => { tip.style.display = "none"; cursor.setAttribute("visibility", "hidden"); };
+}
+
+// Activity: the period's days as GitHub draws them, a column a week, Monday on top, a square a day
+function dateAt(i) {
+  const d = DAYS[N - 1];
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - (N - 1 - i));
+}
+function activity() {
+  const { start, end } = range(), time = daily("time", 0, N), inRange = time.slice(start, end), last = N - 1;
+  const lastDay = (DAYS[last].getDay() + 6) % 7;
+  const weekday = i => ((lastDay - (last - i)) % 7 + 7) % 7;
+  const firstMonday = start - weekday(start), weeks = (last - lastDay - firstMonday) / 7 + 1;
+  const nonzero = inRange.filter(v => v > 0).sort((a, b) => a - b);
+  const q = f => nonzero[Math.floor((nonzero.length - 1) * f)] ?? 0;
+  const cuts = [q(0.25), q(0.5), q(0.75)];
+  // a quarter of the active days in each green; days that tie climb, so a lone day is the brightest
+  const level = v => v <= 0 ? 0 : v < cuts[0] ? 1 : v < cuts[1] ? 2 : v < cuts[2] ? 3 : 4;
+
+  // the squares as big as the card's width allows, up to a size that a few weeks do not blow up; the text stays
+  const box = $("heat"), left = 30, top = 18;
+  const pitch = Math.min(26, Math.max(10, (box.closest(".act").clientWidth - left) / weeks)), size = pitch - 3;
+  const W = left + weeks * pitch, H = top + 7 * pitch, rx = Math.round(size / 6);
+  $("heat-sub").textContent = `Agent time per day, ${span()}`;
+  box.replaceChildren();
+  const svg = sv("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: "heat", role: "img",
+    "aria-label": `Agent time per day, ${span()}` }, box);
+  ["Mon", "", "Wed", "", "Fri", "", ""].forEach((t, row) => {
+    if (t) sv("text", { x: 0, y: top + row * pitch + size / 2 + 4, class: "axis" }, svg).textContent = t;
+  });
+  let month = null, labelled = -3;
+  for (let col = 0; col < weeks; col++) {
+    const monday = firstMonday + col * 7, m = dateAt(Math.max(monday, start)).getMonth();
+    if (m !== month) {
+      if (col - labelled >= 2 && (col < weeks - 1 || weeks <= 2)) {  // room for the name before the next one
+        sv("text", { x: left + col * pitch, y: 11, class: "axis" }, svg).textContent =
+          dateAt(Math.max(monday, start)).toLocaleDateString("en-US", { month: "short" });
+        labelled = col;
+      }
+      month = m;
+    }
+    for (let row = 0; row < 7; row++) {
+      const i = monday + row;
+      if (i < start || i > last) continue;  // outside the period, or still to come
+      const cell = sv("rect", { x: left + col * pitch, y: top + row * pitch, width: size, height: size, rx,
+        fill: HEAT[level(time[i])] }, svg);
+      sv("title", {}, cell).textContent = `${day(i)} · ${time[i] ? dur(time[i], true) : "no agent time"}`;
+    }
+  }
+  const scale = el("span", "scale");
+  scale.append("Less");
+  HEAT.forEach(color => { const i = el("i"); i.style.background = color; scale.appendChild(i); });
+  scale.append("More");
+  $("legend").replaceChildren(el("span", "", `${dur(sum(inRange), true)} of agent time, ${span()}`), scale);
+
+  // the numbers under it: the period's, but the streak runs to today whatever the period
+  const active = inRange.filter(v => v > 0).length;
+  $("active").textContent = String(active);
+  $("active-note").replaceChildren(el("b", "", `${Math.round(active / inRange.length * 100)}%`),
+    ` of ${inRange.length} ${inRange.length === 1 ? "day" : "days"}`);
+  let streak = 0;
+  for (let i = time[last] > 0 ? last : last - 1; i >= 0 && time[i] > 0; i--) streak++;
+  let longestRun = 0, run = 0;
+  for (const v of time) { run = v > 0 ? run + 1 : 0; longestRun = Math.max(longestRun, run); }
+  $("streak").textContent = `${streak} ${streak === 1 ? "day" : "days"}`;
+  $("streak-note").textContent = `longest ${longestRun} ${longestRun === 1 ? "day" : "days"}`;
+
+  const list = sessionsIn(start, end);
+  const busiest = inRange.reduce((b, v, i) => v > inRange[b] ? i : b, 0);
+  const facts = [
+    ["Busiest day", inRange[busiest] ? `${day(start + busiest)} · ${dur(inRange[busiest], true)}` : "—"],
+    ["Longest session", list.length ? dur(Math.max(...list.map(s => s.time)), true) : "—"],
+    ["Average per session", list.length ? dur(sum(list.map(s => s.time)) / list.length) : "—"],
+    ["Average cost per session", list.length ? usd(sum(list.map(s => s.cost)) / list.length) : "—"],
+  ];
+  $("facts").replaceChildren(...facts.map(([k, v]) => {
+    const d = el("div", "fact");
+    d.append(el("div", "label", k), el("div", "value", v));
+    return d;
+  }));
+}
+
+function draw() { sidebar(); header(); cards(); chart(); activity(); }
+
+for (const b of $("periods").children) b.onclick = () => { state.days = +b.dataset.days; draw(); };
+for (const b of $("metrics").children) b.onclick = () => { state.metric = b.dataset.metric; header(); chart(); };
+let resize;
+window.onresize = () => { clearTimeout(resize); resize = setTimeout(() => { chart(); activity(); }, 100); };
+draw();
+</script>
+</body>
+</html>

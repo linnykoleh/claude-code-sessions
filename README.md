@@ -9,9 +9,9 @@ press Enter to jump back into a session in its own folder.
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 ![macOS | Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey)
 
-`ccs stat` shows how you use Claude Code over time, in one window with a tab for each screen: what it costs by project, model and day, how full the context gets, how close you run to your plan's limits, and which habits cost you the most ([Usage statistics](#usage-statistics-ccs-stat)).
+`ccs stat` shows how you use Claude Code over time, on a board in your browser: what it costs by project, model and day, how full the context gets, how close you run to your plan's limits, and which habits cost you the most ([Usage statistics](#usage-statistics-ccs-stat)).
 
-![ccs: statistics on top, sessions of all projects below with cost, time and context fill, the selected session's lines added and removed, context and cache bars and prompts on the right; then search, renaming and sorting by a column](demo/ccs.svg)
+![ccs: sessions of all projects with cost, time and context fill, the selected session's lines added and removed, context and cache bars and prompts on the right; then search, renaming and sorting by a column](demo/ccs.svg)
 
 *Made-up sessions. Type to search, press Enter to resume, click a column title to sort.*
 
@@ -27,15 +27,15 @@ curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-sessions/mai
   `!` it stopped before finishing its turn. The list refreshes itself while it is open: the [live list](#live-list).
 - **Find a session by what was said.** One search covers titles, projects, branches, dates, your prompts and Claude's
   replies; the preview shows the matching messages with the words highlighted. [Search](#search).
-- **What each session cost.** Cost at API list prices, time and context fill for every session; totals for today,
-  the last 7 and 30 days and all the sessions kept, and the three most expensive projects. The numbers match
+- **What each session cost.** Cost at API list prices, time and context fill for every session; the totals by day and
+  project are on the board of [`ccs stat`](#usage-statistics-ccs-stat). The numbers match
   [ccusage](https://github.com/ryoppippi/ccusage).
 - **Where a session stopped.** The preview shows your prompts with Claude's last reply to each, newest first, the
   lines added and removed, and how much input came from the prompt cache.
 - **Safe to reopen.** A session open in another terminal is not resumed twice without asking: `ccs` says where it runs
   and offers a copy. Ctrl-R renames a session, and Claude Code's own `/resume` shows the new name.
 - **One command to install.** The computer needs only `curl`: the script brings uv, fzf and Python, and uv brings
-  rich and Textual, the only packages `ccs` uses.
+  rich, the only package `ccs` uses.
 - **Stays on your machine.** `ccs` reads the files Claude Code keeps in `~/.claude`. The only network request
   downloads the public price table, once a week.
 
@@ -57,7 +57,7 @@ installs what is missing and then the `ccs` command itself:
 | [uv](https://docs.astral.sh/uv/) | installs and runs `ccs` in its own environment | `mise use -g uv`, else Homebrew, else uv's own installer into `~/.local/bin` |
 | [fzf](https://github.com/junegunn/fzf) | the interactive list; 0.74.5 or later keeps it [live](#live-list), so an older one is replaced | `mise use -g fzf`, else Homebrew, else its GitHub release into `~/.local/bin` |
 | Python | runs `ccs` (3.11 or later) | downloaded by uv for `ccs` alone; a Python already on the computer is not used |
-| `ccs` | this tool, with [rich](https://github.com/Textualize/rich) and [Textual](https://github.com/Textualize/textual) for the window of `ccs stat` | `uv tool install` |
+| `ccs` | this tool, with [rich](https://github.com/Textualize/rich) for the screens of `ccs stat` | `uv tool install` |
 
 When `~/.local/bin` is not on your PATH yet, the script adds it in your shell's profile (`uv tool update-shell`)
 and asks you to open a new terminal.
@@ -181,13 +181,9 @@ LAST ACTIVITY shows the oldest first.
   puts it in its place.
 - Every `ccs` opens newest first. Sorting needs fzf 0.74.5 or later, as the [live list](#live-list) does.
 
-### Statistics
-
-The table on top sums your sessions for today, the last 7 days, the last 30 days and everything `ccs` can see. The last row, All, is dated by your oldest session: Claude Code deletes sessions older than `cleanupPeriodDays` in `~/.claude/settings.json` (30 days by default), so raise it to keep a longer history. A session counts in a period if you worked in it then. COST and CLAUDE TIME count only what was spent in the period, by the day of each message, so a session started yesterday and continued today adds only today's part to Today. CLAUDE TIME is how long Claude worked on its turns, not how long the session was open. Top names the three projects that cost the most overall.
+### Columns
 
 The line above the column titles counts the listed sessions that are working, need you, wait for a prompt or stopped mid-turn; the counter under the prompt says how many are listed in all.
-
-### Columns
 
 | Column | Meaning |
 |---|---|
@@ -212,22 +208,16 @@ With fzf 0.74.5 or later, the list refreshes itself about three times a second w
 
 `ccs stat` reads the same transcripts and shows how you use Claude Code over time: what it costs by project, model and day, how full the context gets, how many lines Claude changed, how close you run to your plan's limits, and which habits cost you the most. It keeps an archive of the numbers (never the text) that outlives Claude Code's cleanup of old sessions, and judges your habits by rules, without spending a token.
 
-![ccs stat in a terminal: one window with a tab for each screen. The Overview tab with the cost, sessions, tokens, code, context and active days of the last 30 days, the cost per day, a year of activity, the top projects, models, limits and the verdict of the habit checks; then the Habits tab with strengths and opportunities, the Projects tab and a project opened from it, and the Models, Time and Code tabs](demo/stat/ccs-stat.svg)
+![The board of ccs stat in a browser: projects on the left; cards of sessions, agent time, cost and tokens of all time; agent time per day stacked by project; the period's agent time as GitHub draws contributions, a green square a day, beside the active days, streak and averages](demo/stat/board.png)
 
 ```bash
-ccs stat               # everything in one window, a tab for each screen
-ccs stat --period 7d   # the same for the last 7 days (also 90d, ytd, all, or --since and --until)
-ccs stat html          # everything on one HTML page with charts, opened in your browser
+ccs stat                       # the board in your browser: projects, agent time, cost, tokens and activity by day
+ccs stat overview --period 7d  # one screen in the terminal (also habits, models, time, code, tools, context, limits)
+ccs stat html                  # every screen on one HTML page with charts, opened in your browser
 ```
 
-| Key | Action |
-|---|---|
-| ← → or 1–9 | the tabs: Overview, Habits, Projects, Models, Time, Code, Tools, Context, Limits |
-| ↑ ↓ | move over the projects; the other tabs scroll |
-| Enter | open the project under the cursor; Esc goes back |
-| Esc | quit |
-
-Sessions have no tab: `ccs` shows each session. In a pipe and inside Claude Code (`/ccstat`), `ccs stat` prints the overview, and `ccs stat --json` gives its numbers to a script. What each tab shows, the screens one by one, the HTML page, `/ccstat` and how each number is computed: [docs/stat.md](docs/stat.md).
+The board picks today, 7, 30 or 90 days or all, the projects (a click on each in the list) and a metric itself; it loads nothing, so your data stays on your
+machine. In a pipe and inside Claude Code (`/ccstat`), `ccs stat` prints the overview, and `ccs stat --json` gives its numbers to a script. What each screen shows, the HTML page, `/ccstat` and how each number is computed: [docs/stat.md](docs/stat.md).
 
 ## How it works
 

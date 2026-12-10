@@ -27,7 +27,7 @@ from ccs.index import indexed, load_sessions
 from ccs.launch import ask_tty, resume_command, where
 from ccs.search import highlight, query_words, search, snippets
 from ccs.pricing import context_window, load_prices
-from ccs.sessions import (Live, Session, Turn, live_status, local_day, parse_session, rename_session, shown_day,
+from ccs.sessions import (Live, Session, Turn, live_status, parse_session, rename_session, shown_day,
                           turns)
 
 CLAUDE_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
@@ -529,49 +529,8 @@ def span(s: Session) -> float:
     return (s.last_ts or 0) - (s.first_ts or s.last_ts or 0)
 
 
-def stats_lines(sessions: List[Session], prices, now: float) -> List[str]:
-    """A small table for the fzf header: sessions, projects, cost and Claude's working time
-    today, in the last 7 and 30 days and since the oldest session, then the top projects.
-    Cost and time count by the day they were spent; a session counts in a period it was active in."""
-    today = time.localtime(now)
-
-    def day(days_back: int) -> str:  # noon, so a DST change cannot shift the date
-        return local_day(time.mktime(today[:2] + (today[2] - days_back, 12, 0, 0, 0, 0, -1)))
-
-    oldest = min((s.first_ts for s in sessions if s.first_ts), default=now)
-    periods = [("Today", day(0)), ("Last 7 days", day(6)), ("Last 30 days", day(29)),
-               (f"All (since {shown_day(oldest)})", "")]
-
-    lines = [f"{'':<24}{'SESSIONS':>9}{'PROJECTS':>10}{'COST':>13}{'CLAUDE TIME':>13}"]
-    for label, since in periods:
-        active = [s for s in sessions if local_day(s.last_ts) >= since]
-        cost = sum(_cost_since(s, prices, since) for s in active)
-        work = sum(t for s in active for d, t in s.daily_work.items() if d >= since)
-        projects = len({s.project for s in active})
-        lines.append(f"{label:<24}{len(active):>9,}{projects:>10,}{fmt_money(cost):>13}{fmt_total(work):>13}")
-
-    by_project: Dict[str, float] = {}
-    for s in sessions:
-        by_project[s.project] = by_project.get(s.project, 0.0) + _cost_since(s, prices, "")
-    top = sorted(by_project.items(), key=lambda kv: kv[1], reverse=True)[:3]
-    lines.append("Top: " + " · ".join(f"{name} {fmt_money(cost)}" for name, cost in top))
-    return lines
-
-
-def _cost_since(s: Session, prices, since: str) -> float:
-    """Cost of the days from `since` on; models without a known price count as 0."""
-    return sum(u.cost(prices) or 0.0 for d, u in s.daily_usage.items() if d >= since)
-
-
 def fmt_money(dollars: float) -> str:
     return f"${dollars:,.2f}"
-
-
-def fmt_total(seconds: float) -> str:
-    hours, minutes = divmod(int(seconds // 60), 60)
-    if not hours:
-        return f"{minutes}m"
-    return f"{hours:,}h {minutes}m" if minutes else f"{hours:,}h"
 
 
 def fmt_duration(seconds: float) -> str:
@@ -695,10 +654,7 @@ def pick(sessions: List[Session], prices, live: Dict[str, Live], query: Optional
         print("ccs: fzf is required (https://github.com/junegunn/fzf). Use --list for a plain list.", file=sys.stderr)
         return 1
 
-    table, *rows, top = stats_lines(sessions, prices, time.time())
-    stats = "\n".join([f"{DIM}{table}{RESET}", *rows, f"{DIM}{top}{RESET}"])
-    keys = "Type to search · Enter: resume · Ctrl-R: rename · Esc: quit"
-    header = f"{stats}\n\n{keys}"  # a blank line sets the parts apart
+    header = "Type to search · Enter: resume · Ctrl-R: rename · Esc: quit"  # the totals are on `ccs stat`'s board
     shown = search(sessions, query or "", CACHE_DIR)
     live_list = fzf_version(fzf) >= LIVE_FZF
     sort = Sort() if live_list else None  # a click sorts only the live list: an older fzf shows no triangles

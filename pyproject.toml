@@ -6,8 +6,8 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
-# rich draws the screens of `ccs stat` and Textual its window; the session list needs only fzf
-dependencies = ["rich>=15", "textual>=8"]
+# rich draws the screens of `ccs stat`; the board is a page the browser opens, and the session list needs only fzf
+dependencies = ["rich>=15"]
 keywords = [
     "claude-code", "claude", "anthropic", "ai-coding", "agentic-coding", "cli", "terminal", "tui", "fzf",
     "session-manager", "session-history", "conversation-history", "resume", "developer-tools", "productivity",

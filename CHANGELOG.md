@@ -6,31 +6,31 @@ The releases of ccs up to 0.7.0 are described in their commits (`git log`); this
 
 The statistics of your Claude Code usage, until now a separate tool named ccstat, are part of ccs.
 
-- **`ccs stat`** opens one window with a tab for each screen, which was `ccstat tui`: Overview, Habits, Projects,
-  Models (new), Time, Code, Tools, Context and Limits, by left and right or 1 to 9; Enter opens a project, and Esc
-  goes back from it or, on the tabs, closes the window, as it closes the list of ccs (q does nothing). In a
-  pipe, inside Claude Code (`/ccstat`) and with `--json` or `--csv`, `ccs stat` prints the overview, and
-  `ccs stat COMMAND` prints one screen, as ccstat's commands did: `habits`, `projects`, `project`, `code`, `context`,
-  `tools`, `models`, `daily`, `weekly`, `monthly`, `time`, `limits`, `html`, `narrate`, `prices`, `record`,
-  `sync`, `claude-command` and `update`. `ccs` alone still opens the session list, and `ccs --help` names `ccs stat`.
-- **The look of `ccs`**: the window paints no background and keeps the terminal's own colours, as the list of `ccs`
-  does; the row under the cursor is a band of Apple's system blue with white text, as there, and the keys and the
-  active tab are blue too. The screens, the window and the HTML page take Apple's system colours.
+- **`ccs stat`** opens a board in your browser (`ccs stat board`): the projects, cards of sessions, agent time, cost and
+  tokens with their trend, agent time, cost or tokens per day stacked by project, and agent time per day of the period
+  as GitHub draws contributions, with streaks. The page picks today, 7, 30 or 90 days or all, the projects (a click on
+  each in the list) and a metric itself, loads nothing and runs only its own script. ccstat's window (`ccstat tui`) is
+  gone. In a pipe, inside Claude Code (`/ccstat`) and with `--json` or `--csv`, `ccs stat` prints the overview, and `ccs
+  stat COMMAND` prints one screen, as ccstat's commands did: `habits`, `projects`, `project`, `code`, `context`,
+  `tools`, `models`, `daily`, `weekly`, `monthly`, `time`, `limits`, `html`, `narrate`, `prices`, `record`, `sync`,
+  `claude-command` and `update`. `ccs` alone still opens the session list, and `ccs --help` names `ccs stat`.
+- **The look of `ccs`**: the screens, the board and the HTML page take Apple's system colours.
+- **The list of `ccs`** has no table of totals on top any more (today, 7 and 30 days, all, the top projects): the board
+  of `ccs stat` shows them, so the list opens with its keys and its sessions.
 - **`ccs stat html`** opens the page in your default browser as soon as it is written; `--no-open` only writes it
   (ccstat's `--open` is gone).
-- **No sessions in `ccs stat`**: `ccs` shows each session, so ccstat's `sessions` and `session` commands are gone, the
-  window has no tab of them and a project's sessions open nothing, and the HTML page has no table of sessions, so it
-  holds no session's title or id; a project in detail lists none of its sessions either, so `ccs stat project` has
-  no table for `--csv`. `ccs stat verify`, which checked each session's cost against Claude Code's own record, is
-  gone too.
-- **One package**, `claude-code-sessions-cli`, of one version: it needs Python 3.11 or later (3.9 before), rich and
-  Textual, so the window needs no extra. `ccs stat update` installs ccs from this repository (`CCS_REPO`, no longer
-  `CCSTAT_REPO`), and `/ccstat` in Claude Code runs `python -m ccs stat`.
+- **No sessions in `ccs stat`**: `ccs` shows each session, so ccstat's `sessions` and `session` commands are gone, and
+  neither the board nor the HTML page lists sessions, so neither holds a session's title or id; a project in detail
+  lists none of its sessions either, so `ccs stat project` has no table for `--csv`. `ccs stat verify`, which checked
+  each session's cost against Claude Code's own record, is gone too.
+- **One package**, `claude-code-sessions-cli`, of one version: it needs Python 3.11 or later (3.9 before) and rich.
+  `ccs stat update` installs ccs from this repository (`CCS_REPO`, no longer `CCSTAT_REPO`), and `/ccstat` in Claude
+  Code runs `python -m ccs stat`.
 - **What stays**: the archive of the statistics in `~/.local/share/ccstat`, their cache in `~/.cache/ccstat`, the
   `CCSTAT_*` variables and `/ccstat` in Claude Code, so an archive that ccstat kept is read as it is.
 - **One installer**: `install.sh --uninstall` also removes the statistics' cache, and `--uninstall --purge` their
   archive and limit snapshots. ccstat's own `install.sh` is gone.
-- **Screens**: the help, the hints, the errors, the HTML page and the interactive window say `ccs stat`.
+- **Screens**: the help, the hints, the errors, the HTML page and the board say `ccs stat`.
 - **For maintainers**: the tests of both are one suite (`tests/`, the statistics' in `tests/stat/`), and ruff checks
   the code of `ccs stat`. ccstat's CI and release workflows are not kept: the checks run on the developer's machine
   (`mise run test`, `mise run lint`).

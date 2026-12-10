@@ -1,5 +1,5 @@
-"""Renders the screenshots of docs/stat.md, demo/stat/*.svg, from made-up data only: the tabs of the window of
-`ccs stat`, and a project opened from the Projects tab.
+"""Renders the screenshots of docs/stat.md, demo/stat/*.svg, from made-up data only: each screen of `ccs stat`, and
+a project as `ccs stat project` shows it.
 
     uv run python demo/stat/render_svg.py               # writes demo/stat/<screen>.svg for each screen in SCREENS
     uv run python demo/stat/render_svg.py --out /tmp/x  # somewhere else
@@ -9,7 +9,7 @@ Code would keep) and a month of status-line snapshots in a temporary folder (mak
 its command does, at 23:30 UTC on Dec 2, 2026 (late enough that the demo's last sessions have ended), in UTC, 110
 columns wide, in the dark theme and in 24-bit colour, through a console that records what it prints, and saves that
 with rich's save_svg, titled as the tab. The same code gives the same files. Nothing is read from the real ~/.claude.
-demo/stat/record_gif.py records the animated demo of the window from the same data; draw both again together."""
+demo/stat/board.png is the board (`ccs stat board`) on the same data, seen in a browser 1488 by 1000."""
 
 from __future__ import annotations
 

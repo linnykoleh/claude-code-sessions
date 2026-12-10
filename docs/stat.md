@@ -4,11 +4,11 @@
 costs by project, session, model and day, how full the context gets, how many lines Claude changed, how close you run
 to your plan's limits, and which habits cost you the most. It reads Claude Code's own files on your computer, keeps an
 archive of the numbers (never the text) that outlives Claude Code's cleanup of old sessions, and judges your habits by
-rules, without spending a token. `ccs stat` shows it all in one window, a tab for each screen; the same screens print
-into a pipe, go on one HTML page and show inside Claude Code as `/ccstat`. It comes with [ccs](../README.md): install
+rules, without spending a token. `ccs stat` opens a board in your browser; the screens print in the terminal and into a
+pipe, go on one HTML page and show inside Claude Code as `/ccstat`. It comes with [ccs](../README.md): install
 ccs and run `ccs stat`.
 
-![ccs stat in a terminal: one window with a tab for each screen. The Overview tab with the cost, sessions, tokens, code, context and active days of the last 30 days, the cost per day, a year of activity, the top projects, models, limits and the verdict of the habit checks; then the Habits tab with strengths and opportunities, the Projects tab and a project opened from it, and the Models, Time and Code tabs](../demo/stat/ccs-stat.svg)
+![The board of ccs stat in a browser: projects on the left; cards of sessions, agent time, cost and tokens of all time; agent time per day stacked by project; the period's agent time as GitHub draws contributions, a green square a day, beside the active days, streak and averages](../demo/stat/board.png)
 
 ## Install and upgrade
 
@@ -23,18 +23,36 @@ whether it needs `ccs stat claude-command install` again.
 ## Usage
 
 ```bash
-ccs stat                             # everything in one window, a tab for each screen
-ccs stat --period 90d --project api  # the same for 90 days of the projects whose path contains "api"
-ccs stat --json                      # the overview's numbers, for a script
+ccs stat                                      # the board in your browser
+ccs stat overview --period 90d --project api  # the overview of 90 days of the projects whose path contains "api"
+ccs stat --json                               # the overview's numbers, for a script
 ```
 
-In a terminal, `ccs stat` opens one window with a tab for each screen:
+### The board
 
-| Tab | Shows |
+In a terminal, `ccs stat` (or `ccs stat board`) writes a page to ccs stat's cache folder and opens it in your default
+browser; `--no-open` only writes it. On the left are the projects, each with its sessions, agent time, cost and tokens
+in the period (a session counts in every period it was active in); on top, cards of the sessions, agent time, cost and
+tokens with the change against the previous period of equal length and a line of each day. Below them, agent time, cost
+or tokens per day, stacked by project, each in a colour of its own, with a dot where each session began; then the
+period's agent time as GitHub draws contributions, a column a week and a square a day in four greens, beside the active
+days, the streak, the busiest day and the averages per session. The board lists no sessions: `ccs` does. The page picks
+today, 7, 30 or 90 days or all (all when it opens), the projects and the metric itself: click one or more projects to
+see only them, and All projects to see them all again, so `--period`, `--since` and `--until` do not narrow it;
+`--project`, `--model` and `--anonymize` do.
+
+Agent time is each session's active time: the gaps between its prompts, responses and tool calls, each cut to five
+minutes. Sessions that run at once each count theirs, so the sessions add up to the total, which can run past the hours
+of the overview, where time two sessions share counts once. The page loads nothing: its data is in it, and its
+Content-Security-Policy runs only its own script.
+
+### The screens
+
+| Screen | Shows |
 |---|---|
 | Overview | tiles with trends against the previous period (cost, sessions and prompts, tokens, code, context, active days), cost per day, a calendar of the last 12 months, the top projects, models, spend by kind of token, the limits and the [verdict](#the-verdict) |
 | Habits | the [habit checks](#the-verdict) in four dimensions: the verdict, up to three strengths and three opportunities with what to do and the share of your usage each is about, the trend against the previous period, and every check in detail with its docs page |
-| Projects | each project: cost and share, sessions, cost per session, context, lines added and removed, files changed, cost in each of the last 12 weeks. Enter opens the project under the cursor: its cost, sessions, tokens, code and context, its cost per day, its models, tools and the habit checks on it alone |
+| Projects | each project: cost and share, sessions, cost per session, context, lines added and removed, files changed, cost in each of the last 12 weeks. `ccs stat project NAME` shows one project: its cost, sessions, tokens, code and context, its cost per day, its models, tools and the habit checks on it alone |
 | Models | each model's cost, share and tokens, and its cost by kind of agent (main thread, subagents, workflows) and by effort |
 | Time | a calendar of the last 12 months, prompts by weekday and hour, active days, streaks, the most active day, and the time Claude worked beside your active time |
 | Code | lines added and removed per day as bars on both sides of one axis, by project and by kind of agent, files created and edited, commits, pushes, pull requests, web pages fetched and the cost per 100 lines |
@@ -42,27 +60,15 @@ In a terminal, `ccs stat` opens one window with a tab for each screen:
 | Context | the sessions' peak context in bins of their model's window, turns over 200K and 400K, compactions, each project's base context, cache hits of the main thread and the agents, and the cache rebuilt after breaks with its cost |
 | Limits | how full the 5-hour and weekly windows ran each day, the requests refused because a window was full, and the 5-hour blocks with tokens, cost and burn rate |
 
-| Key | Does |
-|---|---|
-| left, right, or 1 to 9 | change the tab |
-| up, down, or k, j | move the cursor over the projects; on the other pages, scroll |
-| Enter | open the project under the cursor |
-| Esc | go back from a project; on the tabs, quit |
-| PgUp, PgDn, Home, End | scroll |
-
-Sessions have no tab, and a project's sessions open nothing: `ccs`, the session list, shows each session with its
-conversation. Each tab is drawn for the width of the window, and again when the window changes; with `--theme light`
-the window is light.
-
 ### Printing a screen
 
-In a pipe, and inside Claude Code as [`/ccstat`](#ccstat-in-claude-code), there is no window: `ccs stat` prints the
+In a pipe, and inside Claude Code as [`/ccstat`](#ccstat-in-claude-code), there is no board: `ccs stat` prints the
 overview, as it does with `--json` or `--csv` in a terminal. A command prints one screen, for a script or for `/ccstat`:
 
 | Command | Prints |
 |---|---|
-| `ccs stat overview`, `habits`, `projects`, `models`, `time`, `code`, `tools`, `context`, `limits` | the screen of that tab |
-| `ccs stat project NAME` | one project, found by its name or part of it, as Enter opens it |
+| `ccs stat overview`, `habits`, `projects`, `models`, `time`, `code`, `tools`, `context`, `limits` | that screen |
+| `ccs stat project NAME` | one project, found by its name or part of it |
 | `ccs stat daily`, `weekly`, `monthly` | a table of each day, week or month with its tokens by kind and its cost: the last 30 days, 12 weeks or 12 months |
 | `ccs stat html` | the screens on one HTML page, with charts that show each value on hover, opened in your browser ([HTML report](#html-report)) |
 | `ccs stat narrate` | a few paragraphs on the period, written by Claude through your Claude Code from aggregates alone ([/insights and narrate](#insights-and-narrate)) |
@@ -72,7 +78,7 @@ overview, as it does with `--json` or `--csv` in a terminal. A command prints on
 | `ccs stat claude-command` | adds `/ccstat` to Claude Code (`install`), takes it away (`uninstall`) or says whether it is there (`status`) ([/ccstat in Claude Code](#ccstat-in-claude-code)) |
 | `ccs stat update` | installs the latest ccs, with its statistics ([Install and upgrade](#install-and-upgrade)) |
 
-The window and every command take these flags:
+Every command takes these flags:
 
 | Flag | Meaning |
 |---|---|
@@ -91,7 +97,7 @@ The window and every command take these flags:
 `ccs stat time` takes `--year 2026`. `ccs stat projects` takes `--sort` and `--top N`, and `ccs stat daily`,
 `weekly` and `monthly` take `--breakdown` for each model's cost under each row. `ccs stat habits --insights` adds how Claude Code's `/insights` judged the
 sessions ([/insights and narrate](#insights-and-narrate)). `--no-advice` leaves the verdict out of the overview and of a
-project, and the strengths, opportunities and advice out of the habits, in the window as on a printed screen.
+project, and the strengths, opportunities and advice out of the habits.
 `ccs stat COMMAND --help` lists everything.
 
 The first run reads all your transcripts, a few seconds for a few GB; after that, only the files that changed.
@@ -104,9 +110,9 @@ when the output is a terminal in colour: not with `--color never`, nor with `NO_
 no answer it takes the dark theme; `--theme light` or `--theme dark` decides.
 Over SSH (`SSH_CONNECTION` or `SSH_TTY` set) it does not ask, because the answer could arrive after the 100 ms and
 land on your prompt, so there it takes the dark theme unless `COLORFGBG` or `--theme` says otherwise. Text keeps your
-terminal's own colour, and nothing paints a background, the window neither: it sits on your terminal's own, as the
-list of `ccs` does. The marks take Apple's system colours (blue, orange, teal, purple, pink, green, and green, yellow
-and red for the statuses), and the row under the cursor is a band of the system blue with white text, as in `ccs`.
+terminal's own colour, and nothing paints a background: the screens sit on your terminal's own, as the list of
+`ccs` does. The marks take Apple's system colours (blue, orange, teal, purple, pink, green, and green, yellow and red
+for the statuses). The board is dark whatever `--theme` says.
 
 Colours are 24-bit when `COLORTERM` is `truecolor` or `24bit`, 256 when `TERM` ends in `256color` or `kitty`, and
 else the 16 standard ones. In 16 colours the four blues of a calendar would look alike, and with no colour at all (a

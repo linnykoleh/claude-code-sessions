@@ -1,6 +1,6 @@
 """Command line: parses the flags, finds the command and runs it. Without a command, in a terminal, it opens the
-window with a tab for each screen (ccs.stat.tui); in a pipe, inside Claude Code (/ccstat) or with --json or --csv
-it prints the overview, and a named command always prints. An error becomes one line on stderr, never a traceback
+board in the browser (commands.board); in a pipe, inside Claude Code (/ccstat) or with --json or --csv it prints the
+overview, and a named command always prints. An error becomes one line on stderr, never a traceback
 (set CCSTAT_DEBUG=1 to see it). `ccs stat record` skips all of this: the status line calls it on every update, so it
 starts without argparse, rich or the archive."""
 
@@ -49,8 +49,8 @@ def build_parser(commands: Sequence[ModuleType]) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ccs stat",
         description="Statistics of your Claude Code usage: projects, tokens, cost, context, code, limits and "
-        "habits. Without a command, in a terminal, it opens a window with a tab for each screen; in a pipe it prints "
-        "the overview. A command prints one screen, for scripts (--json, --csv) and /ccstat.",
+        "habits. Without a command, in a terminal, it opens the board in your browser; in a pipe it prints the "
+        "overview. A command prints one screen, for scripts (--json, --csv) and /ccstat.",
         parents=[_common(suppress=False)],
     )
     parser.add_argument("--version", action="version", version=f"ccs stat {__version__}")
@@ -64,8 +64,8 @@ def build_parser(commands: Sequence[ModuleType]) -> argparse.ArgumentParser:
     return parser
 
 
-def opens_window(args: argparse.Namespace) -> bool:
-    """Whether `ccs stat` without a command opens the window: in a terminal, unless --json or --csv asks for text."""
+def opens_board(args: argparse.Namespace) -> bool:
+    """Whether `ccs stat` without a command opens the board: in a terminal, unless --json or --csv asks for text."""
     return not (args.json or args.csv) and sys.stdin.isatty() and sys.stdout.isatty()
 
 
@@ -87,9 +87,9 @@ def main(argv: list[str] | None = None) -> int:
     if module is None:
         parser.print_help()
         return 0
+    if args.command is None and opens_board(args):
+        module = by_name["board"]
     run = module.run
-    if args.command is None and opens_window(args):
-        from .tui import run
     try:
         ctx = AppContext.from_args(args)
         return int(run(ctx, args) or 0)

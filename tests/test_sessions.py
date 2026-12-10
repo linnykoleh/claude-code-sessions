@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from ccs.cli import fmt_duration, fmt_time, message_head, pad, row, stats_lines
+from ccs.cli import fmt_duration, fmt_time, message_head, pad, row
 from ccs.index import CACHE_VERSION, load_sessions
-from ccs.sessions import Live, Session, Usage, live_status, parse_session, prompts
+from ccs.sessions import Live, Session, live_status, parse_session, prompts
 
 PRICES = {
     "claude-opus-5-5": {
@@ -261,33 +261,3 @@ def test_usage_and_claude_time_are_split_by_day(projects):
     assert {d: u.tokens["claude-opus-5-5"]["output"] for d, u in s.daily_usage.items()} == {
         "2026-11-20": 100, "2026-11-21": 300}
     assert s.daily_work == {"2026-11-20": 90.0, "2026-11-21": 30.0}
-
-
-def test_stats_table_counts_each_period_by_the_days_it_covers():
-    import time
-    now = time.mktime((2026, 11, 24, 15, 0, 0, 0, 0, -1))
-
-    def session(cwd, first, last, usage, work):
-        s = Session(id=cwd, file="f", cwd=cwd,
-                    first_ts=time.mktime(time.strptime(first, "%Y-%m-%d")) + 3600,
-                    last_ts=time.mktime(time.strptime(last, "%Y-%m-%d")) + 3600)
-        for day, output_tokens in usage.items():  # 50k output tokens = $1
-            s.daily_usage.setdefault(day, Usage()).add("claude-opus-5-5", {"output_tokens": output_tokens})
-        s.daily_work = work
-        return s
-
-    sessions = [
-        session("/code/api", "2026-11-24", "2026-11-24", {"2026-11-24": 100_000}, {"2026-11-24": 3600}),
-        session("/code/web", "2026-11-23", "2026-11-24", {"2026-11-23": 50_000, "2026-11-24": 50_000},
-                {"2026-11-23": 1800, "2026-11-24": 1800}),
-        session("/code/api", "2026-11-10", "2026-11-10", {"2026-11-10": 50_000}, {"2026-11-10": 600}),
-        session("/code/old", "2026-10-01", "2026-10-01", {"2026-10-01": 50_000}, {}),
-    ]
-    assert stats_lines(sessions, PRICES, now) == [
-        "                         SESSIONS  PROJECTS         COST  CLAUDE TIME",
-        "Today                           2         2        $3.00       1h 30m",
-        "Last 7 days                     2         2        $4.00           2h",
-        "Last 30 days                    3         2        $5.00       2h 10m",
-        "All (since 01.10.2026)          4         3        $6.00       2h 10m",
-        "Top: api $3.00 · web $2.00 · old $1.00",
-    ]
