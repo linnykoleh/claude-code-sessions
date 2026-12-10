@@ -322,3 +322,15 @@ class SessionWriter:
         record = self.base(at, "user")
         record["message"] = {"role": "user", "content": text}
         return self.raw(record)
+
+
+def snapshot_line(at: datetime, session_id: str, **fields: object) -> None:
+    """One status-line snapshot, as `ccs stat record` appended them before it was removed: a JSON line in the month's
+    file of the statusline folder, which sync still imports from archives that have them."""
+    from ccs.stat import paths
+
+    folder = paths.statusline_dir(paths.data_dir())
+    folder.mkdir(parents=True, exist_ok=True)
+    line = json.dumps({"ts": at.timestamp(), "session_id": session_id, **fields}) + "\n"
+    with open(folder / f"{at.astimezone(UTC):%Y-%m}.jsonl", "a", encoding="utf-8") as out:
+        out.write(line)

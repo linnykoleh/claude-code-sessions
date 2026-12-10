@@ -9,7 +9,7 @@ press Enter to jump back into a session in its own folder.
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 ![macOS | Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey)
 
-`ccs stat` shows how you use Claude Code over time, on a board in your browser: what it costs by project, model and day, how full the context gets, how close you run to your plan's limits, and which habits cost you the most ([Usage statistics](#usage-statistics-ccs-stat)).
+`ccs stat` shows how you use Claude Code over time, on a board in your browser: the agent time, tokens and cost of each project, how they add up day by day, and your activity as GitHub draws contributions ([Usage statistics](#usage-statistics-ccs-stat)).
 
 ![ccs: sessions of all projects with cost, time and context fill, the selected session's lines added and removed, context and cache bars and prompts on the right; then search, renaming and sorting by a column](demo/ccs.svg)
 
@@ -57,7 +57,7 @@ installs what is missing and then the `ccs` command itself:
 | [uv](https://docs.astral.sh/uv/) | installs and runs `ccs` in its own environment | `mise use -g uv`, else Homebrew, else uv's own installer into `~/.local/bin` |
 | [fzf](https://github.com/junegunn/fzf) | the interactive list; 0.74.5 or later keeps it [live](#live-list), so an older one is replaced | `mise use -g fzf`, else Homebrew, else its GitHub release into `~/.local/bin` |
 | Python | runs `ccs` (3.11 or later) | downloaded by uv for `ccs` alone; a Python already on the computer is not used |
-| `ccs` | this tool, with [rich](https://github.com/Textualize/rich) for the screens of `ccs stat` | `uv tool install` |
+| `ccs` | this tool, with [rich](https://github.com/Textualize/rich) for the price table of `ccs stat prices` | `uv tool install` |
 
 When `~/.local/bin` is not on your PATH yet, the script adds it in your shell's profile (`uv tool update-shell`)
 and asks you to open a new terminal.
@@ -206,18 +206,16 @@ With fzf 0.74.5 or later, the list refreshes itself about three times a second w
 
 ## Usage statistics: `ccs stat`
 
-`ccs stat` reads the same transcripts and shows how you use Claude Code over time: what it costs by project, model and day, how full the context gets, how many lines Claude changed, how close you run to your plan's limits, and which habits cost you the most. It keeps an archive of the numbers (never the text) that outlives Claude Code's cleanup of old sessions, and judges your habits by rules, without spending a token.
+`ccs stat` reads the same transcripts and shows on a board in your browser how you use Claude Code over time: the agent time, tokens and cost of each project, how they add up day by day, and your activity as GitHub draws contributions, with streaks. It keeps an archive of the numbers (never the text) that outlives Claude Code's cleanup of old sessions.
 
-![The board of ccs stat in a browser: projects on the left; cards of sessions, agent time, cost and tokens of all time; agent time per day stacked by project; the period's agent time as GitHub draws contributions, a green square a day, beside the active days, streak and averages](demo/stat/board.png)
+![The board of ccs stat in a browser: projects on the left; cards of sessions, agent time, cost and tokens of all time; cost per day stacked by project; the period's agent time as GitHub draws contributions, a green square a day, beside the active days, streak and averages](demo/stat/board.png)
 
 ```bash
-ccs stat                       # the board in your browser: projects, agent time, cost, tokens and activity by day
-ccs stat overview --period 7d  # one screen in the terminal (also habits, models, time, code, tools, context, limits)
-ccs stat html                  # every screen on one HTML page with charts, opened in your browser
+ccs stat               # the board in your browser: projects, agent time, cost, tokens and activity by day
+ccs stat --anonymize   # project-a, project-b… in place of the names, for a screenshot
 ```
 
-The board picks today, 7, 30 or 90 days or all, the projects (a click on each in the list) and a metric itself; it loads nothing, so your data stays on your
-machine. In a pipe and inside Claude Code (`/ccstat`), `ccs stat` prints the overview, and `ccs stat --json` gives its numbers to a script. What each screen shows, the HTML page, `/ccstat` and how each number is computed: [docs/stat.md](docs/stat.md).
+The board picks today, 7, 30 or 90 days or all, the projects (a click on each in the list) and a metric itself; it loads nothing, so your data stays on your machine. Sessions are not on it: `ccs` shows each one. How each number is computed, newer prices and keeping more history: [docs/stat.md](docs/stat.md).
 
 ## How it works
 
@@ -251,7 +249,7 @@ curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-sessions/mai
 # or: uv tool uninstall claude-code-sessions-cli && rm -rf ~/.cache/cc-sessions ~/.cache/ccstat
 ```
 
-uv and fzf stay installed, and so does the archive of your statistics in `~/.local/share/ccstat`, so installing again starts with your history. To delete it and the limit snapshots too, add `--purge` (`bash -s -- --uninstall --purge`). If you added `/ccstat` to Claude Code, run `ccs stat claude-command uninstall` first, and remove the status line script or the hook of `ccs stat` from `~/.claude/settings.json` yourself.
+uv and fzf stay installed, and so does the archive of your statistics in `~/.local/share/ccstat`, so installing again starts with your history. To delete it too, add `--purge` (`bash -s -- --uninstall --purge`). If you added the hook of `ccs stat`, remove it from `~/.claude/settings.json` yourself.
 
 ## Troubleshooting
 

@@ -1,6 +1,6 @@
-"""Imports the status-line snapshots that `ccs stat record` appends to `<data>/statusline/YYYY-MM.jsonl` into the
-archive. Claude Code shows the official 5-hour and 7-day limit percentages only to the status line, so these
-snapshots are their only history.
+"""Imports the status-line snapshots that `ccs stat record` appended to `<data>/statusline/YYYY-MM.jsonl` until it was
+removed, so an archive keeps the ones it has. Claude Code shows the official 5-hour and 7-day limit percentages only to
+the status line, so these snapshots are their only history.
 
 Only the monthly `*.jsonl` files are read; the recorder's `.last.json` and its temporary files sit in the same
 folder. Each file is only appended to, so the import resumes where it stopped (the `meta` keys

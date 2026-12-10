@@ -18,12 +18,14 @@ from datetime import datetime
 from itertools import chain
 from typing import TYPE_CHECKING, Any
 
-from ..render.theme import CATEGORICAL
 from .aggregate import active_spans, seconds_by_day, tokens_total
 from .projects import NO_PROJECT, hidden_projects
 
 if TYPE_CHECKING:
     from .dataset import Dataset
+
+# Apple's system blue, orange, teal, purple, pink and green, as ccs's list takes Apple's system blue
+CATEGORICAL = ("#0a84ff", "#ff9f0a", "#30b0c7", "#bf5af2", "#ff375f", "#34c759")
 
 
 def build_board(ds: Dataset, *, made: datetime, anonymize: bool = False) -> dict[str, Any]:

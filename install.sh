@@ -4,7 +4,7 @@
 # From a clone:  ./install.sh
 # Uninstall:     ./install.sh --uninstall           (or: curl ... | bash -s -- --uninstall; keeps the archive of
 #                                                   your statistics)
-#                ./install.sh --uninstall --purge   (also deletes the archive and the limit snapshots)
+#                ./install.sh --uninstall --purge   (also deletes the archive of the statistics)
 #
 # What it does, on macOS or Linux, with nothing but curl and without sudo:
 #   1. Installs uv and fzf if they are missing, and a newer fzf if it is older than ccs needs: with mise, else
@@ -85,7 +85,7 @@ if [ -n "$uninstall" ]; then
   if provides "$OLD_PACKAGE" ccs; then remove_tool "$OLD_PACKAGE"; fi
   cache="${XDG_CACHE_HOME:-$HOME/.cache}/cc-sessions"
   if [ -e "$cache" ]; then rm -rf "$cache" && say "Removed the cache"; fi
-  stat_cache="${XDG_CACHE_HOME:-$HOME/.cache}/ccstat"   # ccs stat's prices, HTML page and narrations
+  stat_cache="${XDG_CACHE_HOME:-$HOME/.cache}/ccstat"   # ccs stat's prices and board
   if [ -e "$stat_cache" ]; then rm -rf "$stat_cache" && say "Removed the cache of the statistics"; fi
   data="${CCSTAT_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/ccstat}"   # ccs stat's archive and snapshots
   if [ -n "$purge" ]; then

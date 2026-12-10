@@ -523,7 +523,7 @@ def test_the_prices_command_still_works_with_a_bad_cache(capsys):
     path = cache_file()
     path.parent.mkdir(parents=True)
     path.write_text("{not json", encoding="utf-8")
-    assert main(["prices", "--json", "--color", "never"]) == 0
+    assert main(["prices", "--json"]) == 0
     captured = capsys.readouterr()
     assert json.loads(captured.out)["as_of"] == BUNDLED.as_of  # stdout stays clean JSON
     assert captured.err.startswith("ccs stat: ignoring the price cache ")

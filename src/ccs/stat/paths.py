@@ -59,7 +59,7 @@ def archive_path(config: Path, data: Path) -> Path:
 
 
 def statusline_dir(data: Path) -> Path:
-    """Snapshots of the status line that `ccs stat record` appends, one file per month."""
+    """Snapshots of the status line that `ccs stat record` appended until it was removed, one file per month."""
     return data / "statusline"
 
 

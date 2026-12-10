@@ -1,7 +1,7 @@
 """The board that `ccs stat` opens in the browser: its data adds up (the sessions' agent time and cost to the
 projects' days, and the projects' cost to the archive's), a project keeps its colour by its rank, the page holds no
 session's title (ccs lists the sessions), loads nothing and runs only its own script, no project name can end the
-data block, and `ccs stat` without a command opens it only in a terminal."""
+data block, and `ccs stat` without a command opens it, in a terminal or a pipe."""
 
 from __future__ import annotations
 
@@ -21,11 +21,10 @@ from ccs.stat import paths
 from ccs.stat.cli import main
 from ccs.stat.ingest.sync import sync
 from ccs.stat.metrics.aggregate import tokens_total
-from ccs.stat.metrics.board import build_board, project_colour
+from ccs.stat.metrics.board import CATEGORICAL, build_board, project_colour
 from ccs.stat.metrics.dataset import Dataset
 from ccs.stat.metrics.period import parse_period
 from ccs.stat.pricing import PriceTable
-from ccs.stat.render.theme import CATEGORICAL
 
 NOW = datetime(2026, 12, 2, 23, 30, tzinfo=UTC)
 
@@ -47,7 +46,7 @@ def ccstat(monkeypatch, capsys):
     monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url) or True)
 
     def go(*args: str) -> tuple[int, str, str]:
-        code = main([*args, "--tz", "UTC", "--color", "never", "--width", "80"])
+        code = main([*args, "--tz", "UTC"])
         out, err = capsys.readouterr()
         return code, out, err
 
@@ -175,11 +174,6 @@ def test_an_archive_without_data_gives_an_empty_board(ccstat):
     assert (data["days"], data["projects"], data["sessions"]) == (["2026-12-02"], [], [])
 
 
-def test_json_and_csv_are_for_the_other_commands(ccstat):
-    code, _, err = ccstat("board", "--json")
-    assert (code, err) == (1, "ccs stat: ccs stat board writes a page: --json and --csv go with the other commands\n")
-
-
 # The command line
 
 
@@ -198,26 +192,14 @@ def test_in_a_terminal_ccs_stat_opens_the_board(fake_claude, ccstat, monkeypatch
     assert ccstat.opened == [(paths.cache_dir() / "ccstat-board.html").as_uri()]
 
 
-def test_in_a_terminal_json_prints_the_overview_and_a_named_command_prints_its_screen(fake_claude, ccstat,
-                                                                                         monkeypatch):
-    fake_claude.session("/work/alpha", "s1").prompt(at(12, 1, 9))
-    monkeypatch.setattr(sys, "stdin", Terminal())
-    monkeypatch.setattr(sys, "stdout", Terminal())
-
-    assert ccstat("--json")[0] == 0
-    assert json.loads(sys.stdout.getvalue())["title"].startswith("ccs stat · last 30 days (Nov 3 – Dec 2)")
-    assert ccstat("overview")[0] == 0
-    assert ccstat.opened == []
-
-
-def test_in_a_pipe_ccs_stat_prints_the_overview(fake_claude, ccstat, monkeypatch):
+def test_in_a_pipe_ccs_stat_opens_the_board_too(fake_claude, ccstat, monkeypatch):
     fake_claude.session("/work/alpha", "s1").prompt(at(12, 1, 9))
     monkeypatch.setattr(sys, "stdin", io.StringIO())  # pipes, even under pytest -s in a terminal
 
     code, out, _ = ccstat()
 
-    assert code == 0 and out.startswith("ccs stat · last 30 days (Nov 3 – Dec 2) · all projects")
-    assert ccstat.opened == []
+    path = paths.cache_dir() / "ccstat-board.html"
+    assert (code, out, ccstat.opened) == (0, f"Wrote {path}\n", [path.as_uri()])
 
 
 def test_the_command_line_loads_no_rich_until_a_command_runs():

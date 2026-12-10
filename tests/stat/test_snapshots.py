@@ -1,5 +1,6 @@
-"""The status-line snapshots that `ccs stat record` appends, imported into the archive: once, only the new lines of
-each monthly file, and nothing from the other files that sit in the same folder."""
+"""The status-line snapshots that `ccs stat record` appended before it was removed (builders.snapshot_line),
+imported into the archive: once, only the new lines of each monthly file, and nothing from the other files that sit
+in the same folder."""
 
 from __future__ import annotations
 
@@ -9,10 +10,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from builders import snapshot_line
 from ccs.stat import paths
 from ccs.stat.ingest.appended import HEAD_BYTES
 from ccs.stat.ingest.snapshots import import_snapshots
-from ccs.stat.record import snapshot_from_statusline, write_snapshot
 
 NOV = datetime(2026, 11, 30, 23, 0, tzinfo=UTC)
 MIN = timedelta(minutes=1)
@@ -34,13 +35,9 @@ def rows(store):
 
 
 def record(session, at, five=None, seven=None, *, cost=None, context=None, model="claude-opus-5-5"):
-    """What the status line does on one update: `ccs stat record` appends the snapshot to the month's file."""
-    payload = {"session_id": session, "model": {"id": model}, "version": "2.1.333",
-               "workspace": {"current_dir": "/work/secret-project"},
-               "cost": {"total_cost_usd": cost}, "context_window": {"used_percentage": context},
-               "rate_limits": {"five_hour": {"used_percentage": five, "resets_at": at.timestamp() + 3600},
-                               "seven_day": {"used_percentage": seven, "resets_at": at.timestamp() + 86400}}}
-    assert write_snapshot(snapshot_from_statusline(payload, at.timestamp()), paths.data_dir(), min_interval=0)
+    """One status-line update, appended to the month's file."""
+    snapshot_line(at, session, model=model, cost_usd=cost, context_pct=context, five_hour_pct=five,
+                  five_hour_resets=at.timestamp() + 3600, seven_day_pct=seven, seven_day_resets=at.timestamp() + 86400)
 
 
 def test_snapshots_are_imported_once(store, folder):
@@ -50,7 +47,7 @@ def test_snapshots_are_imported_once(store, folder):
     stray = json.dumps({"ts": NOV.timestamp(), "session_id": "stray", "five_hour_pct": 99}) + "\n"
     for name in ("2026-11.jsonl.tmp", "stray.tmp", "stray.json"):  # whole snapshot lines, in files that are not months
         (folder / name).write_text(stray)
-    assert {p.name for p in folder.iterdir()} >= {".last.json", "2026-11.jsonl", "2026-12.jsonl", "stray.tmp"}
+    assert {p.name for p in folder.iterdir()} >= {"2026-11.jsonl", "2026-12.jsonl", "stray.tmp"}
 
     assert import_snapshots(store, folder) == 3
     assert rows(store) == [

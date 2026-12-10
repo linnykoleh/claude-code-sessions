@@ -45,8 +45,8 @@ class PricesError(Exception):
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
-    """`ccs stat prices` shows the table; `ccs stat prices update` fetches newer prices. The common flags apply
-    (--json)."""
+    """`ccs stat prices` shows the table, or --json; `ccs stat prices update` fetches newer prices."""
+    parser.add_argument("--json", action="store_true", help="print JSON instead of the table")
     parser.add_argument("action", nargs="?", choices=("update",), metavar="update",
                         help="download LiteLLM's prices into the price cache (this uses the network)")
 

@@ -11,14 +11,13 @@ import stat
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
-from builders import stats_cache_object
+from builders import snapshot_line, stats_cache_object
 from ccs.stat import paths
 from ccs.stat.context import AppContext
 from ccs.stat.ingest import discover, parse
 from ccs.stat.ingest.store import Store
 from ccs.stat.ingest.sync import HEAD_BYTES, open_synced_store, sync
 from ccs.stat.paths import archive_path
-from ccs.stat.record import snapshot_from_statusline, write_snapshot
 
 T = datetime(2026, 11, 20, 10, 0, tzinfo=UTC)
 MIN = timedelta(minutes=1)
@@ -275,9 +274,7 @@ def test_coverage_is_recorded_per_source(fake_claude):
     }))
     first, last = T - 3 * MIN, T + 5 * MIN
     for at in (last, first):
-        snapshot = snapshot_from_statusline({"session_id": "s1", "rate_limits": {"five_hour": {"used_percentage": 1}}},
-                                            at.timestamp())
-        write_snapshot(snapshot, paths.data_dir(), min_interval=0)
+        snapshot_line(at, "s1", five_hour_pct=1)
 
     store = open_synced_store(context())
     try:
@@ -322,8 +319,7 @@ def test_text_that_utf8_cannot_encode_is_stored_with_a_question_mark(fake_claude
     agent = s.subagent(f"reviewer{half}")
     agent.assistant(T, output=5)
     fake_claude.history(T, "a", f"/work/party{half}", s.session_id)
-    snapshot = snapshot_from_statusline({"session_id": f"s1{half}", "model": {"id": f"opus{half}"}}, T.timestamp())
-    write_snapshot(snapshot, paths.data_dir())
+    snapshot_line(T, f"s1{half}", model=f"opus{half}")
 
     store = open_synced_store(context())
     try:

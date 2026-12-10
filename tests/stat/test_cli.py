@@ -25,27 +25,27 @@ def test_version_flag_prints_version(capsys):
     assert capsys.readouterr().out.strip() == f"ccs stat {__version__}"
 
 
-def test_no_subcommand_runs_overview_command(monkeypatch):
+def test_no_subcommand_runs_the_board(monkeypatch):
     calls = []
-    overview = fake_command("overview", lambda ctx, args: calls.append(args.json) or 0)
-    monkeypatch.setattr(commands, "discover", lambda: [overview])
-    assert cli.main(["--json"]) == 0
+    board = fake_command("board", lambda ctx, args: calls.append(args.anonymize) or 0)
+    monkeypatch.setattr(commands, "discover", lambda: [board])
+    assert cli.main(["--anonymize"]) == 0
     assert calls == [True]
 
 
 def test_flag_before_subcommand_is_not_reset_by_subcommand_default(monkeypatch):
     seen = []
-    projects = fake_command("projects", lambda ctx, args: seen.append((args.json, args.period)) or 0)
-    monkeypatch.setattr(commands, "discover", lambda: [projects])
-    assert cli.main(["--json", "projects", "--period", "7d"]) == 0
-    assert seen == [(True, "7d")]
+    board = fake_command("board", lambda ctx, args: seen.append((args.anonymize, args.tz)) or 0)
+    monkeypatch.setattr(commands, "discover", lambda: [board])
+    assert cli.main(["--anonymize", "board", "--tz", "UTC"]) == 0
+    assert seen == [(True, "UTC")]
 
 
 def test_errors_print_one_line_without_traceback(monkeypatch, capsys):
     def boom(ctx, args):
         raise RuntimeError("the archive is locked")
 
-    monkeypatch.setattr(commands, "discover", lambda: [fake_command("overview", boom)])
+    monkeypatch.setattr(commands, "discover", lambda: [fake_command("board", boom)])
     assert cli.main([]) == 1
     err = capsys.readouterr().err
     assert err == "ccs stat: the archive is locked\n"
@@ -55,7 +55,7 @@ def test_debug_env_shows_the_traceback(monkeypatch):
     def boom(ctx, args):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(commands, "discover", lambda: [fake_command("overview", boom)])
+    monkeypatch.setattr(commands, "discover", lambda: [fake_command("board", boom)])
     monkeypatch.setenv("CCSTAT_DEBUG", "1")
     with pytest.raises(RuntimeError):
         cli.main([])

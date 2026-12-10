@@ -17,7 +17,7 @@ def pytest_configure(config):
     config._ccstat_cache = tempfile.TemporaryDirectory(prefix="ccstat-test-cache-")
     config._ccstat_env = pytest.MonkeyPatch()
     config._ccstat_env.setenv("XDG_CACHE_HOME", config._ccstat_cache.name)
-    # `ccs stat html` opens the page it writes: no test starts a browser (a test that looks at it sets its own)
+    # `ccs stat` opens the board it writes: no test starts a browser (a test that looks at it sets its own)
     config._ccstat_env.setattr("webbrowser.open", lambda url, *args, **kwargs: True)
 
 
