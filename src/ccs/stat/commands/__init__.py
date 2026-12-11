@@ -1,6 +1,7 @@
-"""The commands. Every module in this package whose name does not start with '_' is one command, with:
+"""The subcommands: prices, sync and update. `ccs stat` without one opens the board (ccs.stat.board), which is no
+subcommand. Every module in this package whose name does not start with '_' is one command, with:
 
-    NAME: str            the subcommand, e.g. "projects"; "overview" also runs when no subcommand is given
+    NAME: str            the subcommand, e.g. "sync"
     HELP: str            one line for `ccs stat --help`
     ORDER: int           position in the help list
     NEEDS_DATA: bool     whether it reads the archive

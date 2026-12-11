@@ -1,37 +1,73 @@
 # ccs stat — Claude Code statistics
 
 `ccs stat` shows how you use [Claude Code](https://docs.anthropic.com/en/docs/claude-code) on a board in your browser:
-your projects with their sessions, agent time, tokens and cost, how those add up day by day, and your activity as
-GitHub draws contributions. It reads Claude Code's own files on your computer and keeps an archive of the numbers
+an overview of your sessions, agent time, tokens and cost, your projects ranked and in detail, your usage by day, hour,
+weekday and model with your past year of activity, and insights into your habits: what goes well and where usage
+leaks. It reads Claude Code's own files on your computer and keeps an archive of the numbers
 (never the text) that outlives Claude Code's cleanup of old sessions. It comes with [ccs](../README.md): install ccs
 and run `ccs stat`.
 
-![The board of ccs stat in a browser: projects on the left; cards of sessions, agent time, cost and tokens of all time; cost per day stacked by project; the period's agent time as GitHub draws contributions, a green square a day, beside the active days, streak and averages](../demo/stat/board.png)
+![ccs stat: the board in a browser on made-up data: the Overview, Projects, Usage and Insights pages in the dark theme, then Overview and Usage in the light one](../demo/stat/board.gif)
 
 ## Install and upgrade
 
 `ccs stat` comes with ccs: [its install command](../README.md#install) installs both, and the statistics need nothing
 more than the session list does. `ccs stat update` installs the latest ccs over yours with uv and says what changed, as
-the install command does (`Upgraded ccs 0.5.0 -> 0.6.0`); [Upgrade](../README.md#upgrade) lists the other ways.
+the install command does (`Upgraded ccs 0.7.0 -> 0.8.0`); [Upgrade](../README.md#upgrade) lists the other ways.
 `ccs stat --version` shows the version you have.
 
 ## Usage
 
 ```bash
 ccs stat                      # the board in your browser
+ccs stat --no-open            # only write it (the path is printed)
 ccs stat --project api        # only the projects whose path contains "api"
 ccs stat --anonymize          # project-a, project-b… in place of the names, for a screenshot
 ```
 
-`ccs stat` (or `ccs stat board`) writes a page to ccs stat's cache folder and opens it in your default browser;
-`--no-open` only writes it. On the left are the projects, each with its sessions, agent time, cost and tokens in the
-period (a session counts in every period it was active in); on top, cards of the sessions, agent time, cost and tokens
-with the change against the previous period of equal length and a line of each day. Below them, cost (or agent time, or
-tokens) per day, stacked by project, each in a colour of its own, with a dot where each session began; then the period's
-agent time as GitHub draws contributions, a column a week and a square a day in four greens, beside the active days, the
-streak, the busiest day and the averages per session. The board lists no sessions: `ccs` does. The page picks today, 7,
-30 or 90 days or all (all when it opens), the projects and the metric itself: click one or more projects to see only
-them, and All projects to see them all again.
+`ccs stat` writes a page to ccs stat's cache folder and opens it in your default browser; `--no-open` only writes it.
+It looks like Apple's own apps: light or dark as your system is, or as the switch at the top right picks (Auto, Light,
+Dark; the browser remembers it). On the left are the projects, by name alone (one without a session in the period is
+dimmed), and All Projects with how many there are; a click picks one or more of them, and All Projects all again. On
+top are the pages and the period: today, 7, 30 or 90 days or all (all when it opens); a session counts in every period
+it was active in. The board lists no sessions: `ccs` does.
+
+- **Overview**: tiles of the sessions, agent time, cost and tokens, with the change against the previous period of
+  equal length; cost (or agent time, or tokens) as bars stacked by project, a bar a day (an hour today, a week past 92
+  days), each project in a colour of its own, with the daily average dashed; and the three insights that matter most.
+- **Projects**: the projects ranked by the metric, with their share of it, sessions, agent time, cost, tokens and the
+  day each was last active. A click opens one: its figures, average session, cost per session, lines changed, pull
+  requests, its bars, its share of everything, its models and its insights.
+- **Usage**: the last 14 days whatever the period, each with its bar by project, sessions, agent time, cost and tokens,
+  and this week against the week before; the past year of agent time as a grid of dots, a column a week, with the
+  active days, streaks and the busiest day; prompts by hour of day and by weekday; cost by model family; tokens by
+  kind with the cache hit rate; and records.
+- **Insights**: the habits ccs stat checks, judged on the period and the projects picked, as going well, worth a look
+  or needing a fix, each with its figure, what good looks like, a tip and a link to Claude Code's docs. They need ten
+  sessions or more; a check without enough data says why. A check judges the figure as it shows it, and the habits
+  of a session (its cache, context, effort, agents, edits, prompts for permission, interruptions) count whole in
+  every period it was active in, while prompts, lines, tokens and models count on their own days.
+
+![The Usage page in the light theme: the last 14 days with a bar by project and their sessions, agent time, cost and tokens; the past year as a grid of dots](../demo/stat/board-usage.png)
+
+![The Insights page in the light theme: a ring of the checks that look good, then the ones worth a look, each with its figure, what good looks like, a tip and a link to the docs](../demo/stat/board-insights.png)
+
+The insights and their thresholds (Claude Code's docs, and guesses where the docs say nothing):
+
+| Check | Good | Needs a fix |
+|---|---|---|
+| Cache hit rate: cache reads of all input, of the main thread and of the agents apart (30 replies or more each); the worse counts | 90 % or more | under 80 % |
+| Cache rebuilt after breaks: what writing the cache again after a pause longer than its lifetime cost, of the main thread's cost | under 3 % | 10 % or more |
+| Turns over 400K tokens: the main thread's cost on turns with more context | under 10 % | over 25 % |
+| Max effort: cost of the replies at max effort | under 10 % | over 50 % |
+| Agents on top models: the agents' cost on Opus, Fable or Mythos, once agents spend 30 % of the cost | under 50 % | over 90 % |
+| Checks after edits: sessions that edit code and run a test, lint or build after the last edit | 70 % or more | under 40 % |
+| Failed edits, of the edits that ran (30 or more) | under 2 % | over 5 % |
+| Permission prompts: calls you allowed or refused by hand, or auto mode blocked, per 100 calls (30 or more) | under 1 | over 5 |
+| Interrupted sessions: sessions you interrupted 3 times or more | none | — |
+| Limit hits: requests refused at a plan limit | none | 5 a week or more |
+| Hook failures | none | 5 a session or more |
+| Spend per active day: the period's cost over its days with a prompt | $30 or less | — |
 
 Agent time is each session's active time: the gaps between its prompts, responses and tool calls, each cut to five
 minutes. Sessions that run at once each count theirs, so the sessions add up to the total. The page loads nothing: its data is in it, and its
@@ -39,7 +75,7 @@ Content-Security-Policy runs only its own script.
 
 | Command | Does |
 |---|---|
-| `ccs stat` or `ccs stat board` | writes the board and opens it in your browser; `--no-open` only writes it |
+| `ccs stat` | writes the board and opens it in your browser; `--no-open` only writes it |
 | `ccs stat prices` | the price table behind every dollar figure; `ccs stat prices update` fetches newer prices ([Newer prices](#newer-prices)) |
 | `ccs stat sync` | brings the archive up to date and prints nothing, for a hook ([Keep more history](#keep-more-history)) |
 | `ccs stat update` | installs the latest ccs, with its statistics ([Install and upgrade](#install-and-upgrade)) |
@@ -194,13 +230,15 @@ the statistics:
 uv run ccs stat                                            # run from the checkout
 uv run python demo/stat/make_demo.py /tmp/ccstat-demo      # made-up data, then:
 CLAUDE_CONFIG_DIR=/tmp/ccstat-demo CCSTAT_DATA_DIR=/tmp/ccstat-demo-data uv run ccs stat
+uv run python demo/stat/gif.py                             # demo/stat/board.gif, the README's (Chrome, ffmpeg)
 python3 scripts/privacy_check.py         # before a push: nothing private in the files git tracks
 uv run python scripts/check_prices.py    # prices.json against Anthropic's pricing page
 ```
 
 The code is in `src/ccs/stat/`: `ingest/` reads the transcripts and Claude Code's other files into the archive,
 `pricing/` holds the price table, `metrics/` computes the board's numbers, `render/` holds the board's page
-(`board.html`, its style and script) and the console of `ccs stat prices`, and `commands/` has one module per command.
+(`board.html`, its style and script) and the console of `ccs stat prices`, `board.py` writes and opens the board, and
+`commands/` has one module per subcommand.
 Its tests are in `tests/stat/`; they build their Claude Code folders from `tests/stat/builders.py` and never read
 yours. ruff checks this code alone.
 

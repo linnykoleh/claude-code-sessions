@@ -1,5 +1,6 @@
 """Command line: parses the flags, finds the command and runs it; without a command it opens the board in the browser
-(commands.board). An error becomes one line on stderr, never a traceback (set CCSTAT_DEBUG=1 to see it)."""
+(board), which is no subcommand of its own. An error becomes one line on stderr, never a traceback (set
+CCSTAT_DEBUG=1 to see it)."""
 
 from __future__ import annotations
 
@@ -9,14 +10,12 @@ import sys
 from collections.abc import Sequence
 from types import ModuleType
 
-from . import __version__
-
-DEFAULT_COMMAND = "board"
+from . import __version__, board
 
 
 def _common(suppress: bool) -> argparse.ArgumentParser:
     """Flags every command takes. The copy given to subcommands has no defaults, so a flag given before the
-    subcommand (`ccs stat --tz UTC board`) is not reset by the subcommand's own default."""
+    subcommand (`ccs stat --tz UTC sync`) is not reset by the subcommand's own default."""
 
     def d(value: object) -> object:
         return argparse.SUPPRESS if suppress else value
@@ -36,20 +35,17 @@ def _common(suppress: bool) -> argparse.ArgumentParser:
 def build_parser(commands: Sequence[ModuleType]) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ccs stat",
-        description="Statistics of your Claude Code usage on a board in your browser: projects, agent time, cost, "
-        "tokens and activity by day. Without a command it opens the board.",
+        description="Statistics of your Claude Code usage on a board in your browser: an overview, your projects, "
+        "your usage by day, hour and model, and insights into your habits. Without a command it opens the board.",
         parents=[_common(suppress=False)],
     )
     parser.add_argument("--version", action="version", version=f"ccs stat {__version__}")
-    for module in commands:
-        if module.NAME == DEFAULT_COMMAND:
-            module.add_arguments(parser)  # `ccs stat --no-open` works without naming the board
+    board.add_arguments(parser)
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
     for module in commands:
         p = sub.add_parser(module.NAME, help=module.HELP, description=module.HELP, parents=[_common(suppress=True)])
         module.add_arguments(p)
     return parser
-
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -61,11 +57,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser(modules)
     args = parser.parse_args(argv)
     by_name = {m.NAME: m for m in modules}
-    module = by_name.get(args.command or DEFAULT_COMMAND)
-    if module is None:
-        parser.print_help()
-        return 0
-    run = module.run
+    run = by_name[args.command].run if args.command else board.run
     try:
         ctx = AppContext.from_args(args)
         return int(run(ctx, args) or 0)

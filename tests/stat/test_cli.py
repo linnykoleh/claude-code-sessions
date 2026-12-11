@@ -4,7 +4,7 @@ import types
 
 import pytest
 
-from ccs.stat import __version__, cli, commands
+from ccs.stat import __version__, board, cli, commands
 
 
 def fake_command(name: str, run, order: int = 1) -> types.ModuleType:
@@ -27,17 +27,24 @@ def test_version_flag_prints_version(capsys):
 
 def test_no_subcommand_runs_the_board(monkeypatch):
     calls = []
-    board = fake_command("board", lambda ctx, args: calls.append(args.anonymize) or 0)
-    monkeypatch.setattr(commands, "discover", lambda: [board])
-    assert cli.main(["--anonymize"]) == 0
-    assert calls == [True]
+    monkeypatch.setattr(board, "run", lambda ctx, args: calls.append((args.anonymize, args.no_open)) or 0)
+    monkeypatch.setattr(commands, "discover", lambda: [])
+    assert cli.main(["--anonymize", "--no-open"]) == 0
+    assert calls == [(True, True)]
+
+
+def test_the_board_is_no_subcommand(capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["board"])
+    assert exit_info.value.code == 2
+    assert "invalid choice: 'board'" in capsys.readouterr().err
 
 
 def test_flag_before_subcommand_is_not_reset_by_subcommand_default(monkeypatch):
     seen = []
-    board = fake_command("board", lambda ctx, args: seen.append((args.anonymize, args.tz)) or 0)
-    monkeypatch.setattr(commands, "discover", lambda: [board])
-    assert cli.main(["--anonymize", "board", "--tz", "UTC"]) == 0
+    sync = fake_command("sync", lambda ctx, args: seen.append((args.anonymize, args.tz)) or 0)
+    monkeypatch.setattr(commands, "discover", lambda: [sync])
+    assert cli.main(["--anonymize", "sync", "--tz", "UTC"]) == 0
     assert seen == [(True, "UTC")]
 
 
@@ -45,7 +52,7 @@ def test_errors_print_one_line_without_traceback(monkeypatch, capsys):
     def boom(ctx, args):
         raise RuntimeError("the archive is locked")
 
-    monkeypatch.setattr(commands, "discover", lambda: [fake_command("board", boom)])
+    monkeypatch.setattr(board, "run", boom)
     assert cli.main([]) == 1
     err = capsys.readouterr().err
     assert err == "ccs stat: the archive is locked\n"
@@ -55,7 +62,7 @@ def test_debug_env_shows_the_traceback(monkeypatch):
     def boom(ctx, args):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(commands, "discover", lambda: [fake_command("board", boom)])
+    monkeypatch.setattr(board, "run", boom)
     monkeypatch.setenv("CCSTAT_DEBUG", "1")
     with pytest.raises(RuntimeError):
         cli.main([])

@@ -1,7 +1,8 @@
-"""`ccs stat board`, which `ccs stat` runs without a command: the board of every day the transcripts cover, written to
-ccs stat's cache folder and opened in your default browser; --no-open only writes it. The page picks the period
-(today, 7, 30 or 90 days, or all), the projects (a click on each in the list) and the metric itself; --project and
---model narrow it, and --anonymize hides the names of the projects. It lists no sessions: ccs does."""
+"""What `ccs stat` does without a command: the board of every day the transcripts cover, written to ccs stat's cache
+folder and opened in your default browser; --no-open only writes it. The page picks its page (overview, projects,
+usage, insights), the period (today, 7, 30 or 90 days, or all), the projects (a click on each in the list) and the
+metric itself; --project and --model narrow it, and --anonymize hides the names of the projects. It lists no
+sessions: ccs does. The board is no subcommand: `ccs stat` alone opens it."""
 
 from __future__ import annotations
 
@@ -9,12 +10,8 @@ import argparse
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ..context import AppContext
+    from .context import AppContext
 
-NAME = "board"
-HELP = "the board in your browser: projects, agent time, cost, tokens and activity by day; it loads nothing"
-ORDER = 79
-NEEDS_DATA = True
 FILE = "ccstat-board.html"
 
 
@@ -26,11 +23,11 @@ def run(ctx: AppContext, args: argparse.Namespace) -> int:
     import sys
     import webbrowser
 
-    from .. import paths
-    from ..metrics.board import build_board
-    from ..metrics.period import parse_period
-    from ..render.board import render_board
-    from ._common import load_dataset, load_store
+    from . import paths
+    from .commands._common import load_dataset, load_store
+    from .metrics.board import build_board
+    from .metrics.period import parse_period
+    from .render.board import render_board
 
     store = load_store(ctx)
     try:

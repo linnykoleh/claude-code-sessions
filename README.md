@@ -1,22 +1,24 @@
 # ccs — Claude Code Sessions
 
 **Every [Claude Code](https://docs.anthropic.com/en/docs/claude-code) session you have run, in all your projects, in
-one list.** Search what you asked and what Claude answered, see what each session cost and which one needs you, and
-press Enter to jump back into a session in its own folder.
+one list, and a board of how you use Claude Code.** Search what you asked and what Claude answered, see what each
+session cost and which one needs you, and press Enter to jump back into a session in its own folder. `ccs stat` opens
+the board in your browser: cost, agent time and tokens by project and day, your past year of activity, and what your
+habits cost you ([Usage statistics](#usage-statistics-ccs-stat)).
 
 [![Version](https://img.shields.io/github/v/tag/linnykoleh/claude-code-sessions?label=version&color=blue)](https://github.com/linnykoleh/claude-code-sessions/tags)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 ![macOS | Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey)
 
-`ccs stat` shows how you use Claude Code over time, on a board in your browser: the agent time, tokens and cost of each project, how they add up day by day, and your activity as GitHub draws contributions ([Usage statistics](#usage-statistics-ccs-stat)).
-
-![ccs: sessions of all projects with cost, time and context fill, the selected session's lines added and removed, context and cache bars and prompts on the right; then search, renaming and sorting by a column](demo/ccs.svg)
+![ccs: sessions of all projects with cost, time and context fill, the selected session's lines added and removed, context and cache bars and prompts on the right; then search, renaming and sorting by a column](demo/ccs.gif)
 
 *Made-up sessions. Type to search, press Enter to resume, click a column title to sort.*
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-sessions/main/install.sh | bash
+ccs        # the list of your sessions
+ccs stat   # the board of your usage
 ```
 
 ## Why this one
@@ -40,6 +42,32 @@ curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-sessions/mai
   downloads the public price table, once a week.
 
 Every key: [Usage](#usage). Every column: [Columns](#columns).
+
+## Usage statistics: `ccs stat`
+
+![ccs stat: the board in a browser on made-up data: the Overview, Projects, Usage and Insights pages in the dark theme, then Overview and Usage in the light one](demo/stat/board.gif)
+
+*Made-up data. `ccs stat` opens the board; the switch at the top right picks Auto, Light or Dark.*
+
+`ccs stat` reads the same transcripts and shows on a board in your browser how you use Claude Code over time:
+
+- **Overview**: sessions, agent time, cost and tokens with their change, and bars by day (by hour today), stacked by
+  project, with your daily average.
+- **Projects**: your projects ranked by cost, agent time or tokens; a click opens one, with its sessions, lines
+  changed, pull requests and models.
+- **Usage**: the last 14 days, your past year as a grid of dots with your streaks, the hours and weekdays you prompt,
+  your models and tokens.
+- **Insights**: what goes well and where usage leaks, such as cache rebuilds, long context, max effort, agents on top
+  models or edits without a test, each with a tip and a link to Claude Code's docs.
+
+```bash
+ccs stat               # the board in your browser
+ccs stat --anonymize   # project-a, project-b… in place of the names, for a screenshot
+```
+
+It keeps an archive of the numbers (never the text) that outlives Claude Code's cleanup of old sessions, and the page
+loads nothing, so your data stays on your machine. Sessions are not on it: `ccs` shows each one. How each number is
+computed, the thresholds of the insights, newer prices and keeping more history: [docs/stat.md](docs/stat.md).
 
 ## Install
 
@@ -92,7 +120,7 @@ curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-sessions/mai
 # or, in a clone: git pull && ./install.sh
 ```
 
-The script prints the version change, for example `Upgraded ccs 0.6.0 -> 0.7.0`. `ccs --version` shows the version you have.
+The script prints the version change, for example `Upgraded ccs 0.7.0 -> 0.8.0`. `ccs --version` shows the version you have.
 
 ## Usage
 
@@ -204,19 +232,6 @@ Below them is the conversation, newest first, so you see where the session stopp
 
 With fzf 0.74.5 or later, the list refreshes itself about three times a second while it is open: the status marks and the count above the column titles follow what each Claude Code is doing, and `◐` turns while Claude works. The rows stay where they are, so the cursor stays on its session: a session started since the list opened, or one that has come to match your search, shows up with the next key you press. A transcript that keeps growing is read again at most every two seconds, so the cost, time and context of a working session, and the Changes and Cache lines of its preview, follow a little behind. Each refresh runs `ccs` once, about 45 ms of CPU, so an open list takes roughly a tenth of one core. With an older fzf, the statuses are those of the moment the list opened, and they change only when you type.
 
-## Usage statistics: `ccs stat`
-
-`ccs stat` reads the same transcripts and shows on a board in your browser how you use Claude Code over time: the agent time, tokens and cost of each project, how they add up day by day, and your activity as GitHub draws contributions, with streaks. It keeps an archive of the numbers (never the text) that outlives Claude Code's cleanup of old sessions.
-
-![The board of ccs stat in a browser: projects on the left; cards of sessions, agent time, cost and tokens of all time; cost per day stacked by project; the period's agent time as GitHub draws contributions, a green square a day, beside the active days, streak and averages](demo/stat/board.png)
-
-```bash
-ccs stat               # the board in your browser: projects, agent time, cost, tokens and activity by day
-ccs stat --anonymize   # project-a, project-b… in place of the names, for a screenshot
-```
-
-The board picks today, 7, 30 or 90 days or all, the projects (a click on each in the list) and a metric itself; it loads nothing, so your data stays on your machine. Sessions are not on it: `ccs` shows each one. How each number is computed, newer prices and keeping more history: [docs/stat.md](docs/stat.md).
-
 ## How it works
 
 - Claude Code stores each session as `~/.claude/projects/<project>/<session-id>.jsonl`, and its subagents under `<session-id>/subagents/`. A running Claude Code registers its session in `~/.claude/sessions/<pid>.json` with its status (working, waiting for you, idle), which gives `◐`, `◉` and `○`. `ccs` reads these files and nothing else; your sessions never leave your machine.
@@ -275,6 +290,7 @@ uv run ccs --list       # run from the checkout
 uv run ccs stat         # the statistics, from the checkout
 python demo/record.py   # re-record demo/ccs.svg on made-up sessions (needs tmux)
 python demo/gif.py      # then demo/ccs.gif from its frames (needs Chrome and ffmpeg)
+uv run python demo/stat/gif.py   # demo/stat/board.gif: the board's pages on made-up data (Chrome, ffmpeg)
 ```
 
 The code is in `src/ccs/`: `sessions.py` reads transcripts, `pricing.py` handles prices, `index.py` the cache, `cli.py` the list and fzf, `search.py` search, `launch.py` how a session is opened, and `stat/` is `ccs stat` ([its notes](docs/stat.md#development)). The command is `main` in `__init__.py`: it hands `ccs stat …` to `stat/cli.py` before the list's modules are loaded, and everything else to `cli.py`.
