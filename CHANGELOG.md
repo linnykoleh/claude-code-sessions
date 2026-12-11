@@ -2,16 +2,20 @@
 
 The releases of ccs up to 0.7.0 are described in their commits (`git log`); this file starts with `ccs stat`.
 
-## Unreleased
+## 0.8.0 (2026-12-11)
 
 The statistics of your Claude Code usage, until now a separate tool named ccstat, are part of ccs.
 
-- **`ccs stat`** opens a board in your browser (`ccs stat board`, `--no-open` only writes it): the projects with their
-  sessions, agent time, tokens and cost; cards of sessions, agent time, cost and tokens with their trend; cost, agent
-  time or tokens per day stacked by project; and agent time per day of the period as GitHub draws contributions, with
-  streaks. The page picks today, 7, 30 or 90 days or all, the projects (a click on each in the list) and a metric
-  itself, loads nothing and runs only its own script. `ccs` alone still opens the session list, and `ccs --help` names
-  `ccs stat`.
+- **`ccs stat`** opens a board in your browser (`--no-open` only writes it), in the look of Apple's own apps, light or
+  dark as the system is or as its switch picks, on four pages: **Overview** (sessions, agent time, cost and tokens with
+  their trend; bars by day, stacked by project, with the daily average; the top insights), **Projects** (the projects
+  ranked, and each one's detail), **Usage** (the last 14 days, the past year as a grid of dots, prompts by hour and
+  weekday, models, tokens, records) and **Insights** (ccs stat's habit checks back on the board: cache hit rate, cache
+  rebuilds, long context, max effort, agents on top models, checks after edits, failed edits, permission prompts,
+  interruptions, limit hits, hook failures and spend per day, each with a tip and a link to Claude Code's docs). The
+  page picks the period, the projects (a click on each in the list) and a metric itself, loads nothing and runs only
+  its own script. There is no `ccs stat board`: `ccs stat` alone opens it. `ccs` alone still opens the session list,
+  and `ccs --help` names `ccs stat`.
 - **ccstat's screens are gone**: the window (`ccstat tui`), `overview`, `habits` and the verdict of its checks,
   `projects`, `project`, `models`, `time`, `code`, `tools`, `context`, `limits`, `daily`, `weekly`, `monthly`, the HTML
   report (`html`), `narrate`, `/ccstat` in Claude Code (`claude-command`), `record` for the status line, and with them
