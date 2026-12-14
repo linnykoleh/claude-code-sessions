@@ -3,9 +3,9 @@
 `ccs stat` shows how you use [Claude Code](https://docs.anthropic.com/en/docs/claude-code) on a board in your browser:
 an overview of your sessions, agent time, tokens and cost, your projects ranked and in detail, your usage by day, hour,
 weekday and model with your past year of activity, and insights into your habits: what goes well and where usage
-leaks. It reads Claude Code's own files on your computer and keeps an archive of the numbers
-(never the text) that outlives Claude Code's cleanup of old sessions. It comes with [ccs](../README.md): install ccs
-and run `ccs stat`.
+leaks. It reads Claude Code's own files on your computer and keeps an archive of the numbers and names (never the
+text of your prompts or Claude's replies) that outlives Claude Code's cleanup of old sessions. It comes with
+[ccs](../README.md): install ccs and run `ccs stat`.
 
 ![ccs stat: the board in a browser on made-up data: the Overview, Projects, Usage and Insights pages in the dark theme, then Overview and Usage in the light one](../demo/stat/board.gif)
 
