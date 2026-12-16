@@ -134,7 +134,7 @@ curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-sessions/mai
 # or: ccs stat update   (reinstalls ccs from GitHub with uv; fzf stays as it is)
 ```
 
-The script prints the version change, for example `Upgraded ccs 0.7.0 -> 0.8.0`. `ccs --version` shows the version
+The script prints the version change, for example `Upgraded ccs 0.8.0 -> 0.8.1`. `ccs --version` shows the version
 you have.
 
 ## Usage

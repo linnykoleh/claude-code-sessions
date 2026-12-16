@@ -2,7 +2,7 @@
 
 The releases of ccs up to 0.7.0 are described in their commits (`git log`); this file starts with `ccs stat`.
 
-## Unreleased
+## 0.8.1 (2026-12-16)
 
 - **The first run of `ccs` shows what it is doing**: a line counts the sessions as they are read
   (`reading sessions, preparing cache ████████░░░░░░░░░░░░ 142/389`), then says when the prices are downloaded. Two

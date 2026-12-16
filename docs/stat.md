@@ -13,7 +13,7 @@ text of your prompts or Claude's replies) that outlives Claude Code's cleanup of
 
 `ccs stat` comes with ccs: [its install command](../README.md#install) installs both, and the statistics need nothing
 more than the session list does. `ccs stat update` installs the latest ccs over yours with uv and says what changed, as
-the install command does (`Upgraded ccs 0.7.0 -> 0.8.0`); [Upgrade](../README.md#upgrade) lists the other ways.
+the install command does (`Upgraded ccs 0.8.0 -> 0.8.1`); [Upgrade](../README.md#upgrade) lists the other ways.
 `ccs stat --version` shows the version you have.
 
 ## Usage
