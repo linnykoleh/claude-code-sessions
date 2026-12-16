@@ -373,6 +373,7 @@ uv run ccs stat                  # the board, from the checkout
 python demo/record.py            # re-record demo/ccs.svg on made-up sessions (needs tmux and fzf)
 python demo/gif.py               # then demo/ccs.gif from its frames (needs Chrome and ffmpeg)
 uv run python demo/stat/gif.py   # demo/stat/board.gif: the board's pages on made-up data (Chrome, ffmpeg)
+uv run python demo/social.py     # demo/social-preview.png, the picture a link to the repository shows (Chrome)
 ```
 
 The code is in `src/ccs/`: `sessions.py` reads transcripts, `pricing.py` handles prices, `index.py` the cache,
