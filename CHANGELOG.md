@@ -2,6 +2,13 @@
 
 The releases of ccs up to 0.7.0 are described in their commits (`git log`); this file starts with `ccs stat`.
 
+## Unreleased
+
+- **The first run of `ccs` shows what it is doing**: a line counts the sessions as they are read
+  (`reading sessions, preparing cache ████████░░░░░░░░░░░░ 142/389`), then says when the prices are downloaded. Two
+  processes read the sessions, and they read the text for the search too, so the first search no longer waits for it.
+  Ctrl-C keeps what was read: the next run goes on from there.
+
 ## 0.8.0 (2026-12-11)
 
 The statistics of your Claude Code usage, until now a separate tool named ccstat, are part of ccs.

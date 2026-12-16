@@ -25,6 +25,7 @@ from typing import Dict, List, NamedTuple, Optional, Tuple
 from ccs import __version__
 from ccs.index import indexed, load_sessions
 from ccs.launch import ask_tty, resume_command, where
+from ccs.prepare import prepare
 from ccs.search import highlight, query_words, search, snippets
 from ccs.pricing import context_window, load_prices
 from ccs.sessions import (Live, Session, Turn, live_status, parse_session, rename_session, shown_day,
@@ -116,8 +117,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0
 
     max_age = REREAD_SECONDS if args.tick else 0.0
-    sessions = load_sessions(PROJECTS_DIR, CACHE_DIR, max_age)
-    prices = load_prices(CACHE_DIR, download=args.rows is None)  # a reload never waits for the network
+    try:
+        if args.rows is None:  # a reload of the open list has nowhere to show the progress
+            prepare(PROJECTS_DIR, CACHE_DIR)
+        sessions = load_sessions(PROJECTS_DIR, CACHE_DIR, max_age)
+        prices = load_prices(CACHE_DIR, download=args.rows is None)  # a reload never waits for the network
+    except KeyboardInterrupt:  # Ctrl-C while it reads or downloads; what it read is kept
+        return 130
     live = live_status(LIVE_DIR)
     if args.rows is not None:
         state = Path(args.state) if args.state else None

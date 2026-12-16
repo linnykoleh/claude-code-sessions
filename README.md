@@ -190,7 +190,8 @@ is something that was said.
 
 `ccs -s WORDS` opens the list with the words typed in, and `ccs -s WORDS --list` prints the matching sessions.
 
-The first search reads the text of all sessions (a few seconds); after that only changed sessions are read again.
+The first run of `ccs` also reads the text of all sessions for the search; after that only changed sessions are read
+again.
 
 `--list` is handy in scripts. It prints a header row, then a row per session, with the columns separated by tabs:
 status, LAST ACTIVITY, PROJECT, COST, TIME and CTX, then TITLE, which the open list leaves to the preview. LAST
@@ -306,8 +307,8 @@ moment the list opened, and they change only when you type.
   from another session. `ccs stat` has a price table of its own that also prices fast mode and long prompts, so its
   totals can differ ([How the numbers are computed](docs/stat.md#how-the-numbers-are-computed)).
 - Everything it reads is cached in `~/.cache/cc-sessions`: `index-v<N>.json` for the list, `text-v<N>.json` for
-  search and `prices-v<N>.json` for prices. The first run reads all sessions (a few seconds for a few GB); after that
-  only sessions that changed are read again.
+  search and `prices-v<N>.json` for prices. The first run reads all sessions, about 10 seconds for 3 GB, and counts
+  them as it goes (`reading sessions, preparing cache 142/389`); after that only sessions that changed are read again.
 
 Settings, all optional:
 
@@ -377,7 +378,7 @@ uv run python demo/social.py     # demo/social-preview.png, the picture a link t
 ```
 
 The code is in `src/ccs/`: `sessions.py` reads transcripts, `pricing.py` handles prices, `index.py` the cache,
-`cli.py` the list and fzf, `search.py` search, `launch.py` how a session is opened, and `stat/` is `ccs stat`
-([its notes](docs/stat.md#development)). The command is `main` in `__init__.py`: it hands `ccs stat …` to
-`stat/cli.py` before the list's modules are loaded, and everything else to `cli.py`. `__main__.py` is
-`python -m ccs`, which fzf runs for every refresh, preview and click.
+`prepare.py` fills it on the first run, `progress.py` draws the progress line, `cli.py` the list and fzf, `search.py`
+search, `launch.py` how a session is opened, and `stat/` is `ccs stat` ([its notes](docs/stat.md#development)). The
+command is `main` in `__init__.py`: it hands `ccs stat …` to `stat/cli.py` before the list's modules are loaded, and
+everything else to `cli.py`. `__main__.py` is `python -m ccs`, which fzf runs for every refresh, preview and click.

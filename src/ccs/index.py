@@ -16,8 +16,8 @@ CACHE_VERSION = 8
 def load_sessions(projects_dir: Path, cache_dir: Path, max_age: float = 0.0) -> List[Session]:
     """All sessions, newest first. A transcript that changed is read again; with max_age, only once its last
     reading is max_age seconds old, so a list redrawn several times a second does not read a busy session each time."""
-    cache_file = _cache_file(cache_dir)
-    cached = _read_cache(cache_file)
+    cache_file = index_file(cache_dir)
+    cached = read_cache(cache_file)
     entries: Dict[str, dict] = {}
     now = time.time()
 
@@ -33,7 +33,7 @@ def load_sessions(projects_dir: Path, cache_dir: Path, max_age: float = 0.0) -> 
         entries[str(path)] = entry
 
     if entries != cached:
-        _write_cache(cache_file, entries)
+        write_cache(cache_file, entries)
     sessions = [Session.from_json(entry["session"]) for entry in entries.values()]
     sessions.sort(key=lambda s: s.last_ts or 0, reverse=True)
     return sessions
@@ -41,15 +41,15 @@ def load_sessions(projects_dir: Path, cache_dir: Path, max_age: float = 0.0) -> 
 
 def indexed(path: Path, cache_dir: Path) -> Optional[Session]:
     """The session at `path` as the index read it last; None when the index does not have it."""
-    entry = _read_cache(_cache_file(cache_dir)).get(str(path))
+    entry = read_cache(index_file(cache_dir)).get(str(path))
     return Session.from_json(entry["session"]) if entry else None
 
 
-def _cache_file(cache_dir: Path) -> Path:
+def index_file(cache_dir: Path) -> Path:
     return cache_dir / f"index-v{CACHE_VERSION}.json"  # per version: two installed versions keep their own
 
 
-def _read_cache(path: Path) -> Dict[str, dict]:
+def read_cache(path: Path) -> Dict[str, dict]:
     try:
         data = json.loads(path.read_text())
     except (OSError, ValueError):
@@ -59,7 +59,7 @@ def _read_cache(path: Path) -> Dict[str, dict]:
     return data.get("sessions", {})
 
 
-def _write_cache(path: Path, entries: Dict[str, dict]) -> None:
+def write_cache(path: Path, entries: Dict[str, dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     remove_leftovers(path)
     tmp = path.with_suffix(f".{os.getpid()}.tmp")  # fzf may run two ccs at once while you type

@@ -78,8 +78,8 @@ def highlight(text: str, words: List[str], on: str, off: str) -> str:
 def load_texts(paths: List[Path], cache_dir: Path, max_age: float = 0.0) -> Dict[str, str]:
     """{transcript: its prompts and replies, lowercased, whitespace collapsed}. A transcript that changed is read
     again; with max_age, only once its last reading is max_age seconds old, as in index.load_sessions."""
-    cache_file = cache_dir / f"text-v{TEXT_CACHE_VERSION}.json"
-    cached = _read_cache(cache_file)
+    cache_file = text_file(cache_dir)
+    cached = read_cache(cache_file)
     entries: Dict[str, dict] = {}
     now = time.time()
     for path in paths:
@@ -90,15 +90,23 @@ def load_texts(paths: List[Path], cache_dir: Path, max_age: float = 0.0) -> Dict
         key = [st.st_mtime_ns, st.st_size]
         hit = cached.get(str(path))
         if not hit or (hit.get("key") != key and now - hit.get("read", 0) >= max_age):
-            text = "\n".join(" ".join(t.split()) for _, _, t in messages(path)).lower()
-            hit = {"key": key, "read": now, "text": text}
+            hit = {"key": key, "read": now, "text": said_in(path)}
         entries[str(path)] = hit
     if entries != cached:
-        _write_cache(cache_file, entries)
+        write_cache(cache_file, entries)
     return {path: entry["text"] for path, entry in entries.items()}
 
 
-def _read_cache(path: Path) -> Dict[str, dict]:
+def said_in(path: Path) -> str:
+    """What was said in the session as the search reads it: lowercased, a message a line."""
+    return "\n".join(" ".join(t.split()) for _, _, t in messages(path)).lower()
+
+
+def text_file(cache_dir: Path) -> Path:
+    return cache_dir / f"text-v{TEXT_CACHE_VERSION}.json"
+
+
+def read_cache(path: Path) -> Dict[str, dict]:
     try:
         data = json.loads(path.read_text())
     except (OSError, ValueError):
@@ -106,7 +114,7 @@ def _read_cache(path: Path) -> Dict[str, dict]:
     return data.get("sessions", {}) if data.get("version") == TEXT_CACHE_VERSION else {}
 
 
-def _write_cache(path: Path, entries: Dict[str, dict]) -> None:
+def write_cache(path: Path, entries: Dict[str, dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     remove_leftovers(path)
     tmp = path.with_suffix(f".{os.getpid()}.tmp")  # fzf may run two searches at once

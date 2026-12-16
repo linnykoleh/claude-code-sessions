@@ -27,6 +27,7 @@ import pytest
 from demo.stat.make_demo import make_demo
 
 import ccs.stat
+from ccs.progress import ProgressLine
 from ccs.stat import cli
 from ccs.stat.commands import sync as sync_command
 from ccs.stat.context import AppContext
@@ -34,7 +35,6 @@ from ccs.stat.ingest import sync as sync_module
 from ccs.stat.ingest.store import Store
 from ccs.stat.ingest.sync import sync, sync_archive
 from ccs.stat.paths import archive_path
-from ccs.stat.render.progress import ProgressLine
 
 SRC = Path(ccs.stat.__file__).resolve().parents[2]
 T = datetime(2026, 11, 20, 10, 0, tzinfo=UTC)

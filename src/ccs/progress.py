@@ -1,12 +1,17 @@
-"""A progress line for a terminal, such as `reading transcripts ████████░░░░░░░░░░░░ 412/1,830`, which a long sync
-draws on stderr. It is redrawn in place (a carriage return, no escape codes) at most every `interval` seconds and
-whenever the job is done, never as wide as the terminal so it cannot wrap, and erased by close() so that whatever
-is printed next starts on a clean line."""
+"""What ccs says on stderr while you wait for it: a progress line, such as
+`reading transcripts ████████░░░░░░░░░░░░ 412/1,830`, while it reads many sessions (ccs.prepare, and the sync of
+`ccs stat`), and a notice while it waits for something it cannot count. Both are drawn in place (a carriage return,
+no escape codes) and erased at the end, so that whatever is printed next starts on a clean line. The progress line is
+redrawn at most every `interval` seconds and whenever the job is done, never as wide as the terminal so it cannot
+wrap."""
 
 from __future__ import annotations
 
 import os
+import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import TextIO
 
 BAR = 20  # cells
@@ -51,6 +56,22 @@ class ProgressLine:
             if len(text) <= self._room:
                 return text
         return count[:max(self._room, 0)]
+
+
+@contextmanager
+def notice(text: str) -> Iterator[None]:
+    """Shows `text` on stderr, when that is a terminal, while the block runs, then erases it."""
+    file = sys.stderr
+    if not file.isatty():
+        yield
+        return
+    file.write(f"\r{text}")
+    file.flush()
+    try:
+        yield
+    finally:
+        file.write("\r" + " " * len(text) + "\r")
+        file.flush()
 
 
 def _columns(file: TextIO) -> int:

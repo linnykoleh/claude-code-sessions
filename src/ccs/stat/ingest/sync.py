@@ -46,8 +46,8 @@ from .stats_cache import import_stats_cache
 from .store import FileRow, Store, retry_if_unusable
 
 if TYPE_CHECKING:
+    from ...progress import ProgressLine
     from ..context import AppContext
-    from ..render.progress import ProgressLine
 
 HEAD_BYTES = 4096  # a file whose first bytes changed was rewritten, not appended to
 POOL_MIN_FILES = 8  # from this many files to read, a pool of processes parses them
@@ -204,7 +204,7 @@ class _TerminalProgress:
         if self._line is None:
             if not self._terminal or total <= PROGRESS_MIN_FILES:
                 return
-            from ..render.progress import ProgressLine
+            from ...progress import ProgressLine
 
             self._line = ProgressLine(sys.stderr)
         self._line(done, total)

@@ -14,6 +14,8 @@ import time
 from pathlib import Path
 from typing import Dict, Optional
 
+from ccs.progress import notice
+
 PRICES_URL = "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
 MAX_AGE_SECONDS = 7 * 24 * 3600
 
@@ -27,7 +29,8 @@ def load_prices(cache_dir: Path, download: bool = True) -> Prices:
     fresh = path.exists() and time.time() - path.stat().st_mtime < MAX_AGE_SECONDS
     if download and not fresh and not os.environ.get("CCS_OFFLINE"):
         try:
-            _download(path)
+            with notice("downloading prices…"):
+                _download(path)
         except Exception:
             pass  # offline or blocked: fall back to a stale table, or to no prices at all
     try:
